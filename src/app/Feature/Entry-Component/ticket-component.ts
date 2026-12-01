@@ -49,6 +49,8 @@ import {
 import { GatePeripheralFacade } from '../../Services/Gate/gate-peripheral.facade';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { GateDevicePeripheral, GateDto, GateType } from '../../Domain/Auth/auth.models';
+import { PriceType } from '../../Domain/parking-config/parking-config.model';
+import { Configurationervices } from '../../Services/configuration/configurationervices';
 import { LocalHealthService } from '../../Services/Gate/local-health.service';
 
 import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
@@ -140,6 +142,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   private readonly localHealth = inject(LocalHealthService);
   private readonly router = inject(Router);
   private readonly registrationSvc = inject(Registrationservice);
+  private readonly configSvc = inject(Configurationervices);
   private readonly ticketPrint = inject(TicketPrintService);
   private readonly gateOperationSvc = inject(GateOperationService);
   private readonly gateOperationStore = inject(GateOperationStoreService);
@@ -192,7 +195,17 @@ export class TicketComponent implements OnInit, OnDestroy {
   lprMembershipCardNumber: string | null = null;
   pricingSchemas: PricingSchemaDto[] = [];
   pricingSchemasLoading = false;
+  pricingSchemasError: string | null = null;
   selectedPricingSchemaId = '';
+  collectionPriceType: PriceType = PriceType.Entry;
+
+  get isExitCollectionMode(): boolean {
+    return this.collectionPriceType === PriceType.Exit;
+  }
+
+  get requiresEntrancePricingSchema(): boolean {
+    return this.collectionPriceType === PriceType.Entry;
+  }
   showMissingLprVehicleHint = false;
   lprFocusRequest = 0;
 
@@ -231,6 +244,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   // Ticket Details Modal
   showTicketDetailsModal = false;
   selectedTicketForModal: TicketDto | null = null;
+  modalPrinting = false;
 
   // =======================
   // Tickets list / filters
@@ -626,6 +640,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.loadGates();
     this.loadEntryGates();
     this.loadEntryTicketsForCurrentMode();
+    this.loadParkingCollectionMode();
     this.ensurePricingSchemasLoaded();
 
     this.scanHub.start().then(() => {
@@ -946,11 +961,14 @@ export class TicketComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         console.error('Camera snapshot error', err);
+        this.snapshotLoading = false;
         this.snapshotError = this.t('snapshot_failed');
         this.toast.warn(this.t('snapshot_failed'));
+        this.cdr.markForCheck();
       },
       complete: () => {
         this.snapshotLoading = false;
+        this.cdr.markForCheck();
       },
     });
   }
@@ -1154,7 +1172,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   async onPricingSchemaSelected(pricingSchemaId: string): Promise<void> {
-    if (this.adding || this.snapshotLoading) return;
+    if (this.adding) return;
 
     const selectedId = pricingSchemaId?.trim();
     if (!selectedId) return;
@@ -1173,9 +1191,8 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     if (!this.ensureGateConnectionReady()) return;
 
-    const captured = await this.captureSnapshotForPricingTicket();
-    if (!captured && this.gatePeripheralFacade.cameraUrl(this.gateConnectionInfo)) {
-      return;
+    if (!this.snapshotLoading && !this.snapshotError && !this.hasVehicleImages) {
+      await this.captureSnapshotForPricingTicket();
     }
 
     this.createTicket();
@@ -1222,11 +1239,13 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const pricingSchemaId = this.selectedPricingSchemaId?.trim();
-    if (!pricingSchemaId) {
-      this.ensurePricingSchemasLoaded();
-      this.toast.warn(this.t('select_pricing_schema_first'));
-      return;
+    if (this.requiresEntrancePricingSchema) {
+      const pricingSchemaId = this.selectedPricingSchemaId?.trim();
+      if (!pricingSchemaId) {
+        this.ensurePricingSchemasLoaded();
+        this.toast.warn(this.t('select_pricing_schema_first'));
+        return;
+      }
     }
 
     this.showMissingLprVehicleHint = true;
@@ -1509,6 +1528,15 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.cardSummary = null;
     this.cardNumber = '';
     this.cardMembershipStatus = 'idle';
+
+    if (this.isExitCollectionMode) {
+      this.selectedPricingSchemaId = '';
+      if (autoCreateSubscriber) {
+        this.createNormalTicket(vehicleNumber, false, undefined);
+      }
+      return;
+    }
+
     this.ensurePricingSchemasLoaded();
 
     if (autoCreateSubscriber) {
@@ -1522,10 +1550,39 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
   }
 
-  private ensurePricingSchemasLoaded(): void {
-    if (this.pricingSchemasLoading || this.pricingSchemas.length) return;
+  private loadParkingCollectionMode(): void {
+    this.configSvc.getConfiguration().subscribe({
+      next: (cfg) => {
+        const nextType =
+          cfg?.priceType === PriceType.Exit ||
+          (cfg?.priceType as any) === 1 ||
+          (cfg?.priceType as any) === 'Exit'
+            ? PriceType.Exit
+            : PriceType.Entry;
+
+        const changed = this.collectionPriceType !== nextType;
+        this.collectionPriceType = nextType;
+        if (nextType === PriceType.Exit || changed) {
+          this.selectedPricingSchemaId = '';
+        }
+        if (nextType === PriceType.Entry && !this.pricingSchemas.length) {
+          this.ensurePricingSchemasLoaded();
+        }
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        // Keep default collection mode safely if config endpoint is temporarily unavailable
+      },
+    });
+  }
+
+  private ensurePricingSchemasLoaded(forceRefresh = false): void {
+    if (!this.requiresEntrancePricingSchema) return;
+    if (this.pricingSchemasLoading) return;
+    if (!forceRefresh && this.pricingSchemas.length) return;
 
     this.pricingSchemasLoading = true;
+    this.pricingSchemasError = null;
 
     this.registrationSvc.getEnterPriceSchemasForSelection().subscribe({
       next: (schemas) => {
@@ -1534,6 +1591,7 @@ export class TicketComponent implements OnInit, OnDestroy {
           name: schema.name ?? schema.Name ?? '',
           description: schema.description ?? schema.Description ?? null,
           salary: Number(schema.salary ?? schema.Salary ?? 0),
+          pricingSchemeType: schema.pricingSchemeType ?? null,
         }));
         if (
           this.selectedPricingSchemaId &&
@@ -1541,12 +1599,18 @@ export class TicketComponent implements OnInit, OnDestroy {
         ) {
           this.selectedPricingSchemaId = '';
         }
+        this.pricingSchemasLoading = false;
+        this.cdr.markForCheck();
       },
       error: (err) => {
+        this.pricingSchemasLoading = false;
+        this.pricingSchemasError = this.errorExtractor.extractErrorMessage(err);
         this.handleBackendError('Get Pricing Schemas error', err);
+        this.cdr.markForCheck();
       },
       complete: () => {
         this.pricingSchemasLoading = false;
+        this.cdr.markForCheck();
       },
     });
   }
@@ -1560,6 +1624,12 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.toast.warn(this.t('enter_plate_first'));
       this.showMissingLprVehicleHint = true;
       this.requestLprPlateFocus();
+      return;
+    }
+
+    if (this.isExitCollectionMode) {
+      this.selectedPricingSchemaId = '';
+      this.createNormalTicket(normalizedVehicleNumber, false, undefined);
       return;
     }
 
@@ -1606,6 +1676,15 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.ticketsSvc.addTicket(payload).subscribe({
       next: (res) => this.handleIssuedTicketResponse(res),
       error: (e) => {
+        const codes = this.errorExtractor.extractErrorCodes(e);
+        if (
+          codes.includes('EnterPriceSchema.InvalidForEnterTicket') ||
+          codes.includes('PricingScheme.NotFound') ||
+          codes.includes('PricingSchema.NotFound')
+        ) {
+          this.selectedPricingSchemaId = '';
+          this.ensurePricingSchemasLoaded(true);
+        }
         this.handleAddTicketFailure('AddTicket (normal) error', e, normalizedVehicleNumber);
       },
     });
@@ -1952,6 +2031,11 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (normalizedQr) {
       this.currentIssuedQr = normalizedQr;
       this.currentIssuedQrType = 'image';
+      this.ticketPrint.cacheTicketQr(
+        this.lastIssuedTicketId,
+        this.lastIssuedTicketInfo,
+        normalizedQr,
+      );
     }
 
     this.finalizeIssuedTicketAfterCreate(!!issued.success);
@@ -2658,6 +2742,68 @@ export class TicketComponent implements OnInit, OnDestroy {
   closeTicketDetailsModal(): void {
     this.showTicketDetailsModal = false;
     this.selectedTicketForModal = null;
+    this.modalPrinting = false;
+  }
+
+  printSelectedModalTicket(ticket: TicketDto): void {
+    if (!ticket || this.modalPrinting) return;
+
+    const qrPrinterName = this.gateConnectionInfo?.qrPrinterName?.trim() || null;
+    const receiptPrinterName = this.gateConnectionInfo?.receiptPrinterName?.trim() || null;
+    const canPrintQr = this.printQrEnabled && !!qrPrinterName;
+    const canPrintReceipt = this.printReceiptEnabled && !!receiptPrinterName;
+
+    if (!canPrintQr && !canPrintReceipt) {
+      this.toast.warn(this.t('select_print_option'));
+      return;
+    }
+
+    const ticketCode = ticket.ticketNumber || String(ticket.id ?? '');
+    const qrImg = canPrintQr
+      ? this.ticketPrint.resolveTicketQrImage({
+          qrCode: ticket.qrCode,
+          ticketId: ticket.id,
+          ticketNumber: ticketCode,
+        })
+      : null;
+
+    const jobs = this.ticketPrint.buildEntryIssuedTicketJobs({
+      printQrEnabled: canPrintQr,
+      printReceiptEnabled: canPrintReceipt,
+      currentIssuedQr: qrImg,
+      currentIssuedQrType: qrImg ? 'image' : null,
+      lastIssuedTicketId: ticket.id ?? null,
+      lastIssuedTicketInfo: ticketCode || ticket.info || null,
+      lastIssuedVehicleNumber: ticket.plate || ticket.plateNumber || ticket.info || null,
+      lastIssuedPrice: ticket.price ?? null,
+      lastIssuedCreatedAt: ticket.time ?? null,
+      gateNumber: ticket.gate || this.gatePeripheral?.gateNumber || '---',
+      isExitGate: this.gatePeripheral?.gateType === GateType.Exit,
+      qrPrinterName,
+      receiptPrinterName,
+    });
+
+    if (!jobs.length) {
+      this.toast.warn(this.t('select_print_option'));
+      return;
+    }
+
+    this.modalPrinting = true;
+    this.cdr.markForCheck();
+
+    this.ticketPrint.printHtmlJobs(jobs).subscribe({
+      next: () => {
+        this.modalPrinting = false;
+        this.toast.success(this.t('printing_sent'));
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        console.error('[printSelectedModalTicket] Print jobs failed', err);
+        this.modalPrinting = false;
+        this.toast.error(this.t('printing_failed'));
+        this.cdr.markForCheck();
+      },
+    });
   }
 
   private loadEntryTicketsForCurrentMode(ticketNumber: string = ''): void {

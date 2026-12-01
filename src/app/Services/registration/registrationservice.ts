@@ -1,18 +1,19 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
 import { PagedResult } from '../../Domain/PageResult/PagedResult';
 import {
+  PricingSchemeType,
+  normalizePricingSchemeType,
+} from '../../Domain/Pricing/pricing-scheme.models';
+import {
   EnterPriceSchemaSelectionDto,
   ParkingMembershipDto,
+  PricingSchemaDto,
 } from '../../Domain/registration/registration-model';
 
-export interface PricingSchemaDto {
-  id: string;
-  name: string;
-  description?: string | null;
-}
+export type { PricingSchemaDto } from '../../Domain/registration/registration-model';
 
 @Injectable({
   providedIn: 'root',
@@ -23,12 +24,53 @@ export class Registrationservice {
 
   constructor(private http: HttpClient) {}
 
+  /**
+   * Returns Subscription pricing schemes only from GET /api/PricingSchema/GetWithoudPagination.
+   */
   getAll(): Observable<PricingSchemaDto[]> {
-    return this.http.get<PricingSchemaDto[]>(`${this.pricingBase}/GetWithoudPagination`);
+    return this.http.get<any[]>(`${this.pricingBase}/GetWithoudPagination`).pipe(
+      map((rows) =>
+        (Array.isArray(rows) ? rows : [])
+          .map((item): PricingSchemaDto => ({
+            id: String(item?.id ?? item?.Id ?? ''),
+            name: String(item?.name ?? item?.Name ?? ''),
+            description: item?.description ?? item?.Description ?? null,
+            salary: item?.salary ?? item?.Salary ?? null,
+            pricingSchemeType: normalizePricingSchemeType(
+              item?.pricingSchemeType ?? item?.PricingSchemeType,
+            ),
+          }))
+          .filter(
+            (item) =>
+              !!item.id &&
+              item.pricingSchemeType === PricingSchemeType.Subscription,
+          ),
+      ),
+    );
   }
 
+  /**
+   * Returns Entrance pricing schemes only from GET /api/PricingSchema/enter-price-schema-for-selection.
+   */
   getEnterPriceSchemasForSelection(): Observable<EnterPriceSchemaSelectionDto[]> {
-    return this.http.get<any[]>(`${this.pricingBase}/enter-price-schema-for-selection`);
+    return this.http.get<any[]>(`${this.pricingBase}/enter-price-schema-for-selection`).pipe(
+      map((rows) =>
+        (Array.isArray(rows) ? rows : [])
+          .map((item): EnterPriceSchemaSelectionDto => ({
+            id: String(item?.id ?? item?.Id ?? ''),
+            name: String(item?.name ?? item?.Name ?? ''),
+            salary: Number(item?.salary ?? item?.Salary ?? item?.price ?? item?.Price ?? 0),
+            pricingSchemeType: normalizePricingSchemeType(
+              item?.pricingSchemeType ?? item?.PricingSchemeType,
+            ),
+          }))
+          .filter(
+            (item) =>
+              !!item.id &&
+              item.pricingSchemeType === PricingSchemeType.Entrance,
+          ),
+      ),
+    );
   }
 
   addMembership(fd: FormData) {

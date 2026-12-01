@@ -30,6 +30,7 @@ export class IssueTicketBlockComponent {
     salary?: number | null;
   }[] = [];
   @Input() pricingSchemasLoading = false;
+  @Input() showPricingSchemas = true;
   @Input() hasVehicleImages = false;
   @Input() showMissingLprVehicleHint = false;
 

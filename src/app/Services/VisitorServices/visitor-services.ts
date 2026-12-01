@@ -1,7 +1,12 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { Observable, catchError, map, throwError, switchMap } from 'rxjs';
-import { RepeatedPricingDto } from '../../Domain/VisitorDTO/visitorPriceSchema.model';
+import { Observable, catchError, map, throwError } from 'rxjs';
+import {
+  DurationType,
+  PricingSchemeType,
+  RepeatedPricingDto,
+} from '../../Domain/VisitorDTO/visitorPriceSchema.model';
+import { normalizePricingSchemeType } from '../../Domain/Pricing/pricing-scheme.models';
 import { environment } from '../../Shared/environment/environment';
 
 @Injectable({
@@ -11,29 +16,58 @@ export class VisitorServices {
   private http = inject(HttpClient);
   private baseUrl = `${environment.baseUrl}/PricingSchema`;
 
-  /** Get all repeated pricing schemas */
+  /** Get compatible Exit Pricing tiers only from GET /api/PricingSchema/GetRepeated */
   getRepeated(): Observable<RepeatedPricingDto[]> {
-    return this.http.get<RepeatedPricingDto[]>(`${this.baseUrl}/GetRepeated`).pipe(
+    return this.http.get<any[]>(`${this.baseUrl}/GetRepeated`).pipe(
+      map((rows) =>
+        (Array.isArray(rows) ? rows : [])
+          .map((item) => this.normalizeItem(item))
+          .filter((item) => !!item.id && item.pricingSchemeType === PricingSchemeType.Exit),
+      ),
       catchError((err) => {
         console.error('Error loading repeated pricing schemas:', err);
         return throwError(() => err);
-      })
+      }),
     );
   }
 
-  /** Get the saved order */
+  /** Get the saved Exit Pricing order from GET /api/PricingSchema/GetOrder */
   getOrder(): Observable<RepeatedPricingDto[]> {
-    return this.http.get<RepeatedPricingDto[]>(`${this.baseUrl}/GetOrder`).pipe(
+    return this.http.get<any[]>(`${this.baseUrl}/GetOrder`).pipe(
+      map((rows) =>
+        (Array.isArray(rows) ? rows : [])
+          .map((item) => this.normalizeItem(item))
+          .filter((item) => !!item.id),
+      ),
       catchError((err) => {
         console.error('Error loading order:', err);
         return throwError(() => err);
-      })
+      }),
     );
   }
 
-  addOrder(orderSchema: { pricingSchemaId: string; count: number }[]) {
+  /** Replace Exit Pricing order atomically via POST /api/PricingSchema/AddOrder (HTTP 204) */
+  addOrder(orderSchema: { pricingSchemaId: string; count: number }[]): Observable<void> {
+    const sanitized = orderSchema.map((entry) => ({
+      pricingSchemaId: entry.pricingSchemaId,
+      count: entry.count,
+    }));
     const url = `${environment.baseUrl}/PricingSchema/AddOrder`;
-    return this.http.post(url, { orderSchema });
-    
+    return this.http.post<void>(url, { orderSchema: sanitized });
+  }
+
+  private normalizeItem(raw: any): RepeatedPricingDto {
+    return {
+      id: String(raw?.id ?? raw?.Id ?? raw?.pricingSchemaId ?? raw?.PricingSchemaId ?? ''),
+      name: String(raw?.name ?? raw?.Name ?? ''),
+      price: Number(raw?.price ?? raw?.Price ?? 0),
+      isRepeated: !!(raw?.isRepeated ?? raw?.IsRepeated),
+      totalHours: raw?.totalHours ?? raw?.TotalHours ?? null,
+      durationType: (raw?.durationType ?? raw?.DurationType ?? DurationType.Hours) as DurationType,
+      pricingSchemeType: normalizePricingSchemeType(
+        raw?.pricingSchemeType ?? raw?.PricingSchemeType,
+      ),
+      count: raw?.count ?? raw?.Count ?? raw?.order ?? raw?.Order ?? undefined,
+    };
   }
 }

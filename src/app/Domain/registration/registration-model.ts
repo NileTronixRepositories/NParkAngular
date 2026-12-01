@@ -1,3 +1,7 @@
+import { PricingSchemeType } from '../Pricing/pricing-scheme.models';
+
+export { PricingSchemeType } from '../Pricing/pricing-scheme.models';
+
 export type DurationType = 'Hours' | 'Days' | 'Monthly';
 
 export interface PlateGroup {
@@ -22,12 +26,14 @@ export interface PricingSchemaDto {
   name: string;
   description?: string | null;
   salary?: number | null;
+  pricingSchemeType?: PricingSchemeType | null;
 }
 
 export interface EnterPriceSchemaSelectionDto {
   id: string;
   name: string;
   salary: number;
+  pricingSchemeType?: PricingSchemeType | null;
 }
 
 export interface AddParkingMembershipCommandFront {

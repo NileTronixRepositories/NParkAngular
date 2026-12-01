@@ -15,7 +15,10 @@ export class TicketDetailsModalBlockComponent {
 
   @Input() show = false;
   @Input() ticket: TicketDto | null = null;
+  @Input() showPrintButton = false;
+  @Input() printing = false;
   @Output() close = new EventEmitter<void>();
+  @Output() printTicket = new EventEmitter<TicketDto>();
 
   get isRTL(): boolean {
     return this.i18n.isRTL();
@@ -37,6 +40,8 @@ export class TicketDetailsModalBlockComponent {
       collected: 'مُحصّلة',
       not_collected: 'غير مُحصّلة',
       currency: 'ج.م',
+      print_qr_and_receipt: 'طباعة التذكرة (QR والإيصال)',
+      printing: 'جاري الطباعة...',
     },
     en: {
       ticket_details: 'Ticket Details',
@@ -53,11 +58,18 @@ export class TicketDetailsModalBlockComponent {
       collected: 'Collected',
       not_collected: 'Not collected',
       currency: 'EGP',
+      print_qr_and_receipt: 'Print Ticket (QR & Receipt)',
+      printing: 'Printing...',
     },
   };
 
   t(k: string): string {
     return this.i18n.translate(this.dict, k);
+  }
+
+  onPrint(): void {
+    if (!this.ticket || this.printing) return;
+    this.printTicket.emit(this.ticket);
   }
 
   onClose(): void {

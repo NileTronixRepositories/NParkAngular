@@ -240,8 +240,63 @@ export class ToastServices {
     }
   }
 
+  private readonly errorCodeMessages: Record<AppLang, Record<string, string>> = {
+    ar: {
+      'Validation.PricingScheme.Type.Invalid': 'نوع التعريفة المحدد غير صالح.',
+      'Validation.PricingScheme.Type.Mismatch': 'نوع التعريفة لا يتطابق مع البيانات المدخلة.',
+      'Validation.PricingScheme.Fields.Invalid': 'بعض حقول التعريفة غير صالحة أو غير متوافقة مع النوع المحدد.',
+      'Validation.PricingScheme.Price.Invalid': 'قيمة السعر غير صالحة.',
+      'PricingScheme.Type.Immutable': 'لا يمكن تغيير فئة التعريفة بعد إنشائها. يرجى إنشاء تعريفة جديدة.',
+      'PricingScheme.Type.Mismatch': 'فئة التعريفة غير متوافقة مع هذه العملية.',
+      'PricingScheme.Fields.Invalid': 'حقول التعريفة غير صالحة لهذه الفئة.',
+      'PricingScheme.Price.Invalid': 'قيمة السعر غير صالحة.',
+      'PricingScheme.Subscription.Required': 'يرجى اختيار باقة اشتراك صالحة.',
+      'PricingScheme.Exit.Required': 'يرجى اختيار تعريفة خروج بالساعة صالحة لكل ترتيب.',
+      'PricingScheme.Exit.InvalidConfiguration': 'إعدادات تسعير الخروج غير صالحة. يرجى مراجعة ترتيب شرائح الخروج.',
+      'PricingScheme.Exit.OrderBusy': 'يتم تحديث ترتيب شرائح الخروج حالياً من مستخدم آخر. يرجى التحديث وإعادة المحاولة.',
+      'PricingScheme.Exit.OrderSaveFailed': 'تعذر حفظ ترتيب شرائح الخروج. تم الحفاظ على الترتيب السابق.',
+      'PricingScheme.Update.Failed': 'تعذر تحديث التعريفة. يرجى المحاولة مرة أخرى.',
+      'PricingScheme.NotFound': 'التعريفة المطلوبة غير موجودة أو تم حذفها.',
+      'PricingSchema.NotFound': 'التعريفة المطلوبة غير موجودة أو تم حذفها.',
+      'PricingSchema.NotConfigured': 'إعدادات تسعير الخروج غير مهيأة. يرجى مراجعة إعدادات التسعير.',
+      'Membership.NotFound': 'لم يتم العثور على الاشتراك المطلوب.',
+      'Validation.PricingScheme.Exit.DuplicatePosition': 'يوجد تكرار في أرقام ترتيب شرائح الخروج.',
+      'Configuration.PricingSchema.Missing': 'إعدادات التعريفة غير مكتملة.',
+      'EnterPriceSchema.InvalidForEnterTicket': 'التعريفة المختارة غير صالحة لتذكرة الدخول.',
+    },
+    en: {
+      'Validation.PricingScheme.Type.Invalid': 'The selected pricing category is invalid.',
+      'Validation.PricingScheme.Type.Mismatch': 'The pricing category does not match the submitted fields.',
+      'Validation.PricingScheme.Fields.Invalid': 'One or more pricing fields are invalid for this category.',
+      'Validation.PricingScheme.Price.Invalid': 'The pricing amount is invalid.',
+      'PricingScheme.Type.Immutable': 'Changing an existing pricing scheme category is not allowed. Please create a new scheme.',
+      'PricingScheme.Type.Mismatch': 'The pricing scheme category is incompatible with this operation.',
+      'PricingScheme.Fields.Invalid': 'Pricing scheme fields are invalid for this category.',
+      'PricingScheme.Price.Invalid': 'The pricing amount is invalid.',
+      'PricingScheme.Subscription.Required': 'Please select a valid subscription pricing scheme.',
+      'PricingScheme.Exit.Required': 'Select a valid hourly exit pricing scheme for each order position.',
+      'PricingScheme.Exit.InvalidConfiguration': 'Exit pricing configuration is invalid. Please review the exit pricing order.',
+      'PricingScheme.Exit.OrderBusy': 'Exit pricing order is currently being updated by another administrator. Refreshing current order.',
+      'PricingScheme.Exit.OrderSaveFailed': 'Failed to save exit pricing order. Your previously saved configuration was preserved.',
+      'PricingScheme.Update.Failed': 'Failed to update the pricing scheme. Please try again.',
+      'PricingScheme.NotFound': 'The requested pricing scheme was not found or was deleted.',
+      'PricingSchema.NotFound': 'The requested pricing scheme was not found or was deleted.',
+      'PricingSchema.NotConfigured': 'Exit pricing is not configured. Please review the exit pricing configuration.',
+      'Membership.NotFound': 'The requested membership was not found.',
+      'Validation.PricingScheme.Exit.DuplicatePosition': 'Duplicate positions are not allowed in the exit pricing order.',
+      'Configuration.PricingSchema.Missing': 'Pricing configuration is missing.',
+      'EnterPriceSchema.InvalidForEnterTicket': 'The selected pricing scheme is not valid for entrance tickets.',
+    },
+  };
+
   // ================== PRIVATE HELPERS ==================
   private extractBackendMessage(err: any): string | null {
+    const lang = this.currentLang();
+    const codes = this.errorExtractor.extractErrorCodes(err);
+    for (const code of codes) {
+      const mapped = this.errorCodeMessages[lang]?.[code];
+      if (mapped) return mapped;
+    }
     const msg = this.errorExtractor.extractErrorMessage(err);
     return msg || null;
   }

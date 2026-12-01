@@ -1,8 +1,9 @@
-enum DurationType {
-  Hours = 0,
-  Days = 1,
-  Years = 2,
-}
+import { PricingSchemeType } from '../Pricing/pricing-scheme.models';
+import { DurationType } from '../Subscription-type/subscription-type.models';
+
+export { PricingSchemeType } from '../Pricing/pricing-scheme.models';
+export { DurationType } from '../Subscription-type/subscription-type.models';
+
 export interface RepeatedPricingDto {
   id: string;
   name: string;
@@ -10,5 +11,6 @@ export interface RepeatedPricingDto {
   isRepeated: boolean;
   totalHours: number | null;
   durationType: DurationType;
+  pricingSchemeType: PricingSchemeType | null;
   count?: number;
 }

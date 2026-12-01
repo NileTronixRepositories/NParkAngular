@@ -161,14 +161,41 @@
         <div class="card-body">
           <div class="mb-3">
             <label class="form-label field-label mb-1">{{ 'chooseSubscription' | t }}</label>
-            <select class="form-select form-select-sm reg-input" formControlName="pricingSchemaId">
+            <select
+              class="form-select form-select-sm reg-input"
+              formControlName="pricingSchemaId"
+              [attr.disabled]="loadingSchemas() || !schemas().length ? true : null"
+            >
               <option [ngValue]="null" disabled>
-                {{ 'chooseSubscriptionPlaceholder' | t }}
+                {{
+                  loadingSchemas()
+                    ? ('loadingSchemas' | t)
+                    : !schemas().length
+                      ? ('noSubscriptionPlans' | t)
+                      : ('chooseSubscriptionPlaceholder' | t)
+                }}
               </option>
               <option *ngFor="let s of schemas()" [value]="s.id">
                 {{ s.name }}
               </option>
             </select>
+
+            <div class="alert alert-warning py-1 px-2 mt-2 mb-0 x-small" *ngIf="incompatibleEditingSchemeWarning()">
+              <i class="fa-solid fa-triangle-exclamation me-1"></i>
+              {{ incompatibleEditingSchemeWarning() }}
+            </div>
+
+            <div class="alert alert-danger py-1 px-2 mt-2 mb-0 x-small d-flex align-items-center justify-content-between gap-2" *ngIf="schemasError()">
+              <span><i class="fa-solid fa-circle-exclamation me-1"></i>{{ schemasError() }}</span>
+              <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" (click)="loadPricingSchemas()">
+                {{ 'retry' | t }}
+              </button>
+            </div>
+
+            <div class="text-muted x-small mt-1" *ngIf="!loadingSchemas() && !schemasError() && !schemas().length">
+              <i class="fa-solid fa-circle-info me-1"></i>{{ 'noSubscriptionPlans' | t }}
+            </div>
+
             <div
               class="invalid-feedback d-block x-small"
               *ngIf="form.get('pricingSchemaId')?.touched && form.get('pricingSchemaId')?.invalid"

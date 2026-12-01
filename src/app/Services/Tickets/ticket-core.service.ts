@@ -247,6 +247,7 @@ export class TicketCoreService {
     return {
       id: internalId,
       ticketNumber: displayId,
+      qrCode: r.qrCode ?? r.QrCode ?? null,
       plate,
       action,
       time,

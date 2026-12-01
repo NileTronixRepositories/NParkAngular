@@ -35,10 +35,7 @@ import {
 } from '../../Domain/parking-config/parking-config.model';
 import { UserDto } from '../../Domain/Users/user.model';
 import { UsersServices } from '../../Services/Users/users-services';
-import {
-  Configurationervices,
-  PricingSchemaDto,
-} from '../../Services/configuration/configurationervices';
+import { Configurationervices } from '../../Services/configuration/configurationervices';
 
 import { finalize } from 'rxjs';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
@@ -124,8 +121,6 @@ function completeOnvifValidator(control: AbstractControl): ValidationErrors | nu
           dateTimeFlag: 'إضافة التاريخ والوقت',
           ticketIdFlag: 'إضافة رقم التذكرة',
           feesFlag: 'إضافة الرسوم',
-          pricingSchema: 'التعريفة',
-          pricingSchemaRequired: 'اختر التعريفة قبل الحفظ',
           entryGates: 'بوابات الدخول',
           exitGates: 'بوابات الخروج',
           gate: 'بوابة',
@@ -183,8 +178,6 @@ function completeOnvifValidator(control: AbstractControl): ValidationErrors | nu
           dateTimeFlag: 'Include date and time',
           ticketIdFlag: 'Include ticket number',
           feesFlag: 'Include fees',
-          pricingSchema: 'Tariff',
-          pricingSchemaRequired: 'Select a tariff before saving',
           entryGates: 'Entry Gates',
           exitGates: 'Exit Gates',
           gate: 'Gate',
@@ -221,8 +214,6 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
   @Output() submitted = new EventEmitter<ParkingConfigurationUpdateCommand>();
 
-  pricingSchemas: PricingSchemaDto[] = [];
-  currentPricingSchemaOption: PricingSchemaDto | null = null;
   cashiersEntrance: UserDto[] = [];
   cashiersExit: UserDto[] = [];
 
@@ -276,20 +267,12 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
       ticketIdFlag: [true],
       feesFlag: [true],
 
-      pricingSchemaId: [''],
-
       entryGates: this.fb.array([]),
       exitGates: this.fb.array([]),
     });
 
     this.step1Form.get('entryGatesCount')?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.syncGateArrays());
     this.step1Form.get('exitGatesCount')?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.syncGateArrays());
-
-    this.modeCtrl.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((mode: Mode) => {
-      this.updatePricingSchemaValidator(mode);
-    });
-
-    this.updatePricingSchemaValidator(this.modeCtrl.value);
   }
 
   // ======= Progress Helpers =======
@@ -306,7 +289,6 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
-    this.loadPricingSchemas();
     this.loadCashiers();
     this.syncGateArrays();
     this.loadExistingConfigAndPatch();
@@ -322,22 +304,6 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
     this.usersSvc.getCashiers(1).subscribe((list) => (this.cashiersEntrance = list));
     // Exit cashiers (GateType = 2)
     this.usersSvc.getCashiers(2).subscribe((list) => (this.cashiersExit = list));
-  }
-
-  loadPricingSchemas() {
-    this.svc.getPricingSchemas().subscribe({
-      next: (list: PricingSchemaDto[]) => {
-        const mapped = (list || []).map((s: PricingSchemaDto) => ({
-          id: s.id,
-          name: s.name,
-          description: s.description ?? '',
-        }));
-        this.pricingSchemas = this.mergePricingSchemaOption(mapped);
-      },
-      error: () => {
-        this.pricingSchemas = this.mergePricingSchemaOption([]);
-      },
-    });
   }
 
   loadExistingConfigAndPatch() {
@@ -362,7 +328,6 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
           const mode: Mode = this.formPriceTypeFromApi(cfg.priceType);
 
           this.modeCtrl.setValue(mode, { emitEvent: true });
-          this.updatePricingSchemaValidator(mode);
 
           this.step2Form.patchValue({
             captureMode,
@@ -371,27 +336,13 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
             dateTimeFlag: cfg.dateTimeFlag ?? true,
             ticketIdFlag: cfg.ticketIdFlag ?? true,
             feesFlag: cfg.feesFlag ?? true,
-            pricingSchemaId: cfg.pricingSchemaId ?? '',
           });
-          this.setCurrentPricingSchemaOption(cfg.pricingSchemaId, cfg.pricingSchemaName);
 
           this.patchGateArray(this.entryGatesFA, cfg.entryGates || []);
           this.patchGateArray(this.exitGatesFA, cfg.exitGates || []);
         },
         error: (err: any) => console.error('Failed to load existing configuration', err),
       });
-  }
-
-  private updatePricingSchemaValidator(mode: Mode | null) {
-    const ctrl = this.step2Form.get('pricingSchemaId');
-    if (!ctrl) return;
-
-    if (mode === 'entry') {
-      ctrl.setValidators([Validators.required]);
-    } else {
-      ctrl.clearValidators();
-    }
-    ctrl.updateValueAndValidity();
   }
 
   private formCaptureModeFromApi(value: VehiclePassengerData | number | string | null | undefined) {
@@ -572,10 +523,6 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
     const s1 = this.step1Form.value as any;
     const s2 = this.step2Form.getRawValue() as any;
     const mode = this.modeCtrl.value;
-    const pricingSchemaName =
-      this.pricingSchemas.find((schema) => schema.id === s2.pricingSchemaId)?.name ??
-      this.currentPricingSchemaOption?.name ??
-      '';
 
     return {
       entryGatesCount: s1.entryGatesCount,
@@ -585,8 +532,6 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
       mode,
       captureMode: s2.captureMode,
       ticketCard: { startDate: s2.startDate, ticketIdPrefix: s2.ticketIdPrefix },
-      pricingSchemaId: s2.pricingSchemaId,
-      pricingSchemaName,
       entryGates: s2.entryGates || [],
       exitGates: s2.exitGates || [],
     };
@@ -640,7 +585,6 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
       dateTimeFlag: !!s2.dateTimeFlag,
       ticketIdFlag: !!s2.ticketIdFlag,
       feesFlag: !!s2.feesFlag,
-      pricingSchemaId: s2.pricingSchemaId || null,
       entryGates,
       exitGates,
     };
@@ -671,30 +615,6 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
   private toNullableTrimmedString(value: unknown): string | null {
     const trimmed = String(value || '').trim();
     return trimmed || null;
-  }
-
-  private setCurrentPricingSchemaOption(
-    pricingSchemaId: string | null | undefined,
-    pricingSchemaName: string | null | undefined,
-  ): void {
-    if (!pricingSchemaId) {
-      this.currentPricingSchemaOption = null;
-      return;
-    }
-
-    this.currentPricingSchemaOption = {
-      id: pricingSchemaId,
-      name: pricingSchemaName?.trim() || pricingSchemaId,
-      description: '',
-    };
-    this.pricingSchemas = this.mergePricingSchemaOption(this.pricingSchemas);
-  }
-
-  private mergePricingSchemaOption(list: PricingSchemaDto[]): PricingSchemaDto[] {
-    const current = this.currentPricingSchemaOption;
-    if (!current) return list;
-    if (list.some((schema) => schema.id === current.id)) return list;
-    return [current, ...list];
   }
 
   // ======= Save =======

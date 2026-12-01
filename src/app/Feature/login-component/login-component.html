@@ -1,4 +1,4 @@
-﻿<div
+<div
   class="login-shell"
   [attr.dir]="lang.dir()"
   [class.page-rtl]="lang.isRTL()"
@@ -245,10 +245,19 @@
   aria-modal="true"
   aria-labelledby="change-modal-title"
   [attr.dir]="lang.dir()"
+  [class.page-rtl]="lang.isRTL()"
+  [class.page-ltr]="!lang.isRTL()"
 >
   <div class="change-modal-card">
     <div class="change-modal-header">
-      <h3 id="change-modal-title" class="change-modal-title">{{ 'changeAdminCreds' | t }}</h3>
+      <div class="change-modal-heading">
+        <span class="change-modal-icon" aria-hidden="true">
+          <i class="fa-solid fa-shield-halved"></i>
+        </span>
+        <div class="min-w-0">
+          <h3 id="change-modal-title" class="change-modal-title">{{ 'changeAdminCreds' | t }}</h3>
+        </div>
+      </div>
 
       <button
         type="button"
@@ -261,118 +270,145 @@
       </button>
     </div>
 
-    <p class="change-modal-subtitle">
-      {{ 'tempPasswordNotice' | t }}
-    </p>
-
-    <form [formGroup]="changeForm" (ngSubmit)="saveNewCredentials()" novalidate>
-      <!-- UserName -->
-      <div class="modal-field-group">
-        <label class="field-label" for="change-username">{{ 'username' | t }}</label>
-        <input
-          id="change-username"
-          class="modal-input"
-          type="text"
-          dir="ltr"
-          formControlName="userName"
-          autocomplete="off"
-        />
+    <div class="change-modal-body">
+      <div class="change-modal-notice">
+        <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+        <span>{{ 'tempPasswordNotice' | t }}</span>
       </div>
 
-      <!-- Old Password -->
-      <div class="modal-field-group">
-        <label class="field-label" for="change-old-pwd">{{ 'password' | t }}</label>
-        <div class="password-wrapper">
-          <input
-            id="change-old-pwd"
-            class="modal-input"
-            [type]="showOldPwd ? 'text' : 'password'"
-            dir="ltr"
-            formControlName="password"
-            autocomplete="off"
-          />
+      <form class="change-modal-form" [formGroup]="changeForm" (ngSubmit)="saveNewCredentials()" novalidate>
+        <!-- UserName -->
+        <div class="modal-field-group">
+          <label class="field-label" for="change-username">{{ 'username' | t }}</label>
+          <div class="input-shell modal-input-shell">
+            <span class="input-leading-icon" aria-hidden="true">
+              <i class="fa-solid fa-user"></i>
+            </span>
+            <input
+              id="change-username"
+              class="field-input"
+              type="text"
+              dir="ltr"
+              formControlName="userName"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+
+        <!-- Old Password -->
+        <div class="modal-field-group">
+          <label class="field-label" for="change-old-pwd">{{ 'password' | t }}</label>
+          <div class="input-shell input-shell--password modal-input-shell">
+            <span class="input-leading-icon" aria-hidden="true">
+              <i class="fa-solid fa-lock"></i>
+            </span>
+            <input
+              id="change-old-pwd"
+              class="field-input"
+              [type]="showOldPwd ? 'text' : 'password'"
+              dir="ltr"
+              formControlName="password"
+              autocomplete="off"
+            />
+            <button
+              type="button"
+              class="password-toggle-btn"
+              (click)="showOldPwd = !showOldPwd"
+              [attr.aria-label]="(showOldPwd ? 'hidePassword' : 'showPassword') | t"
+              [attr.aria-pressed]="showOldPwd"
+            >
+              <i [class]="showOldPwd ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- New Password -->
+        <div class="modal-field-group">
+          <label class="field-label" for="change-new-pwd">{{ 'newPassword' | t }}</label>
+          <div class="input-shell input-shell--password modal-input-shell">
+            <span class="input-leading-icon" aria-hidden="true">
+              <i class="fa-solid fa-key"></i>
+            </span>
+            <input
+              id="change-new-pwd"
+              class="field-input"
+              [type]="showNewPwd ? 'text' : 'password'"
+              dir="ltr"
+              formControlName="newPassword"
+              autocomplete="new-password"
+            />
+            <button
+              type="button"
+              class="password-toggle-btn"
+              (click)="showNewPwd = !showNewPwd"
+              [attr.aria-label]="(showNewPwd ? 'hidePassword' : 'showPassword') | t"
+              [attr.aria-pressed]="showNewPwd"
+            >
+              <i [class]="showNewPwd ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Confirm Password -->
+        <div class="modal-field-group">
+          <label class="field-label" for="change-confirm-pwd">{{ 'confirmPassword' | t }}</label>
+          <div
+            class="input-shell input-shell--password modal-input-shell"
+            [class.is-invalid]="changeForm.hasError('mismatch')"
+          >
+            <span class="input-leading-icon" aria-hidden="true">
+              <i class="fa-solid fa-check-double"></i>
+            </span>
+            <input
+              id="change-confirm-pwd"
+              class="field-input"
+              [type]="showConfirmPwd ? 'text' : 'password'"
+              dir="ltr"
+              formControlName="confirmPassword"
+              autocomplete="new-password"
+            />
+            <button
+              type="button"
+              class="password-toggle-btn"
+              (click)="showConfirmPwd = !showConfirmPwd"
+              [attr.aria-label]="(showConfirmPwd ? 'hidePassword' : 'showPassword') | t"
+              [attr.aria-pressed]="showConfirmPwd"
+            >
+              <i [class]="showConfirmPwd ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <div *ngIf="changeForm.hasError('mismatch')" class="auth-error-banner" role="alert">
+          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+          <span>{{ 'pwdMismatch' | t }}</span>
+        </div>
+
+        <div *ngIf="changeError" class="auth-error-banner" role="alert">
+          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+          <span>{{ changeError }}</span>
+        </div>
+
+        <div class="change-modal-footer">
+          <button type="submit" class="modal-btn modal-btn--primary" [disabled]="changeLoading">
+            <ng-container *ngIf="!changeLoading">
+              <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
+              <span>{{ 'save' | t }}</span>
+            </ng-container>
+            <span *ngIf="changeLoading" class="btn-spinner" aria-hidden="true"></span>
+          </button>
+
           <button
             type="button"
-            class="eye-btn"
-            (click)="showOldPwd = !showOldPwd"
-            [attr.aria-label]="(showOldPwd ? 'hidePassword' : 'showPassword') | t"
+            class="modal-btn modal-btn--secondary"
+            (click)="showChangeModal = false"
+            [disabled]="changeLoading"
           >
-            <i [class]="showOldPwd ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true"></i>
+            {{ 'cancel' | t }}
           </button>
         </div>
-      </div>
-
-      <!-- New Password -->
-      <div class="modal-field-group">
-        <label class="field-label" for="change-new-pwd">{{ 'newPassword' | t }}</label>
-        <div class="password-wrapper">
-          <input
-            id="change-new-pwd"
-            class="modal-input"
-            [type]="showNewPwd ? 'text' : 'password'"
-            dir="ltr"
-            formControlName="newPassword"
-            autocomplete="new-password"
-          />
-          <button
-            type="button"
-            class="eye-btn"
-            (click)="showNewPwd = !showNewPwd"
-            [attr.aria-label]="(showNewPwd ? 'hidePassword' : 'showPassword') | t"
-          >
-            <i [class]="showNewPwd ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true"></i>
-          </button>
-        </div>
-      </div>
-
-      <!-- Confirm Password -->
-      <div class="modal-field-group">
-        <label class="field-label" for="change-confirm-pwd">{{ 'confirmPassword' | t }}</label>
-        <div class="password-wrapper">
-          <input
-            id="change-confirm-pwd"
-            class="modal-input"
-            [type]="showConfirmPwd ? 'text' : 'password'"
-            dir="ltr"
-            formControlName="confirmPassword"
-            autocomplete="new-password"
-          />
-          <button
-            type="button"
-            class="eye-btn"
-            (click)="showConfirmPwd = !showConfirmPwd"
-            [attr.aria-label]="(showConfirmPwd ? 'hidePassword' : 'showPassword') | t"
-          >
-            <i [class]="showConfirmPwd ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true"></i>
-          </button>
-        </div>
-      </div>
-
-      <div *ngIf="changeForm.hasError('mismatch')" class="auth-error-banner" role="alert">
-        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-        <span>{{ 'pwdMismatch' | t }}</span>
-      </div>
-
-      <div *ngIf="changeError" class="auth-error-banner" role="alert">
-        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-        <span>{{ changeError }}</span>
-      </div>
-
-      <div class="change-modal-footer">
-        <button
-          type="button"
-          class="modal-btn modal-btn--secondary"
-          (click)="showChangeModal = false"
-          [disabled]="changeLoading"
-        >
-          {{ 'cancel' | t }}
-        </button>
-        <button type="submit" class="modal-btn modal-btn--primary" [disabled]="changeLoading">
-          <span *ngIf="!changeLoading">{{ 'save' | t }}</span>
-          <span *ngIf="changeLoading" class="btn-spinner" aria-hidden="true"></span>
-        </button>
-      </div>
-    </form>
+      </form>
+    </div>
   </div>
 </div>
 

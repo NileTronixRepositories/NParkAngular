@@ -79,6 +79,11 @@ import { environment } from '../../Shared/environment/environment';
           chooseSubscription: 'اختر نوع الاشتراك',
           chooseSubscriptionPlaceholder: '— اختر نوع الاشتراك —',
           schemaRequired: 'اختيار نوع الاشتراك مطلوب',
+          noSubscriptionPlans: 'لا توجد باقات اشتراك متاحة حالياً.',
+          schemasLoadFailed: 'تعذر تحميل باقات الاشتراك.',
+          incompatibleSubscriptionWarning:
+            'باقة الاشتراك المسجلة سابقاً غير متوافقة أو لم تعد متاحة. يرجى اختيار باقة اشتراك صالحة قبل الحفظ.',
+          retry: 'إعادة المحاولة',
 
           // ===== card data =====
           cardData: 'بيانات الكارت',
@@ -177,6 +182,11 @@ import { environment } from '../../Shared/environment/environment';
           chooseSubscription: 'Choose a subscription',
           chooseSubscriptionPlaceholder: '— Choose a subscription —',
           schemaRequired: 'Subscription is required',
+          noSubscriptionPlans: 'No subscription plans are currently available.',
+          schemasLoadFailed: 'Failed to load subscription plans.',
+          incompatibleSubscriptionWarning:
+            'The existing pricing scheme is incompatible or no longer available. Please select a valid subscription plan before saving.',
+          retry: 'Retry',
 
           // ===== card data =====
           cardData: 'Card data',
@@ -287,6 +297,9 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   schemas = signal<PricingSchemaDto[]>([]);
   loadingSchemas = signal(false);
+  schemasError = signal<string | null>(null);
+  incompatibleEditingSchemeWarning = signal<string | null>(null);
+  private pendingEditSchemeId: string | null = null;
 
   readingCard = signal(false);
 
@@ -464,17 +477,41 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   // ===== Data =====
-  private loadPricingSchemas() {
+  loadPricingSchemas() {
     this.loadingSchemas.set(true);
+    this.schemasError.set(null);
     this.svc.getAll().subscribe({
-      next: (list) => this.schemas.set(list ?? []),
+      next: (list) => {
+        const compatible = list ?? [];
+        this.schemas.set(compatible);
+        this.loadingSchemas.set(false);
+        this.reconcileEditingSchemeSelection(compatible);
+      },
       error: (err) => {
         console.error(err);
+        this.schemas.set([]);
+        this.schemasError.set(this.t('schemasLoadFailed'));
         this.toast.fromProblem(err);
         this.loadingSchemas.set(false);
       },
-      complete: () => this.loadingSchemas.set(false),
     });
+  }
+
+  private reconcileEditingSchemeSelection(compatible: PricingSchemaDto[]): void {
+    const targetId = this.pendingEditSchemeId ?? this.form.get('pricingSchemaId')?.value ?? null;
+    if (!this.isEditing() || !targetId) return;
+
+    const found = compatible.some((s) => s.id === targetId);
+    if (found) {
+      this.form.get('pricingSchemaId')?.setValue(targetId);
+      this.incompatibleEditingSchemeWarning.set(null);
+      this.pendingEditSchemeId = null;
+    } else {
+      this.form.get('pricingSchemaId')?.setValue(null);
+      this.form.get('pricingSchemaId')?.markAsTouched();
+      this.incompatibleEditingSchemeWarning.set(this.t('incompatibleSubscriptionWarning'));
+      this.pendingEditSchemeId = null;
+    }
   }
 
   load() {
@@ -637,8 +674,17 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   // ===== Submit =====
 
   save() {
+    this.form.markAllAsTouched();
     this.form.get('plate')?.markAllAsTouched();
     if (this.form.invalid) return;
+
+    const selectedSchemaId = this.form.get('pricingSchemaId')?.value;
+    const isCompatible = this.schemas().some((s) => s.id === selectedSchemaId);
+    if (!selectedSchemaId || !isCompatible) {
+      this.form.get('pricingSchemaId')?.setErrors({ required: true });
+      this.toast.warn(this.t('schemaRequired'));
+      return;
+    }
 
     this.saving.set(true);
     const v = this.form.getRawValue();
@@ -689,12 +735,21 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         console.error(err);
         this.toast.fromProblem(err);
         this.saving.set(false);
+        const codes = this.errorExtractor.extractErrorCodes(err);
+        if (
+          codes.includes('PricingScheme.Subscription.Required') ||
+          codes.includes('PricingScheme.NotFound')
+        ) {
+          this.loadPricingSchemas();
+        }
       },
       complete: () => this.saving.set(false),
     });
   }
 
   reset() {
+    this.incompatibleEditingSchemeWarning.set(null);
+    this.pendingEditSchemeId = null;
     this.form.reset({
       pricingSchemaId: null,
       durationType: 'Monthly',
@@ -743,13 +798,33 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     const p4 = numbers.join('');
     const p2 = letters.join(' ');
 
+    const existingSchemeId = row.pricingSchemeId || null;
+    const compatibleList = this.schemas();
+    const isLoadedAndPresent =
+      !this.loadingSchemas() &&
+      !!existingSchemeId &&
+      compatibleList.some((s) => s.id === existingSchemeId);
+
+    this.incompatibleEditingSchemeWarning.set(null);
+    this.pendingEditSchemeId = this.loadingSchemas() ? existingSchemeId : null;
+
+    let restoredSchemeId: string | null = null;
+    if (isLoadedAndPresent) {
+      restoredSchemeId = existingSchemeId;
+    } else if (!this.loadingSchemas() && existingSchemeId) {
+      // Existing scheme is absent from compatible Subscription schemes — do NOT silently replace or inject
+      restoredSchemeId = null;
+      this.incompatibleEditingSchemeWarning.set(this.t('incompatibleSubscriptionWarning'));
+      this.toast.warn(this.t('incompatibleSubscriptionWarning'));
+    }
+
     // Populate form
     this.form.patchValue({
       subscriberName: row.name,
       phone: row.phone,
       nationalId: row.nationalId,
       cardNo: row.cardNumber,
-      pricingSchemaId: row.pricingSchemeId || null,
+      pricingSchemaId: restoredSchemeId,
       plate: {
         p1: '',
         p2: p2,

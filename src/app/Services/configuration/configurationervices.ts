@@ -7,16 +7,9 @@ import {
   ParkingConfigurationView,
 } from '../../Domain/parking-config/parking-config.model';
 
-export interface PricingSchemaDto {
-  id: string;
-  name: string;
-  description?: string | null;
-}
-
 @Injectable({ providedIn: 'root' })
 export class Configurationervices {
   private base = `${environment.baseUrl}/ParkingConfiguration`;
-  private pricingBase = `${environment.baseUrl}/PricingSchema`;
 
   constructor(private http: HttpClient) {}
 
@@ -26,12 +19,8 @@ export class Configurationervices {
       .pipe(map((res) => this.normalizeConfiguration(res)));
   }
 
-  updateConfig(dto: ParkingConfigurationUpdateCommand): Observable<any> {
-    return this.http.post(`${this.base}/Update`, dto);
-  }
-
-  getPricingSchemas(): Observable<PricingSchemaDto[]> {
-    return this.http.get<PricingSchemaDto[]>(`${this.pricingBase}/GetWithoudPagination`);
+  updateConfig(dto: ParkingConfigurationUpdateCommand): Observable<void> {
+    return this.http.post<void>(`${this.base}/Update`, dto);
   }
 
   private normalizeConfiguration(res: any): ParkingConfigurationView {

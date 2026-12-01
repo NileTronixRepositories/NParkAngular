@@ -32,6 +32,7 @@ export interface TicketDto {
   info?: string;
 
   ticketNumber?: string;
+  qrCode?: string | null;
   customerName?: string | null;
   phone?: string | null;
   cardNumber?: string | null;

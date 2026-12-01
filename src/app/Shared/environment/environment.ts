@@ -80,9 +80,7 @@ async function fetchConfigJson(path: string): Promise<Partial<RuntimeEnvironment
 }
 
 export async function loadRuntimeEnvironment(): Promise<void> {
-  const config =
-    (await fetchConfigJson('./app.config.json')) ??
-    (await fetchConfigJson('./assets/app-config.json'));
+  const config = await fetchConfigJson('./assets/app-config.json');
 
   if (!config) {
     console.warn('Runtime config was not loaded. Using built-in environment defaults.');

@@ -2,14 +2,17 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
+import { normalizePricingSchemeType } from '../../Domain/Pricing/pricing-scheme.models';
 import {
-  DurationType,
   CreateEnterPricingSchemaRequest,
   CreateEnterPricingSchemaResponse,
+  DurationType,
+  ExitPricingSchemaAddDto,
   PricingSchemaAddDto,
-  PricingSchemaUpdateRequest,
-  PricingSchemaUpdateDto,
   PricingSchemaRow,
+  PricingSchemaUpdateRequest,
+  PricingSchemeType,
+  SubscriptionPricingSchemaAddDto,
 } from '../../Domain/Subscription-type/subscription-type.models';
 import { PagedResult } from '../../Domain/PageResult/PagedResult';
 
@@ -21,14 +24,21 @@ export class SubscriptionType {
 
   constructor(private http: HttpClient) {}
 
-  list(page = 1, pageSize = 10, q = ''): Observable<PagedResult<PricingSchemaRow>> {
-    let params = new HttpParams()
-      .set('PageNumber', String(page))
-      .set('PageSize', String(pageSize));
+  list(
+    page = 1,
+    pageSize = 10,
+    q = '',
+    pricingSchemeType?: PricingSchemeType | null,
+  ): Observable<PagedResult<PricingSchemaRow>> {
+    let params = new HttpParams().set('PageNumber', String(page)).set('PageSize', String(pageSize));
 
     const searchText = (q ?? '').trim();
     if (searchText) {
       params = params.set('SearchText', searchText);
+    }
+
+    if (pricingSchemeType !== null && pricingSchemeType !== undefined) {
+      params = params.set('pricingSchemeType', String(pricingSchemeType));
     }
 
     return this.http
@@ -38,8 +48,8 @@ export class SubscriptionType {
       })
       .pipe(
         map((res: any) => {
-          const data: PricingSchemaRow[] = (res?.data ?? res?.items ?? res ?? []).map(
-            (item: any) => this.normalizeRow(item),
+          const data: PricingSchemaRow[] = (res?.data ?? res?.items ?? res ?? []).map((item: any) =>
+            this.normalizeRow(item),
           );
           return {
             currentPage: res?.currentPage ?? page,
@@ -56,70 +66,64 @@ export class SubscriptionType {
 
   private toHms(t?: string | null): string | null {
     if (!t) return null;
-    if (/^\d{2}:\d{2}$/.test(t)) return `${t}:00`;
-    if (/^\d{2}:\d{2}:\d{2}$/.test(t)) return t;
+    const trimmed = String(t).trim();
+    if (/^\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}:00`;
+    if (/^\d{2}:\d{2}:\d{2}$/.test(trimmed)) return trimmed;
     return null;
   }
+
   private static DAY_DEFAULT = '00:00:00';
   private static DAY_END = '23:59:59';
 
-  add(dto: PricingSchemaAddDto) {
-    const isHours = dto.durationType === DurationType.Hours;
-    const isDays = dto.durationType === DurationType.Days;
-    const repeated = isHours ? !!dto.isRepeated : false;
+  add(dto: PricingSchemaAddDto): Observable<void> {
+    if (dto.pricingSchemeType === PricingSchemeType.Exit) {
+      const payload: ExitPricingSchemaAddDto = {
+        name: (dto.name ?? '').trim(),
+        pricingSchemeType: PricingSchemeType.Exit,
+        durationType: DurationType.Hours,
+        totalHours: Number(dto.totalHours ?? 0),
+        price: Number(dto.price ?? 0),
+        isRepeated: true,
+        isEnterPriceSchema: false,
+      };
+      return this.http.post<void>(`${this.base}/Add`, payload);
+    }
 
-    const payload: PricingSchemaAddDto = {
-      name: (dto.name ?? '').trim(),
-      durationType: dto.durationType,
-      startTime: isHours
-        ? repeated
-          ? null
-          : this.toHms(dto.startTime)
-        : SubscriptionType.DAY_DEFAULT,
-      endTime: isHours ? (repeated ? null : this.toHms(dto.endTime)) : SubscriptionType.DAY_END,
-      price: Number(dto.price ?? 0),
-      isRepeated: isHours ? repeated : false,
-      totalHours: isHours ? Number(dto.totalHours ?? 0) : null,
-      totalDays: isDays ? Number(dto.totalDays ?? 0) : null,
-    };
-
-    return this.http.post<PricingSchemaRow>(`${this.base}/Add`, payload);
+    const payload = this.buildSubscriptionPayload(dto);
+    return this.http.post<void>(`${this.base}/Add`, payload);
   }
 
-  update(dto: PricingSchemaUpdateRequest) {
-    if (dto.isEnterPriceSchema === true) {
+  update(dto: PricingSchemaUpdateRequest): Observable<void> {
+    if (dto.pricingSchemeType === PricingSchemeType.Entrance) {
       const payload = {
         id: dto.id,
         name: (dto.name ?? '').trim(),
         price: Number(dto.price ?? 0),
+        pricingSchemeType: PricingSchemeType.Entrance,
         isEnterPriceSchema: true,
       };
-
-      return this.http.put<PricingSchemaRow>(`${this.base}/Update`, payload);
+      return this.http.put<void>(`${this.base}/Update`, payload);
     }
 
-    const isHours = dto.durationType === DurationType.Hours;
-    const isDays = dto.durationType === DurationType.Days;
-    const repeated = isHours ? !!dto.isRepeated : false;
+    if (dto.pricingSchemeType === PricingSchemeType.Exit) {
+      const payload = {
+        id: dto.id,
+        name: (dto.name ?? '').trim(),
+        pricingSchemeType: PricingSchemeType.Exit,
+        durationType: DurationType.Hours,
+        totalHours: Number(dto.totalHours ?? 0),
+        price: Number(dto.price ?? 0),
+        isRepeated: true,
+        isEnterPriceSchema: false,
+      };
+      return this.http.put<void>(`${this.base}/Update`, payload);
+    }
 
-    const payload: PricingSchemaUpdateDto = {
+    const payload = {
       id: dto.id,
-      name: (dto.name ?? '').trim(),
-      durationType: dto.durationType,
-      startTime: isHours
-        ? repeated
-          ? null
-          : this.toHms(dto.startTime)
-        : SubscriptionType.DAY_DEFAULT,
-      endTime: isHours ? (repeated ? null : this.toHms(dto.endTime)) : SubscriptionType.DAY_END,
-      price: Number(dto.price ?? 0),
-      isRepeated: isHours ? repeated : false,
-      totalHours: isHours ? Number(dto.totalHours ?? 0) : null,
-      totalDays: isDays ? Number(dto.totalDays ?? 0) : null,
-      isEnterPriceSchema: false,
+      ...this.buildSubscriptionPayload(dto),
     };
-
-    return this.http.put<PricingSchemaRow>(`${this.base}/Update`, payload);
+    return this.http.put<void>(`${this.base}/Update`, payload);
   }
 
   createEnterPriceSchema(
@@ -131,17 +135,50 @@ export class SubscriptionType {
     };
 
     return this.http
-      .post<CreateEnterPricingSchemaResponse>(
-        `${this.base}/create-enter-pricing-schema`,
-        payload,
-      )
+      .post<CreateEnterPricingSchemaResponse>(`${this.base}/create-enter-pricing-schema`, payload)
       .pipe(map((res: any) => this.normalizeEnterResponse(res)));
+  }
+
+  delete(id: string): Observable<void> {
+    const sid = String(id).trim();
+    return this.http.delete<void>(`${this.base}/Delete`, {
+      params: new HttpParams().set('Id', sid),
+    });
+  }
+
+  private buildSubscriptionPayload(
+    dto: SubscriptionPricingSchemaAddDto,
+  ): SubscriptionPricingSchemaAddDto {
+    const isDays = dto.durationType === DurationType.Days;
+    const isHours = dto.durationType === DurationType.Hours;
+
+    const payload: SubscriptionPricingSchemaAddDto = {
+      name: (dto.name ?? '').trim(),
+      pricingSchemeType: PricingSchemeType.Subscription,
+      durationType: dto.durationType,
+      price: Number(dto.price ?? 0),
+      startTime: this.toHms(dto.startTime) ?? SubscriptionType.DAY_DEFAULT,
+      endTime: this.toHms(dto.endTime) ?? SubscriptionType.DAY_END,
+      isRepeated: false,
+      isEnterPriceSchema: false,
+    };
+
+    if (isDays) {
+      payload.totalDays = Number(dto.totalDays ?? 0);
+    } else if (isHours) {
+      payload.totalHours = Number(dto.totalHours ?? 0);
+    }
+
+    return payload;
   }
 
   private normalizeRow(row: any): PricingSchemaRow {
     return {
       id: row?.id ?? row?.Id ?? '',
       name: row?.name ?? row?.Name ?? '',
+      pricingSchemeType: normalizePricingSchemeType(
+        row?.pricingSchemeType ?? row?.PricingSchemeType,
+      ),
       durationType: row?.durationType ?? row?.DurationType ?? DurationType.Days,
       startTime: row?.startTime ?? row?.StartTime ?? null,
       endTime: row?.endTime ?? row?.EndTime ?? null,
@@ -159,13 +196,9 @@ export class SubscriptionType {
       name: res?.name ?? res?.Name ?? '',
       salary: Number(res?.salary ?? res?.Salary ?? 0),
       isEnterPriceSchema: !!(res?.isEnterPriceSchema ?? res?.IsEnterPriceSchema),
+      pricingSchemeType: normalizePricingSchemeType(
+        res?.pricingSchemeType ?? res?.PricingSchemeType,
+      ),
     };
-  }
-
-  delete(id: string): Observable<void> {
-    const sid = String(id).trim();
-    return this.http.delete<void>(`${this.base}/Delete`, {
-      params: new HttpParams().set('Id', sid),
-    });
   }
 }

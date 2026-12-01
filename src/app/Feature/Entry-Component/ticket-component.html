@@ -17,10 +17,10 @@
             <span>{{ t('entry') }}</span>
             <span
               class="gate-badge x-small px-2 py-0 rounded-pill"
-              *ngIf="gatePeripheral?.gateNumber"
+              *ngIf="gatePeripheral?.gateNumber as gateNumber"
             >
               <span class="gate-label text-uppercase fw-bold">{{ t('gate') }}</span>
-              <span class="gate-value fw-bold">{{ gatePeripheral?.gateNumber }}</span>
+              <span class="gate-value fw-bold">{{ gateNumber }}</span>
             </span>
             <span class="badge bg-warning text-dark" *ngIf="isSupervisor">
               <i class="fa-solid fa-shield-halved me-1"></i>{{ t('supervisor_mode') }}
@@ -68,7 +68,10 @@
           <h6 class="mb-0 fw-bold gate-connection-title">
             {{ t('gate_info') }}
           </h6>
-          <span class="spinner-border spinner-border-sm text-secondary" *ngIf="gateConnectionLoading"></span>
+          <span
+            class="spinner-border spinner-border-sm text-secondary"
+            *ngIf="gateConnectionLoading"
+          ></span>
         </div>
 
         <div class="gate-error-pill" *ngIf="gateConnectionError">
@@ -166,7 +169,7 @@
         [isRTL]="i18n.isRTL()"
         [cardNumber]="cardNumber"
         [cardSummary]="cardSummary"
-        [adding]="adding || snapshotLoading"
+        [adding]="adding"
         [lprVehicleNumber]="currentLprVehicleNumber"
         [lprMembershipStatus]="lprMembershipStatus"
         [lprCardNumber]="lprMembershipCardNumber"
@@ -174,6 +177,7 @@
         [showMissingLprVehicleHint]="showMissingLprVehicleHint"
         [pricingSchemas]="pricingSchemas"
         [pricingSchemasLoading]="pricingSchemasLoading"
+        [showPricingSchemas]="requiresEntrancePricingSchema"
         [hasVehicleImages]="hasVehicleImages"
         [currentIssuedQr]="currentIssuedQr"
         [currentIssuedQrType]="currentIssuedQrType"
@@ -275,7 +279,7 @@
                 <strong class="mono">{{ collectSummary.totalTicketsCollected }}</strong>
               </div>
 
-              <div class="collect-receipt-stat" *ngIf="collectSummary.ticketCollectDetails?.length">
+              <div class="collect-receipt-stat" *ngIf="collectSummary.ticketCollectDetails.length">
                 <span>{{ t('last_collection_time') }}</span>
                 <strong class="mono">
                   {{
@@ -289,7 +293,7 @@
 
             <div
               class="table-responsive collect-receipt-table"
-              *ngIf="collectSummary.ticketCollectDetails?.length"
+              *ngIf="collectSummary.ticketCollectDetails.length"
             >
               <table class="table table-sm align-middle mb-0">
                 <thead>
@@ -335,6 +339,9 @@
   <app-ticket-details-modal-block-component
     [show]="showTicketDetailsModal"
     [ticket]="selectedTicketForModal"
+    [showPrintButton]="!isSupervisor"
+    [printing]="modalPrinting"
+    (printTicket)="printSelectedModalTicket($event)"
     (close)="closeTicketDetailsModal()"
   ></app-ticket-details-modal-block-component>
 </div>

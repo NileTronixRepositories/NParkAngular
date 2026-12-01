@@ -1097,6 +1097,20 @@
   color: #0369a1;
 }
 
+.type-badge--subscription {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.type-badge--exit {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.form-tabs--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .price-pill {
   background: #ecfdf5;
   color: #047857;

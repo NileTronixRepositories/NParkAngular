@@ -152,6 +152,11 @@
         </div>
 
         <div class="card-body">
+          <div class="alert alert-warning py-2 px-3 mb-2 small" *ngIf="orderWarning()">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>
+            {{ orderWarning() }}
+          </div>
+
           <div
             cdkDropList
             (cdkDropListDropped)="dropReorder($event)"
@@ -159,7 +164,7 @@
           >
             <div
               class="picked-row-compact d-flex align-items-center gap-2"
-              *ngFor="let p of picked(); let i = index; trackBy: trackById"
+              *ngFor="let p of picked(); let i = index; trackBy: trackByUid"
               cdkDrag
               [class.active]="isActive(p)"
             >
@@ -207,11 +212,12 @@
           <button
             type="button"
             class="btn submit-order-btn w-100"
-            [disabled]="picked().length === 0"
+            [disabled]="picked().length === 0 || saving()"
             (click)="submitOrder()"
           >
-            <i class="fa-solid fa-paper-plane"></i>
-            <span>{{ t('add_order') }}</span>
+            <span *ngIf="saving()" class="spinner-border spinner-border-sm me-2"></span>
+            <i *ngIf="!saving()" class="fa-solid fa-paper-plane"></i>
+            <span>{{ saving() ? t('saving') : t('add_order') }}</span>
           </button>
         </div>
       </div>

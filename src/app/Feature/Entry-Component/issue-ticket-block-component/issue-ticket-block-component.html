@@ -52,7 +52,7 @@
       </div>
     </div>
 
-    <div class="w-100" *ngIf="!cardSummary">
+    <div class="w-100" *ngIf="!cardSummary && showPricingSchemas">
       <div class="d-flex align-items-center justify-content-between mb-2">
         <label class="form-label x-small fw-bold text-muted text-uppercase mb-0 d-flex align-items-center gap-1">
           <i class="fa-solid fa-tags"></i>
@@ -97,6 +97,19 @@
       <div class="x-small text-muted mt-2" *ngIf="pricingSchemasLoading">
         <span class="spinner-border spinner-border-sm me-1"></span>{{ t('lpr_status_checking') }}
       </div>
+    </div>
+
+    <div class="w-100" *ngIf="!cardSummary && !showPricingSchemas">
+      <button
+        type="button"
+        class="btn btn-success w-100 fw-bold d-flex align-items-center justify-content-center gap-2"
+        [disabled]="adding"
+        (click)="onCreateTicket()"
+      >
+        <span *ngIf="adding" class="spinner-border spinner-border-sm"></span>
+        <i *ngIf="!adding" class="fa-solid fa-ticket"></i>
+        <span>{{ t('issue_ticket') }}</span>
+      </button>
     </div>
 
     <div class="w-100" *ngIf="cardSummary">

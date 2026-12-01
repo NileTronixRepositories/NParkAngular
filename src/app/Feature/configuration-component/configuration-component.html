@@ -237,9 +237,9 @@
             <form [formGroup]="step2Form" class="config-step2-form">
               <!-- ===== Compact Grid Operations Strip ===== -->
               <section class="config-operations-panel">
-                <!-- Cell 1: Collection Point (+ Pricing inline when entry) -->
+                <!-- Cell 1: Collection Point -->
                 <div class="ops-cell ops-collection">
-                  <div class="ops-collection-grid" [class.has-pricing]="modeCtrl.value === 'entry'">
+                  <div class="ops-collection-grid">
                     <div class="ops-group">
                       <div class="ops-label">
                         <i class="fa-solid fa-coins text-indigo"></i>
@@ -264,36 +264,6 @@
                           <i class="fa-solid fa-right-from-bracket"></i>
                           <span>{{ 'exit' | t }}</span>
                         </button>
-                      </div>
-                    </div>
-
-                    <div class="ops-group" *ngIf="modeCtrl.value === 'entry'">
-                      <div class="ops-label">
-                        <i class="fa-solid fa-tags text-emerald"></i>
-                        <span>{{ 'pricingSchema' | t }} <span class="req-star">*</span></span>
-                      </div>
-                      <select
-                        class="form-select npark-select"
-                        formControlName="pricingSchemaId"
-                        [class.is-invalid]="
-                          step2Form.get('pricingSchemaId')?.invalid &&
-                          step2Form.get('pricingSchemaId')?.touched
-                        "
-                      >
-                        <option value="">— {{ 'pricingSchema' | t }} —</option>
-                        <option *ngFor="let s of pricingSchemas" [value]="s.id">
-                          {{ s.name }}
-                        </option>
-                      </select>
-                      <div
-                        class="field-error mt-1"
-                        *ngIf="
-                          step2Form.get('pricingSchemaId')?.hasError('required') &&
-                          step2Form.get('pricingSchemaId')?.touched
-                        "
-                      >
-                        <i class="fa-solid fa-circle-exclamation"></i>
-                        {{ 'pricingSchemaRequired' | t }}
                       </div>
                     </div>
                   </div>
@@ -966,14 +936,6 @@
                         : ('vehiclePlate' | t)
                   }}
                 </span>
-              </div>
-
-              <div class="summary-row" *ngIf="summaryForView.pricingSchemaName">
-                <div class="summary-label">
-                  <span class="summary-ico chip-emerald"><i class="fa-solid fa-tags"></i></span>
-                  <span>{{ 'pricingSchema' | t }}</span>
-                </div>
-                <span class="summary-val">{{ summaryForView.pricingSchemaName }}</span>
               </div>
 
               <div class="summary-row">

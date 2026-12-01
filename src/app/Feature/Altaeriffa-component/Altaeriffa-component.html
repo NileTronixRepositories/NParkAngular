@@ -14,9 +14,7 @@
             <span>{{ t('list_title') }}</span>
           </span>
         </div>
-        <p class="page-subtitle">
-          {{ isRTL() ? 'إدارة شرائح التسعير وأسعار تذاكر الدخول' : 'Manage pricing schemes and entry ticket rates' }}
-        </p>
+        <p class="page-subtitle">{{ t('subtitle') }}</p>
       </div>
     </div>
 
@@ -24,7 +22,7 @@
       <button
         type="button"
         class="mobile-add-btn"
-        (click)="openMobileSheet('scheme')"
+        (click)="openMobileSheet(PricingSchemeType.Entrance)"
       >
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
         <span>{{ t('add') }}</span>
@@ -45,12 +43,12 @@
   <div class="pricing-grid">
     <!-- Table / List Section -->
     <section class="pricing-list-panel subscription-table-card">
-      <!-- Toolbar: Title + Search + Quick Filter Chips -->
+      <!-- Toolbar: Title + Search + Server-side Category Filter Chips -->
       <div class="list-toolbar">
         <div class="list-toolbar__top">
           <div class="list-heading">
             <h2 class="panel-title">{{ t('list_title') }}</h2>
-            <span class="count-pill" dir="ltr">{{ filtered().length }}</span>
+            <span class="count-pill" dir="ltr">{{ totalItems() }}</span>
           </div>
 
           <div class="search-box">
@@ -61,7 +59,7 @@
               class="search-box__input"
               [placeholder]="t('search_placeholder')"
               [value]="query()"
-              (input)="query.set(searchBoxTop.value)"
+              (input)="onSearch(searchBoxTop.value)"
             />
             <button
               *ngIf="query()"
@@ -75,71 +73,77 @@
           </div>
         </div>
 
-        <!-- Quick Filter Chips -->
-        <div class="filter-chips" role="group" [attr.aria-label]="t('col_type')">
+        <!-- Server-side Category Filter Chips -->
+        <div class="filter-chips" role="group" [attr.aria-label]="t('col_category')">
           <button
             type="button"
             class="filter-chip"
-            [class.is-active]="activeFilter() === 'all'"
-            (click)="setFilter('all')"
+            [class.is-active]="activeCategoryFilter() === null"
+            (click)="setCategoryFilter(null)"
           >
-            {{ isRTL() ? 'الكل' : 'All' }}
+            {{ t('cat_all') }}
           </button>
           <button
             type="button"
             class="filter-chip"
-            [class.is-active]="activeFilter() === 'enter'"
-            (click)="setFilter('enter')"
+            [class.is-active]="activeCategoryFilter() === PricingSchemeType.Entrance"
+            (click)="setCategoryFilter(PricingSchemeType.Entrance)"
           >
-            <i class="fa-solid fa-ticket" aria-hidden="true"></i>
-            {{ t('enter_price_badge') }}
+            <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
+            {{ t('cat_entrance') }}
           </button>
           <button
             type="button"
             class="filter-chip"
-            [class.is-active]="activeFilter() === 'hours'"
-            (click)="setFilter('hours')"
+            [class.is-active]="activeCategoryFilter() === PricingSchemeType.Subscription"
+            (click)="setCategoryFilter(PricingSchemeType.Subscription)"
           >
-            <i class="fa-regular fa-clock" aria-hidden="true"></i>
-            {{ t('hours_short') }}
+            <i class="fa-regular fa-id-card" aria-hidden="true"></i>
+            {{ t('cat_subscription') }}
           </button>
           <button
             type="button"
             class="filter-chip"
-            [class.is-active]="activeFilter() === 'days'"
-            (click)="setFilter('days')"
+            [class.is-active]="activeCategoryFilter() === PricingSchemeType.Exit"
+            (click)="setCategoryFilter(PricingSchemeType.Exit)"
           >
-            <i class="fa-regular fa-calendar-days" aria-hidden="true"></i>
-            {{ t('days_short') }}
-          </button>
-          <button
-            type="button"
-            class="filter-chip"
-            [class.is-active]="activeFilter() === 'year'"
-            (click)="setFilter('year')"
-          >
-            <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
-            {{ t('year_short') }}
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+            {{ t('cat_exit') }}
           </button>
         </div>
       </div>
 
+      <!-- Loading & Error States -->
+      <div class="empty-row" *ngIf="loading()">
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+        <span>{{ t('loading') }}</span>
+      </div>
+
+      <div class="empty-row" *ngIf="!loading() && loadError()">
+        <i class="fa-solid fa-triangle-exclamation empty-row__icon text-danger" aria-hidden="true"></i>
+        <p>{{ loadError() }}</p>
+        <button type="button" class="secondary-btn" (click)="loadRows()">
+          <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+          <span>{{ t('retry') }}</span>
+        </button>
+      </div>
+
       <!-- Desktop / Tablet Table -->
-      <div class="desktop-table-wrap">
+      <div class="desktop-table-wrap" *ngIf="!loading() && !loadError()">
         <table class="pricing-table">
           <thead>
             <tr>
               <th class="col-index">{{ t('col_index') }}</th>
               <th>{{ t('col_name') }}</th>
-              <th>{{ t('col_type') }}</th>
-              <th>{{ isRTL() ? 'الفترة الزمنية' : 'Time Window' }}</th>
+              <th>{{ t('col_category') }}</th>
+              <th>{{ t('col_details') }}</th>
               <th>{{ t('col_price') }}</th>
               <th class="col-actions">{{ t('col_actions') }}</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              *ngFor="let r of filtered(); let i = index"
+              *ngFor="let r of rows(); let i = index"
               [class.is-editing]="editingId() && normalizeId(r) === editingId()"
             >
               <td class="col-index num-cell" dir="ltr">
@@ -148,21 +152,24 @@
               <td class="name-cell">{{ r.name }}</td>
               <td>
                 <div class="type-badges">
-                  <span class="type-badge">{{ durationLabel(r.durationType) }}</span>
-                  <span *ngIf="r.isEnterPriceSchema" class="type-badge type-badge--enter">
-                    {{ t('enter_price_badge') }}
+                  <span
+                    class="type-badge"
+                    [class.type-badge--enter]="r.pricingSchemeType === PricingSchemeType.Entrance"
+                    [class.type-badge--subscription]="
+                      r.pricingSchemeType === PricingSchemeType.Subscription
+                    "
+                    [class.type-badge--exit]="r.pricingSchemeType === PricingSchemeType.Exit"
+                  >
+                    {{ categoryLabel(r.pricingSchemeType) }}
                   </span>
                 </div>
               </td>
               <td class="window-cell num-cell" dir="ltr">
-                <ng-container *ngIf="showTimeForRow(r); else noWindow">
-                  {{ r.startTime || '00:00' }} &rarr; {{ r.endTime || '00:00' }}
-                </ng-container>
-                <ng-template #noWindow>&mdash;</ng-template>
+                {{ rowDetailsLabel(r) }}
               </td>
               <td>
                 <span class="price-pill num-cell" dir="ltr">
-                  {{ r.price | number: '1.0-2' }} {{ isRTL() ? 'ج.م' : 'EGP' }}
+                  {{ r.price | number: '1.0-2' }} {{ t('currency') }}
                 </span>
               </td>
               <td class="col-actions">
@@ -171,6 +178,7 @@
                     type="button"
                     class="action-btn action-btn--edit"
                     (click)="edit(r)"
+                    [disabled]="!r.pricingSchemeType"
                     [title]="t('edit_action')"
                   >
                     <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
@@ -189,7 +197,7 @@
               </td>
             </tr>
 
-            <tr *ngIf="!filtered().length">
+            <tr *ngIf="!rows().length">
               <td colspan="6" class="empty-row">
                 <i class="fa-solid fa-inbox empty-row__icon" aria-hidden="true"></i>
                 <p>{{ t('empty_search') }}</p>
@@ -199,41 +207,46 @@
         </table>
       </div>
 
-      <!-- Mobile Pricing Cards (Below 768px) -->
-      <div class="mobile-cards-list">
+      <!-- Mobile Pricing Cards -->
+      <div class="mobile-cards-list" *ngIf="!loading() && !loadError()">
         <article
           class="mobile-scheme-card"
-          *ngFor="let r of filtered()"
+          *ngFor="let r of rows()"
           [class.is-editing]="editingId() && normalizeId(r) === editingId()"
         >
           <div class="mobile-scheme-card__top">
             <div>
               <h3 class="mobile-scheme-card__name">{{ r.name }}</h3>
               <div class="type-badges">
-                <span class="type-badge">{{ durationLabel(r.durationType) }}</span>
-                <span *ngIf="r.isEnterPriceSchema" class="type-badge type-badge--enter">
-                  {{ t('enter_price_badge') }}
+                <span
+                  class="type-badge"
+                  [class.type-badge--enter]="r.pricingSchemeType === PricingSchemeType.Entrance"
+                  [class.type-badge--subscription]="
+                    r.pricingSchemeType === PricingSchemeType.Subscription
+                  "
+                  [class.type-badge--exit]="r.pricingSchemeType === PricingSchemeType.Exit"
+                >
+                  {{ categoryLabel(r.pricingSchemeType) }}
                 </span>
               </div>
             </div>
             <span class="price-pill num-cell" dir="ltr">
-              {{ r.price | number: '1.0-2' }} {{ isRTL() ? 'ج.م' : 'EGP' }}
+              {{ r.price | number: '1.0-2' }} {{ t('currency') }}
             </span>
           </div>
 
           <div class="mobile-scheme-card__footer">
             <span class="window-cell num-cell" dir="ltr">
-              <ng-container *ngIf="showTimeForRow(r); else noWindowMobile">
-                <i class="fa-regular fa-clock" aria-hidden="true"></i>
-                {{ r.startTime || '00:00' }} &rarr; {{ r.endTime || '00:00' }}
-              </ng-container>
-              <ng-template #noWindowMobile>
-                {{ isRTL() ? 'بدون فترة محددة' : 'No fixed window' }}
-              </ng-template>
+              {{ rowDetailsLabel(r) }}
             </span>
 
             <div class="row-actions">
-              <button type="button" class="action-btn action-btn--edit" (click)="edit(r)">
+              <button
+                type="button"
+                class="action-btn action-btn--edit"
+                [disabled]="!r.pricingSchemeType"
+                (click)="edit(r)"
+              >
                 <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
                 <span>{{ t('edit_action') }}</span>
               </button>
@@ -250,13 +263,13 @@
           </div>
         </article>
 
-        <div class="empty-row" *ngIf="!filtered().length">
+        <div class="empty-row" *ngIf="!rows().length">
           <i class="fa-solid fa-inbox empty-row__icon" aria-hidden="true"></i>
           <p>{{ t('empty_search') }}</p>
         </div>
       </div>
 
-      <!-- Compact Pagination Footer -->
+      <!-- Pagination Footer -->
       <div class="list-footer subscription-table-footer">
         <span class="pager-summary">
           {{ t('total_label') }} <strong dir="ltr">{{ totalItems() }}</strong> &mdash;
@@ -265,12 +278,7 @@
         </span>
 
         <div class="pager-controls subscription-pager">
-          <button
-            type="button"
-            class="pager-btn"
-            [disabled]="!hasPrev()"
-            (click)="goPrev()"
-          >
+          <button type="button" class="pager-btn" [disabled]="!hasPrev()" (click)="goPrev()">
             <i
               class="fa-solid"
               [ngClass]="isRTL() ? 'fa-chevron-right' : 'fa-chevron-left'"
@@ -281,12 +289,7 @@
 
           <span class="pager-current" dir="ltr">{{ page() }}</span>
 
-          <button
-            type="button"
-            class="pager-btn"
-            [disabled]="!hasNext()"
-            (click)="goNext()"
-          >
+          <button type="button" class="pager-btn" [disabled]="!hasNext()" (click)="goNext()">
             <span>{{ t('next') }}</span>
             <i
               class="fa-solid"
@@ -298,43 +301,57 @@
       </div>
     </section>
 
-    <!-- Mobile Backdrop for Bottom Sheet -->
+    <!-- Mobile Backdrop -->
     <div
       class="mobile-sheet-backdrop"
       *ngIf="mobileSheetOpen()"
       (click)="closeMobileSheet()"
     ></div>
 
-    <!-- Unified Sticky Form Panel (Tabs: Pricing Scheme / Enter Ticket Price) -->
+    <!-- Sticky Form Panel (3 Explicit Categories) -->
     <aside
       class="pricing-form-panel subscription-form-card"
       [class.is-mobile-open]="mobileSheetOpen()"
     >
       <div class="form-panel-header">
-        <div class="form-tabs" role="tablist">
+        <div class="form-tabs form-tabs--three" role="tablist" [attr.aria-label]="t('category_label')">
           <button
             type="button"
             role="tab"
-            class="form-tab"
-            [class.is-active]="activeFormTab() === 'scheme'"
-            [attr.aria-selected]="activeFormTab() === 'scheme'"
-            (click)="setFormTab('scheme')"
+            class="form-tab subscription-enter-price-card"
+            [class.is-active]="isEntranceCategory()"
+            [attr.aria-selected]="isEntranceCategory()"
+            [disabled]="!!editingId()"
+            (click)="selectCategory(PricingSchemeType.Entrance)"
           >
-            <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
-            <span>{{ t('title') }}</span>
+            <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
+            <span>{{ t('badge_entrance') }}</span>
           </button>
 
           <button
             type="button"
             role="tab"
-            class="form-tab subscription-enter-price-card"
-            [class.is-active]="activeFormTab() === 'enter'"
-            [attr.aria-selected]="activeFormTab() === 'enter'"
+            class="form-tab"
+            [class.is-active]="isSubscriptionCategory()"
+            [attr.aria-selected]="isSubscriptionCategory()"
             [disabled]="!!editingId()"
-            (click)="setFormTab('enter')"
+            (click)="selectCategory(PricingSchemeType.Subscription)"
           >
-            <i class="fa-solid fa-ticket" aria-hidden="true"></i>
-            <span>{{ t('enter_price_title') }}</span>
+            <i class="fa-regular fa-id-card" aria-hidden="true"></i>
+            <span>{{ t('badge_subscription') }}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            class="form-tab"
+            [class.is-active]="isExitCategory()"
+            [attr.aria-selected]="isExitCategory()"
+            [disabled]="!!editingId()"
+            (click)="selectCategory(PricingSchemeType.Exit)"
+          >
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+            <span>{{ t('badge_exit') }}</span>
           </button>
         </div>
 
@@ -348,29 +365,36 @@
         </button>
       </div>
 
-      <!-- Editing Banner -->
+      <!-- Editing Banner (Read-only Category) -->
       <div class="edit-banner" *ngIf="editingId()">
-        <span>
-          <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
-          {{ isEditingEnterPriceSchema() ? t('enter_price_badge') : t('edit') }}:
-          <strong>{{ form.controls.name.value }}</strong>
-        </span>
+        <div>
+          <div>
+            <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+            {{ t('edit') }} — <strong>{{ categoryFullLabel(selectedCategory()) }}</strong>
+          </div>
+          <small class="d-block opacity-75 mt-1">{{ t('category_readonly_hint') }}</small>
+        </div>
         <button type="button" class="edit-banner__cancel" (click)="cancelEdit()">
           {{ t('reset') }}
         </button>
       </div>
 
-      <!-- Tab 1: Pricing Scheme Form (Add & Edit) -->
-      <div class="form-body" *ngIf="activeFormTab() === 'scheme'" [formGroup]="form">
+      <!-- Category-Specific Form -->
+      <div class="form-body" [formGroup]="form">
+        <p class="enter-hint">
+          <i class="fa-solid fa-tag" aria-hidden="true"></i>
+          <span>{{ categoryFullLabel(selectedCategory()) }}</span>
+        </p>
+
         <div class="form-grid-fields">
-          <!-- Name -->
+          <!-- Name (All Categories) -->
           <div class="field-group field-group--full">
             <label class="field-label" for="scheme-name">{{ t('field_name') }}</label>
             <input
               id="scheme-name"
               class="field-input"
               formControlName="name"
-              [placeholder]="t('name_placeholder')"
+              [placeholder]="namePlaceholder()"
             />
             <div
               class="field-error"
@@ -381,24 +405,15 @@
             </div>
           </div>
 
-          <!-- Duration Type -->
-          <div class="field-group field-group--full" *ngIf="!isEditingEnterPriceSchema()">
+          <!-- Subscription: Duration Type -->
+          <div class="field-group field-group--full" *ngIf="isSubscriptionCategory()">
             <label class="field-label">{{ t('duration_type') }}</label>
             <div class="duration-segmented subscription-duration-toggle" role="group">
               <button
                 type="button"
                 class="dur-btn"
-                [class.is-active]="form.value.durationType === DurationType.Hours"
-                (click)="setMode(DurationType.Hours)"
-              >
-                <i class="fa-regular fa-clock" aria-hidden="true"></i>
-                <span>{{ t('hours') }}</span>
-              </button>
-              <button
-                type="button"
-                class="dur-btn"
-                [class.is-active]="form.value.durationType === DurationType.Days"
-                (click)="setMode(DurationType.Days)"
+                [class.is-active]="isDays()"
+                (click)="setSubscriptionDuration(DurationType.Days)"
               >
                 <i class="fa-regular fa-calendar-days" aria-hidden="true"></i>
                 <span>{{ t('days') }}</span>
@@ -406,8 +421,17 @@
               <button
                 type="button"
                 class="dur-btn"
-                [class.is-active]="form.value.durationType === DurationType.Year"
-                (click)="setMode(DurationType.Year)"
+                [class.is-active]="isHours()"
+                (click)="setSubscriptionDuration(DurationType.Hours)"
+              >
+                <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                <span>{{ t('hours') }}</span>
+              </button>
+              <button
+                type="button"
+                class="dur-btn"
+                [class.is-active]="isYear()"
+                (click)="setSubscriptionDuration(DurationType.Year)"
               >
                 <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
                 <span>{{ t('year') }}</span>
@@ -415,79 +439,8 @@
             </div>
           </div>
 
-          <!-- Repeated Switch (Hours only) -->
-          <div
-            class="field-group field-group--full"
-            *ngIf="!isEditingEnterPriceSchema() && showIsRepeated()"
-          >
-            <label class="switch-row" for="repeatedSwitch">
-              <span class="switch-row__label">{{ t('repeated') }}</span>
-              <input
-                class="form-check-input repeated-switch"
-                type="checkbox"
-                role="switch"
-                formControlName="isRepeated"
-                id="repeatedSwitch"
-              />
-            </label>
-          </div>
-
-          <!-- Time Window (Hours + not repeated) -->
-          <div
-            class="field-group field-group--full subscription-time-window"
-            *ngIf="!isEditingEnterPriceSchema() && showRangeWindow()"
-          >
-            <div class="time-grid">
-              <div class="field-group">
-                <label class="field-label" for="scheme-from">{{ t('from') }}</label>
-                <input
-                  id="scheme-from"
-                  type="time"
-                  class="field-input"
-                  dir="ltr"
-                  formControlName="startTime"
-                />
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="scheme-to">{{ t('to') }}</label>
-                <input
-                  id="scheme-to"
-                  type="time"
-                  class="field-input"
-                  dir="ltr"
-                  formControlName="endTime"
-                />
-              </div>
-            </div>
-          </div>
-
-          <!-- Total Hours -->
-          <div class="field-group" *ngIf="!isEditingEnterPriceSchema() && isHours()">
-            <label class="field-label" for="scheme-hours">{{ t('total_hours') }}</label>
-            <div class="input-with-unit">
-              <input
-                id="scheme-hours"
-                type="number"
-                class="field-input field-input--bare"
-                dir="ltr"
-                formControlName="totalHours"
-                min="1"
-                step="1"
-                placeholder="12"
-              />
-              <span class="input-unit">{{ t('hours_short') }}</span>
-            </div>
-            <div
-              class="field-error"
-              *ngIf="form.get('totalHours')?.touched && form.get('totalHours')?.invalid"
-            >
-              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-              <span>{{ t('total_hours_required') }}</span>
-            </div>
-          </div>
-
-          <!-- Total Days -->
-          <div class="field-group" *ngIf="!isEditingEnterPriceSchema() && isDays()">
+          <!-- Subscription: Total Days (Days only) -->
+          <div class="field-group" *ngIf="isSubscriptionCategory() && isDays()">
             <label class="field-label" for="scheme-days">{{ t('total_days') }}</label>
             <div class="input-with-unit">
               <input
@@ -511,9 +464,39 @@
             </div>
           </div>
 
-          <!-- Price -->
-          <div class="field-group subscription-price-field">
-            <label class="field-label" for="scheme-price">{{ t('price_label') }}</label>
+          <!-- Subscription (Hours) OR Exit (Fixed Hours): Total Hours -->
+          <div class="field-group" *ngIf="(isSubscriptionCategory() && isHours()) || isExitCategory()">
+            <label class="field-label" for="scheme-hours">{{ t('total_hours') }}</label>
+            <div class="input-with-unit">
+              <input
+                id="scheme-hours"
+                type="number"
+                class="field-input field-input--bare"
+                dir="ltr"
+                formControlName="totalHours"
+                min="1"
+                step="1"
+                placeholder="1"
+              />
+              <span class="input-unit">{{ t('hours_short') }}</span>
+            </div>
+            <div
+              class="field-error"
+              *ngIf="form.get('totalHours')?.touched && form.get('totalHours')?.invalid"
+            >
+              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+              <span>{{ t('total_hours_required') }}</span>
+            </div>
+          </div>
+
+          <!-- Price (All Categories) -->
+          <div
+            class="field-group subscription-price-field"
+            [class.field-group--full]="isEntranceCategory() || (isSubscriptionCategory() && isYear())"
+          >
+            <label class="field-label" for="scheme-price">
+              {{ isEntranceCategory() ? t('entrance_price_label') : t('price_label') }}
+            </label>
             <div class="input-with-unit">
               <input
                 id="scheme-price"
@@ -521,31 +504,65 @@
                 class="field-input field-input--bare"
                 dir="ltr"
                 formControlName="price"
-                [min]="isEditingEnterPriceSchema() ? 0.01 : 0"
-                step="0.5"
+                [min]="isEntranceCategory() ? 0.01 : 0"
+                step="0.01"
                 placeholder="0.00"
               />
-              <span class="input-unit input-unit--currency">
-                {{ isRTL() ? 'ج.م' : 'EGP' }}
-              </span>
+              <span class="input-unit input-unit--currency">{{ t('currency') }}</span>
             </div>
             <div
               class="field-error"
               *ngIf="form.get('price')?.touched && form.get('price')?.invalid"
             >
               <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-              <span>{{ t('price_required') }}</span>
+              <span>{{
+                isEntranceCategory() ? t('entrance_price_required') : t('price_required')
+              }}</span>
+            </div>
+          </div>
+
+          <!-- Subscription: Required Time Window -->
+          <div
+            class="field-group field-group--full subscription-time-window"
+            *ngIf="isSubscriptionCategory()"
+          >
+            <div class="time-grid">
+              <div class="field-group">
+                <label class="field-label" for="scheme-from">{{ t('from') }}</label>
+                <input
+                  id="scheme-from"
+                  type="time"
+                  class="field-input"
+                  dir="ltr"
+                  formControlName="startTime"
+                />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="scheme-to">{{ t('to') }}</label>
+                <input
+                  id="scheme-to"
+                  type="time"
+                  class="field-input"
+                  dir="ltr"
+                  formControlName="endTime"
+                />
+              </div>
+            </div>
+            <div
+              class="field-error mt-1"
+              *ngIf="
+                (form.get('startTime')?.touched || form.get('endTime')?.touched) &&
+                isTimeWindowInvalid()
+              "
+            >
+              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+              <span>{{ t('time_window_required') }}</span>
             </div>
           </div>
         </div>
 
         <div class="form-actions subscription-form-actions">
-          <button
-            type="button"
-            class="primary-btn"
-            (click)="save()"
-            [disabled]="saving()"
-          >
+          <button type="button" class="primary-btn" (click)="save()" [disabled]="saving()">
             <ng-container *ngIf="!saving()">
               <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
               <span>{{ editingId() ? t('edit') : t('save') }}</span>
@@ -553,77 +570,9 @@
             <span *ngIf="saving()" class="btn-spinner" aria-hidden="true"></span>
           </button>
 
-          <button type="button" class="secondary-btn" (click)="resetForm()">
+          <button type="button" class="secondary-btn" (click)="resetForm()" [disabled]="saving()">
             <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
             <span>{{ t('reset') }}</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Tab 2: Enter Ticket Price Form -->
-      <div class="form-body" *ngIf="activeFormTab() === 'enter'" [formGroup]="enterPriceForm">
-        <p class="enter-hint">
-          <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
-          <span>{{ t('enter_price_hint') }}</span>
-        </p>
-
-        <div class="form-grid-fields">
-          <div class="field-group field-group--full">
-            <label class="field-label" for="enter-price-name">{{ t('enter_price_name') }}</label>
-            <input
-              id="enter-price-name"
-              class="field-input"
-              formControlName="name"
-              [placeholder]="isRTL() ? 'مثال: تذكرة دخول 50 ج.م' : 'Entrance Ticket 50 EGP'"
-            />
-            <div
-              class="field-error"
-              *ngIf="enterPriceForm.get('name')?.touched && enterPriceForm.get('name')?.invalid"
-            >
-              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-              <span>{{ t('name_required') }}</span>
-            </div>
-          </div>
-
-          <div class="field-group field-group--full">
-            <label class="field-label" for="enter-price-salary">{{ t('enter_price_salary') }}</label>
-            <div class="input-with-unit">
-              <input
-                id="enter-price-salary"
-                type="number"
-                min="0.01"
-                step="0.01"
-                class="field-input field-input--bare"
-                dir="ltr"
-                formControlName="salary"
-                placeholder="50"
-              />
-              <span class="input-unit input-unit--currency">
-                {{ isRTL() ? 'ج.م' : 'EGP' }}
-              </span>
-            </div>
-            <div
-              class="field-error"
-              *ngIf="enterPriceForm.get('salary')?.touched && enterPriceForm.get('salary')?.invalid"
-            >
-              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-              <span>{{ t('enter_price_salary_required') }}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="form-actions">
-          <button
-            type="button"
-            class="primary-btn primary-btn--navy"
-            (click)="saveEnterPriceSchema()"
-            [disabled]="savingEnterPrice()"
-          >
-            <ng-container *ngIf="!savingEnterPrice()">
-              <i class="fa-solid fa-plus" aria-hidden="true"></i>
-              <span>{{ t('enter_price_add') }}</span>
-            </ng-container>
-            <span *ngIf="savingEnterPrice()" class="btn-spinner" aria-hidden="true"></span>
           </button>
         </div>
       </div>

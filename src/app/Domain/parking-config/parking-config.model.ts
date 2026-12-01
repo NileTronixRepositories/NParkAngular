@@ -58,8 +58,6 @@ export interface ParkingConfigurationUpdateCommand {
   ticketIdFlag: boolean;
   feesFlag: boolean;
 
-  pricingSchemaId: string | null;
-
   entryGates: GateConfigDto[];
 
   exitGates: GateConfigDto[];
@@ -80,7 +78,9 @@ export interface ParkingConfigurationView {
   ticketIdFlag: boolean;
   feesFlag: boolean;
 
-  pricingSchemaId: string | null;
+  /** @deprecated Ignored by frontend operational configuration. */
+  pricingSchemaId?: string | null;
+  /** @deprecated Ignored by frontend operational configuration. */
   pricingSchemaName?: string | null;
 
   ticketCard?: TicketCardDto;

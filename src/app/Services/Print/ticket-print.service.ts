@@ -7,12 +7,97 @@ import {
   ScanTicketResponse,
 } from '../../Domain/tickets/tickets.model';
 import { LocalPrintJobRequest, LocalPrintService } from './local-print.service';
+import { generateQrCodePngDataUrl } from './qr-code-png.util';
+
+const QR_CACHE_STORAGE_KEY = 'npark_issued_qr_cache_v1';
+const QR_CACHE_MAX_ITEMS = 60;
 
 @Injectable({
   providedIn: 'root',
 })
 export class TicketPrintService {
   private readonly localPrint = inject(LocalPrintService);
+  private readonly qrCache = new Map<string, string>();
+
+  cacheTicketQr(
+    ticketId: string | number | null | undefined,
+    ticketNumber: string | null | undefined,
+    normalizedQrDataUrl: string | null | undefined,
+  ): void {
+    if (!normalizedQrDataUrl) return;
+    const keys = [ticketId, ticketNumber]
+      .filter((k) => k !== null && k !== undefined && String(k).trim().length > 0)
+      .map((k) => String(k).trim().toLowerCase());
+    if (!keys.length) return;
+
+    for (const key of keys) {
+      this.qrCache.set(key, normalizedQrDataUrl);
+    }
+
+    try {
+      const existing = this.readPersistedQrCache();
+      for (const key of keys) {
+        existing[key] = normalizedQrDataUrl;
+      }
+      const entries = Object.entries(existing);
+      const trimmed = Object.fromEntries(entries.slice(-QR_CACHE_MAX_ITEMS));
+      sessionStorage.setItem(QR_CACHE_STORAGE_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  getCachedTicketQr(
+    ticketId: string | number | null | undefined,
+    ticketNumber: string | null | undefined,
+  ): string | null {
+    const keys = [ticketId, ticketNumber]
+      .filter((k) => k !== null && k !== undefined && String(k).trim().length > 0)
+      .map((k) => String(k).trim().toLowerCase());
+
+    for (const key of keys) {
+      const mem = this.qrCache.get(key);
+      if (mem) return mem;
+    }
+
+    const persisted = this.readPersistedQrCache();
+    for (const key of keys) {
+      if (persisted[key]) {
+        this.qrCache.set(key, persisted[key]);
+        return persisted[key];
+      }
+    }
+
+    return null;
+  }
+
+  resolveTicketQrImage(opts: {
+    qrCode?: string | number[] | null;
+    ticketId?: string | number | null;
+    ticketNumber?: string | null;
+  }): string | null {
+    const direct = this.normalizeQrImage(opts.qrCode);
+    if (direct) return direct;
+
+    const cached = this.getCachedTicketQr(opts.ticketId, opts.ticketNumber);
+    if (cached) return cached;
+
+    const fallbackCode = (opts.ticketNumber || (opts.ticketId != null ? String(opts.ticketId) : '')).trim();
+    if (!fallbackCode) return null;
+
+    return generateQrCodePngDataUrl(fallbackCode);
+  }
+
+  private readPersistedQrCache(): Record<string, string> {
+    try {
+      const raw = sessionStorage.getItem(QR_CACHE_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
 
   printHtmlJobs(jobs: LocalPrintJobRequest[]): Observable<boolean[]> {
     if (!jobs.length) return of([]);
@@ -398,6 +483,7 @@ export class TicketPrintService {
             font-family: Tahoma, Arial, sans-serif;
             direction: rtl;
             width: 80mm;
+            height: 94mm;
             color: #000;
             background: #fff;
             font-weight: 900;
@@ -405,77 +491,84 @@ export class TicketPrintService {
           }
 
           .rotation-wrapper {
-            width: 80mm;
-            padding: 2mm;
+            width: 92mm;
+            height: 78mm;
+            padding: 1.5mm;
             transform: rotate(90deg);
             transform-origin: top left;
             position: absolute;
-            top: 0;
-            left: 80mm; /* Move it back into view after rotation */
-            height: 80mm;
+            top: 1mm;
+            left: 79mm; /* Move it back into view after rotation */
             display: flex;
             align-items: center;
             justify-content: center;
           }
 
           .ticket-wrapper {
-            width: 76mm; 
+            width: 89mm;
             border: 0.8mm solid #000;
-            padding: 2mm;
+            padding: 2.5mm 3mm;
             display: flex;
             flex-direction: column;
-            gap: 1mm;
+            gap: 2mm;
           }
 
           .header-line {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 16px;
+            gap: 3mm;
+            font-size: 15px;
             font-weight: 900;
             border-bottom: 0.3mm dashed #000;
-            padding-bottom: 1.5mm;
-            margin-bottom: 1mm;
+            padding-bottom: 1.8mm;
+            margin-bottom: 0.8mm;
           }
 
           .main-row {
             display: flex;
             width: 100%;
-            gap: 2mm;
+            gap: 3.5mm;
             align-items: center;
             justify-content: space-between;
           }
 
           .info-side {
             flex: 1;
+            min-width: 0;
             display: flex;
             flex-direction: column;
-            gap: 1.5mm;
+            gap: 2.2mm;
           }
 
           .info-item {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 15px;
+            gap: 3mm;
+            font-size: 12.5px;
             font-weight: 900;
-            line-height: 1.3;
+            line-height: 1.4;
           }
 
           .label {
             white-space: nowrap;
+            flex-shrink: 0;
           }
 
           .value {
             text-align: left;
             direction: ltr;
-            font-size: 15px;
+            unicode-bidi: plaintext;
+            font-size: 12.5px;
             font-weight: 900;
+            white-space: nowrap;
           }
 
           .qr-side {
-            width: 32mm;
-            height: 32mm;
+            width: 26mm;
+            height: 26mm;
+            flex-shrink: 0;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -489,11 +582,12 @@ export class TicketPrintService {
 
           .footer-line {
             text-align: center;
-            font-size: 12px;
+            font-size: 11px;
             font-weight: 900;
             border-top: 0.3mm dashed #000;
-            padding-top: 1mm;
-            margin-top: 1mm;
+            padding-top: 1.5mm;
+            margin-top: 0.8mm;
+            letter-spacing: 0.3px;
           }
         </style>
       </head>

@@ -570,6 +570,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         console.error('Exit camera snapshot error', err);
+        this.snapshotLoading = false;
         this.snapshotError = this.t('snapshot_failed');
         this.notify('warn', 'snapshot_failed');
         this.cdr.markForCheck();
@@ -2221,6 +2222,11 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         return this.t('ticket_not_valid_today_msg');
       case 'OvernightPenaltyConfigurationMissing':
         return this.t('overnight_config_missing_msg');
+      case 'PricingScheme.Exit.InvalidConfiguration':
+      case 'PricingSchema.NotConfigured':
+        return this.lang.current === 'ar'
+          ? 'إعدادات تسعير الخروج غير صالحة أو غير مهيأة. يرجى مراجعة ترتيب شرائح الخروج.'
+          : 'Exit pricing configuration is invalid or not configured. Please review the exit pricing order.';
       default:
         if (res.reasonMessage) return res.reasonMessage;
         if (!res.ticketId) return this.t('no_matching_ticket');

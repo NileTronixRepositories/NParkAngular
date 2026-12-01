@@ -5,6 +5,48 @@ import { Injectable } from '@angular/core';
   providedIn: 'root',
 })
 export class ErrorExtractorService {
+  extractErrorCodes(err: any): string[] {
+    if (!err) return [];
+
+    let raw = err?.error ?? err;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          raw = JSON.parse(trimmed);
+        } catch {
+          return [];
+        }
+      } else {
+        return [];
+      }
+    }
+
+    if (!raw || typeof raw !== 'object') return [];
+
+    const codes: string[] = [];
+    const errors = raw.errors ?? raw.Errors;
+    if (Array.isArray(errors)) {
+      for (const item of errors) {
+        const code = item?.code ?? item?.Code;
+        if (typeof code === 'string' && code.trim()) {
+          codes.push(code.trim());
+        }
+      }
+    }
+
+    const topCode = raw.code ?? raw.Code;
+    if (typeof topCode === 'string' && topCode.trim()) {
+      codes.push(topCode.trim());
+    }
+
+    return Array.from(new Set(codes));
+  }
+
+  extractPrimaryErrorCode(err: any): string | null {
+    return this.extractErrorCodes(err)[0] ?? null;
+  }
+
   extractErrorMessage(err: any, fallback?: string): string {
     if (!err) return fallback || '';
 

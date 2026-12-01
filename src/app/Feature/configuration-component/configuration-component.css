@@ -276,10 +276,6 @@
   align-items: end;
 }
 
-.ops-collection-grid.has-pricing {
-  grid-template-columns: minmax(260px, 1fr) minmax(220px, 1fr);
-}
-
 .ops-group {
   min-width: 0;
 }
@@ -1101,8 +1097,7 @@
 @media (max-width: 991.98px) {
   .gate-subgrid-3,
   .gate-features-grid,
-  .gate-onvif-grid,
-  .ops-collection-grid.has-pricing {
+  .gate-onvif-grid {
     grid-template-columns: 1fr;
   }
 }
