@@ -4,7 +4,7 @@ import { Observable, of, catchError, map, throwError } from 'rxjs';
 
 import {
   TicketDto,
-  IssuedTicketResponse,
+  EntryRequestResponse,
   TicketDetailsDto,
   ParkingCardSummaryDto,
   AddTicketRequest,
@@ -19,9 +19,11 @@ import {
   SearchTicketResponse,
   TicketDetailsFilterRequest,
   TicketDetailsItemDto,
-  normalizeEntryConfirmationStatus,
 } from '../../Domain/tickets/tickets.model';
-import { GateOperationResponse } from '../../Domain/Gate/gate-operation.models';
+import {
+  GateOperationResponse,
+  generateGateRequestId,
+} from '../../Domain/Gate/gate-operation.models';
 import { PagedResult } from '../../Domain/PageResult/PagedResult';
 
 import {
@@ -72,9 +74,9 @@ export class TicketsServices {
     return this.core.getUncollectedEnterTickets();
   }
 
-  // --- Add Ticket ---
+  // --- Add Ticket (PR #10 ACK-based Entry Request) ---
 
-  addTicket(req: AddTicketRequest): Observable<IssuedTicketResponse | null> {
+  addTicket(req: AddTicketRequest): Observable<HttpResponse<EntryRequestResponse>> {
     const formData = new FormData();
     const imageFiles = [
       req.scannedFile ?? null,
@@ -82,6 +84,8 @@ export class TicketsServices {
       ...(req.vehicleImages ?? []),
     ].filter((file): file is File => !!file);
 
+    const clientRequestId = req.clientRequestId?.trim() || generateGateRequestId();
+    formData.append('ClientRequestId', clientRequestId);
     formData.append('IsSubscriber', String(req.isSubscriber));
 
     const vehicleNumber = req.vehicleNumber?.trim();
@@ -108,43 +112,22 @@ export class TicketsServices {
     });
 
     return this.core.addTicket(formData).pipe(
-      map((res: any): IssuedTicketResponse | null => {
-        if (!res || typeof res !== 'object') return null;
-
-        const ticketId = String(res.ticketId ?? res.TicketId ?? '').trim();
-        if (!ticketId) return null;
-
-        return {
-          success: true,
-          ticketId,
-          createdAt: String(res.createdAt ?? res.CreatedAt ?? ''),
-          price: Number(res.price ?? res.Price ?? 0),
-          qrCode:
-            res.qrCode ??
-            res.QrCode ??
-            res.qRCode ??
-            res.QRCode ??
-            res.qr ??
-            res.Qr ??
-            res.qrImage ??
-            res.QrImage ??
-            res.qrCodeBase64 ??
-            res.QrCodeBase64 ??
-            '',
-          ticketInfo: res.ticketInfo ?? res.TicketInfo,
-          vehicleNumber: res.vehicleNumber ?? res.VehicleNumber,
-          validExitDate: String(res.validExitDate ?? res.ValidExitDate ?? ''),
-          entryConfirmationStatus: normalizeEntryConfirmationStatus(
-            res.entryConfirmationStatus ?? res.EntryConfirmationStatus ?? 'Pending',
-          ),
-          isCashierCollected: !!(res.isCashierCollected ?? res.IsCashierCollected),
-        };
-      }),
       catchError((err) => {
         this.logError('addTicket', err);
         return throwError(() => err);
       }),
     );
+  }
+
+  getEntryRequest(entryRequestId: string): Observable<EntryRequestResponse> {
+    return this.core.getEntryRequest(entryRequestId);
+  }
+
+  retryEntryRequest(
+    entryRequestId: string,
+    attemptRequestId: string,
+  ): Observable<HttpResponse<EntryRequestResponse>> {
+    return this.core.retryEntryRequest(entryRequestId, attemptRequestId);
   }
 
   scanTicket(qrCode: string): Observable<any> {

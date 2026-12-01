@@ -179,6 +179,16 @@
               <strong dir="ltr">{{ moneyLabel(r.summary[card.key]) }}</strong>
             </div>
           </article>
+          <article
+            class="summary-card tone-teal"
+            *ngIf="r.summary.confirmedBasePaidToCashier !== undefined"
+          >
+            <div class="summary-icon"><i class="fa-solid fa-money-check-dollar"></i></div>
+            <div class="min-w-0">
+              <span>{{ t('confirmedBasePaidToCashier') }}</span>
+              <strong dir="ltr">{{ moneyLabel(r.summary.confirmedBasePaidToCashier) }}</strong>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -210,6 +220,16 @@
               <i class="fa-solid fa-right-from-bracket"></i>
               <span>{{ t('outsideTickets') }}</span>
               <strong>{{ r.outsideParkTickets.length }}</strong>
+            </button>
+            <button
+              type="button"
+              class="tab-button"
+              [class.active]="activeTab === 'pendingPayments'"
+              (click)="setTab('pendingPayments')"
+            >
+              <i class="fa-solid fa-clock"></i>
+              <span>{{ t('pendingEntryPayments') }}</span>
+              <strong>{{ r.pendingEntryPayments?.length || 0 }}</strong>
             </button>
           </div>
         </div>
@@ -319,6 +339,42 @@
               </tr>
               <tr *ngIf="r.outsideParkTickets.length === 0">
                 <td colspan="15" class="text-center py-4 text-muted">{{ t('noTickets') }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div *ngIf="activeTab === 'pendingPayments'" class="table-responsive">
+          <table class="table table-hover align-middle mb-0 ecr-table">
+            <thead>
+              <tr>
+                <th class="ps-3">{{ t('entryRequestRef') }}</th>
+                <th>{{ t('price') }}</th>
+                <th>{{ t('confirmedAt') }}</th>
+                <th>{{ t('gateNumber') }}</th>
+                <th>{{ t('entryStatus') }}</th>
+                <th class="pe-3">{{ t('settlementStatus') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let payment of r.pendingEntryPayments || []">
+                <td class="ps-3 mono fw-bold">{{ payment.entryRequestId }}</td>
+                <td class="mono fw-bold">{{ moneyLabel(payment.amount) }}</td>
+                <td>{{ dateLabel(payment.confirmedAtUtc) }}</td>
+                <td>{{ payment.gateNumber ?? payment.gateId ?? t('unavailable') }}</td>
+                <td>
+                  <span class="badge bg-warning text-dark">{{ payment.entryStatus }}</span>
+                </td>
+                <td class="pe-3">
+                  <span class="badge" [ngClass]="payment.settledAt ? 'bg-success' : 'bg-secondary'">
+                    {{ payment.settledAt ? t('settled') : t('unsettled') }}
+                  </span>
+                </td>
+              </tr>
+              <tr *ngIf="!r.pendingEntryPayments?.length">
+                <td colspan="6" class="text-center py-4 text-muted">
+                  {{ t('noPendingEntryPayments') }}
+                </td>
               </tr>
             </tbody>
           </table>

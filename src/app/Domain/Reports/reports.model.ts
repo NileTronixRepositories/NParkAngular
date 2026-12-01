@@ -1,3 +1,7 @@
+import { EntryPaymentSummary } from '../tickets/tickets.model';
+
+export type { EntryPaymentSummary };
+
 export interface ReportTicketAttachment {
   imagePath?: string;
   filePath?: string;
@@ -44,6 +48,7 @@ export interface EntranceCashierTicketsReportSummary {
   insideParkExceededTicketsCount: number;
   outsideParkExceededTicketsCount: number;
   totalExceededTicketsCount: number;
+  confirmedBasePaidToCashier?: number;
 }
 
 export interface EntranceCashierInsideTicket {
@@ -96,6 +101,7 @@ export interface EntranceCashierTicketsReportResponse {
   summary: EntranceCashierTicketsReportSummary;
   insideParkTickets: EntranceCashierInsideTicket[];
   outsideParkTickets: EntranceCashierOutsideTicket[];
+  pendingEntryPayments?: EntryPaymentSummary[];
 }
 
 export type FinancialItemType = 'BaseTicketPayment' | 'ExceedPayment';
@@ -124,6 +130,8 @@ export interface SupervisorCollectionsReportResponse {
   archivedTicketCollections: SupervisorArchivedTicketCollection[];
   supervisorExceedCollections: SupervisorExceedCollection[];
   pendingExceedCollections: SupervisorPendingExceedCollection[];
+  pendingEntryPayments?: EntryPaymentSummary[];
+  settledPendingEntryPayments?: EntryPaymentSummary[];
 }
 
 export interface SupervisorCollectionsReportSupervisor {
@@ -158,6 +166,10 @@ export interface SupervisorCollectionsReportSummary {
   supervisorExceedCollectionsAmount: number;
   pendingExceedCollectionsCount: number;
   pendingExceedCollectionsAmount: number;
+  pendingEntryPaymentsCount?: number;
+  pendingEntryPaymentsAmount?: number;
+  settledPendingEntryPaymentsCount?: number;
+  settledPendingEntryPaymentsAmount?: number;
   grandTotalCollectionsAmount: number;
 }
 

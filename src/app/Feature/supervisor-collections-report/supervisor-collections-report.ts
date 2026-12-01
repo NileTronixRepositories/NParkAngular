@@ -15,7 +15,12 @@ import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 import { ToastServices } from '../../Services/Toster/toast-services';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 
-type SupervisorCollectionsTab = 'transactions' | 'collectors' | 'active' | 'exceed';
+type SupervisorCollectionsTab =
+  | 'transactions'
+  | 'collectors'
+  | 'active'
+  | 'exceed'
+  | 'pendingEntryPayments';
 
 @Component({
   selector: 'app-supervisor-collections-report',
@@ -109,6 +114,17 @@ type SupervisorCollectionsTab = 'transactions' | 'collectors' | 'active' | 'exce
           invalidDateRange: 'تاريخ النهاية يجب أن يكون أكبر من أو يساوي تاريخ البداية.',
           failedLoad: 'تعذر تحميل تقرير التحصيلات.',
           egp: 'ج.م',
+          pendingEntryPaymentsTab: 'مدفوعات الدخول المعلّقة',
+          pendingEntryPaymentsCount: 'عدد مدفوعات الدخول المعلّقة',
+          pendingEntryPaymentsAmount: 'مبلغ مدفوعات الدخول المعلّقة',
+          settledPendingEntryPaymentsCount: 'مدفوعات دخول معلّقة مسوّاة',
+          settledPendingEntryPaymentsAmount: 'مبلغ المدفوعات المعلّقة المسوّاة',
+          paymentReceivedNoTicket: 'تم استلام المبلغ — لم تصدر تذكرة بعد',
+          entryRequestRef: 'مرجع طلب الدخول',
+          confirmedAt: 'وقت التأكيد',
+          settlementStatus: 'حالة التسوية',
+          settled: 'تمت التسوية',
+          unsettled: 'معلّق',
         },
         en: {
           title: 'Supervisor Collections Report',
@@ -188,6 +204,17 @@ type SupervisorCollectionsTab = 'transactions' | 'collectors' | 'active' | 'exce
           yes: 'Yes',
           no: 'No',
           requiredSupervisor: 'Please select supervisor.',
+          pendingEntryPaymentsTab: 'Pending Entry Payments',
+          pendingEntryPaymentsCount: 'Pending Entry Payments Count',
+          pendingEntryPaymentsAmount: 'Pending Entry Payments Amount',
+          settledPendingEntryPaymentsCount: 'Settled Pending Entry Payments',
+          settledPendingEntryPaymentsAmount: 'Settled Pending Entry Amount',
+          paymentReceivedNoTicket: 'Payment received — ticket not yet issued',
+          entryRequestRef: 'Entry Request Ref',
+          confirmedAt: 'Confirmed At',
+          settlementStatus: 'Settlement Status',
+          settled: 'Settled',
+          unsettled: 'Pending',
           requiredDates: 'Please select from and to dates.',
           invalidDateRange: 'To date must be greater than or equal to From date.',
           failedLoad: 'Failed to load supervisor collections report.',

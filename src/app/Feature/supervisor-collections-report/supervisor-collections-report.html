@@ -103,6 +103,32 @@
             <strong>{{ card.money ? moneyLabel(r.summary[card.key]) : r.summary[card.key] }}</strong>
           </div>
         </article>
+        <article
+          class="summary-card tone-amber"
+          *ngIf="(r.summary.pendingEntryPaymentsCount || 0) > 0"
+        >
+          <div class="summary-icon"><i class="bi bi-clock-history"></i></div>
+          <div class="min-w-0">
+            <span>{{ t('pendingEntryPaymentsAmount') }}</span>
+            <strong>
+              {{ moneyLabel(r.summary.pendingEntryPaymentsAmount || 0) }}
+              ({{ r.summary.pendingEntryPaymentsCount }})
+            </strong>
+          </div>
+        </article>
+        <article
+          class="summary-card tone-teal"
+          *ngIf="(r.summary.settledPendingEntryPaymentsCount || 0) > 0"
+        >
+          <div class="summary-icon"><i class="bi bi-check2-circle"></i></div>
+          <div class="min-w-0">
+            <span>{{ t('settledPendingEntryPaymentsAmount') }}</span>
+            <strong>
+              {{ moneyLabel(r.summary.settledPendingEntryPaymentsAmount || 0) }}
+              ({{ r.summary.settledPendingEntryPaymentsCount }})
+            </strong>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -132,6 +158,16 @@
           <i class="bi bi-exclamation-circle"></i>
           <span>{{ t('exceedTransactions') }}</span>
           <strong>{{ r.supervisorExceedCollections.length }}</strong>
+        </button>
+        <button
+          type="button"
+          class="tab-button"
+          [class.active]="activeTab === 'pendingEntryPayments'"
+          (click)="setTab('pendingEntryPayments')"
+        >
+          <i class="bi bi-clock-history"></i>
+          <span>{{ t('pendingEntryPaymentsTab') }}</span>
+          <strong>{{ (r.pendingEntryPayments?.length || 0) + (r.settledPendingEntryPayments?.length || 0) }}</strong>
         </button>
       </div>
 
@@ -264,6 +300,41 @@
             </tr>
             <tr *ngIf="r.supervisorExceedCollections.length === 0">
               <td colspan="13" class="text-center py-5 text-muted">{{ t('noCollections') }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div *ngIf="activeTab === 'pendingEntryPayments'" class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">{{ t('entryRequestRef') }}</th>
+              <th>{{ t('responsibleUserName') }}</th>
+              <th>{{ t('gateNumber') }}</th>
+              <th>{{ t('confirmedAt') }}</th>
+              <th>{{ t('totalAmount') }}</th>
+              <th class="pe-3">{{ t('settlementStatus') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let row of (r.pendingEntryPayments || []).concat(r.settledPendingEntryPayments || [])">
+              <td class="ps-3">
+                <div class="mono fw-bold">{{ row.entryRequestId }}</div>
+                <div class="small text-muted">{{ t('paymentReceivedNoTicket') }}</div>
+              </td>
+              <td>{{ valueLabel(row.cashierName || row.cashierId) }}</td>
+              <td>{{ valueLabel(row.gateNumber ?? row.gateId) }}</td>
+              <td>{{ dateLabel(row.confirmedAtUtc) }}</td>
+              <td class="fw-bold">{{ moneyLabel(row.amount) }}</td>
+              <td class="pe-3">
+                <span class="badge" [ngClass]="row.settledAt ? 'bg-success' : 'bg-warning text-dark'">
+                  {{ row.settledAt ? t('settled') : t('unsettled') }}
+                </span>
+              </td>
+            </tr>
+            <tr *ngIf="!(r.pendingEntryPayments?.length || r.settledPendingEntryPayments?.length)">
+              <td colspan="6" class="text-center py-5 text-muted">{{ t('noCollections') }}</td>
             </tr>
           </tbody>
         </table>

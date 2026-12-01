@@ -47,8 +47,17 @@ export class DashboardHubService {
       .withAutomaticReconnect()
       .build();
 
-    this.hub.on('TicketAdded', (data: TicketAddedNotification) => {
-      this.ticketAddedSubject.next(data);
+    this.hub.on('TicketAdded', (data: any) => {
+      if (!data) return;
+      this.ticketAddedSubject.next({
+        ticketId: data.ticketId ?? data.TicketId,
+        entryRequestId: data.entryRequestId ?? data.EntryRequestId ?? null,
+        isAutomatic: Boolean(data.isAutomatic ?? data.IsAutomatic),
+        gateId: String(data.gateId ?? data.GateId ?? ''),
+        gateNumber: Number(data.gateNumber ?? data.GateNumber ?? 0),
+        enterDate: String(data.enterDate ?? data.EnterDate ?? ''),
+        hour: Number(data.hour ?? data.Hour ?? 0),
+      });
     });
 
     this.hub.on('TicketExited', (data: TicketExitedNotification) => {

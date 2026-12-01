@@ -26,7 +26,7 @@ import { ToastServices } from '../../Services/Toster/toast-services';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { environment } from '../../Shared/environment/environment';
 
-type ReportTab = 'inside' | 'outside';
+type ReportTab = 'inside' | 'outside' | 'pendingPayments';
 type ReportTicket = EntranceCashierInsideTicket | EntranceCashierOutsideTicket;
 
 @Component({
@@ -101,6 +101,15 @@ type ReportTicket = EntranceCashierInsideTicket | EntranceCashierOutsideTicket;
           invalidDateRange: 'تاريخ النهاية يجب أن يكون أكبر من أو يساوي تاريخ البداية.',
           failedLoad: 'تعذر تحميل التقرير.',
           egp: 'ج.م',
+          pendingEntryPayments: 'مدفوعات دخول معلّقة',
+          confirmedBasePaidToCashier: 'المدفوع المؤكد للكاشير',
+          entryRequestRef: 'مرجع طلب الدخول',
+          confirmedAt: 'وقت التأكيد',
+          entryStatus: 'حالة الدخول',
+          settlementStatus: 'حالة التسوية',
+          settled: 'تمت التسوية',
+          unsettled: 'غير مسوّى',
+          noPendingEntryPayments: 'لا توجد مدفوعات دخول معلّقة في هذه الفترة.',
         },
         en: {
           title: 'Entrance Cashier Tickets Report',
@@ -164,6 +173,15 @@ type ReportTicket = EntranceCashierInsideTicket | EntranceCashierOutsideTicket;
           invalidDateRange: 'To date must be greater than or equal to from date.',
           failedLoad: 'Failed to load the report.',
           egp: 'EGP',
+          pendingEntryPayments: 'Pending Entry Payments',
+          confirmedBasePaidToCashier: 'Confirmed Base Paid to Cashier',
+          entryRequestRef: 'Entry Request Ref',
+          confirmedAt: 'Confirmed At',
+          entryStatus: 'Entry Status',
+          settlementStatus: 'Settlement Status',
+          settled: 'Settled',
+          unsettled: 'Unsettled',
+          noPendingEntryPayments: 'No pending entry payments in this period.',
         },
       }),
     },

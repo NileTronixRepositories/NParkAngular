@@ -1,5 +1,11 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
-import { ParkingCardSummaryDto } from '../../../Domain/tickets/tickets.model';
+import {
+  EntryRequestResponse,
+  ParkingCardSummaryDto,
+  isEntryRequestFailed,
+  isEntryRequestInFlight,
+  isEntryRequestIssued,
+} from '../../../Domain/tickets/tickets.model';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 
@@ -45,10 +51,56 @@ export class IssueTicketBlockComponent {
   @Input() lastIssuedCollected: boolean = false;
   @Input() cashierConfirming: boolean = false;
 
+  // PR #10 ACK-based Entry Request inputs
+  @Input() activeEntryRequest: EntryRequestResponse | null = null;
+  @Input() entryRequestRetrying = false;
+  @Input() transportReplayAvailable = false;
+  @Input() printRetryAvailable = false;
+  @Input() entryFailureMessage: string | null = null;
+
   @Output() createTicketClicked = new EventEmitter<void>();
   @Output() confirmCashierClicked = new EventEmitter<void>();
   @Output() clearCardSummaryClicked = new EventEmitter<Event>();
   @Output() selectedPricingSchemaIdChange = new EventEmitter<string>();
+  @Output() retryEntryRequestClicked = new EventEmitter<void>();
+  @Output() refreshEntryRequestClicked = new EventEmitter<void>();
+  @Output() retryTransportSubmitClicked = new EventEmitter<void>();
+  @Output() reprintIssuedTicketClicked = new EventEmitter<void>();
+  @Output() clearEntryRequestClicked = new EventEmitter<void>();
+
+  get isEntryInFlight(): boolean {
+    return isEntryRequestInFlight(this.activeEntryRequest);
+  }
+
+  get isEntryFailed(): boolean {
+    return isEntryRequestFailed(this.activeEntryRequest);
+  }
+
+  get isEntryIssued(): boolean {
+    return isEntryRequestIssued(this.activeEntryRequest);
+  }
+
+  get entryStatusLabel(): string {
+    const req = this.activeEntryRequest;
+    if (!req) return '';
+    if (this.isEntryIssued) return this.t('entry_status_completed');
+    switch (req.status) {
+      case 'Pending':
+        return this.t('entry_status_pending');
+      case 'Published':
+        return this.t('entry_status_published');
+      case 'Acknowledged':
+        return this.t('entry_status_acknowledged');
+      case 'TimedOut':
+        return this.t('entry_status_timed_out');
+      case 'Unknown':
+        return this.t('entry_status_unknown');
+      case 'Failed':
+        return this.t('entry_status_failed');
+      default:
+        return this.t('entry_status_pending');
+    }
+  }
 
   get headerIdentifier(): string {
     return (

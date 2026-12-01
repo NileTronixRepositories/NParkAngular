@@ -20,13 +20,16 @@ import {
   TicketDto,
   TicketAction,
   TicketDetailsDto,
-  IssuedTicketResponse,
   ParkingCardSummaryDto,
   CollectDailyTicketsResponse,
   MembershipCheckResponse,
   CardMembershipCheckResponse,
   AddTicketRequest,
   EntryConfirmationStatus,
+  EntryRequestResponse,
+  isEntryRequestFailed,
+  isEntryRequestInFlight,
+  isEntryRequestIssued,
 } from '../../Domain/tickets/tickets.model';
 import {
   GateOperationResponse,
@@ -279,6 +282,40 @@ export class TicketComponent implements OnInit, OnDestroy {
   uploadedVehicleImages: EntryVehicleImage[] = [];
 
   // =======================
+  // PR #10 ACK-Based Entry Request State
+  // =======================
+  activeEntryRequest: EntryRequestResponse | null = null;
+  entryRequestRetrying = false;
+  printRetryAvailable = false;
+  private pendingClientRequestId: string | null = null;
+  private pendingAttemptRequestId: string | null = null;
+  private lastSubmittedEntryPayload: AddTicketRequest | null = null;
+  private lastEntryLocationHeader: string | null = null;
+  private entryRequestPollSub: Subscription | null = null;
+  private readonly printedEntryRequestIds = new Set<string>();
+  private readonly notifiedFailedEntryOperationIds = new Set<string>();
+  private readonly seenTicketAddedIds = new Set<string>();
+  private readonly entryRequestStorageKey = 'npark_active_entry_request_v1';
+
+  get entryRequestInFlight(): boolean {
+    return isEntryRequestInFlight(this.activeEntryRequest);
+  }
+
+  get transportReplayAvailable(): boolean {
+    return !!this.pendingClientRequestId && !!this.lastSubmittedEntryPayload && !this.adding;
+  }
+
+  get entryFailureMessage(): string | null {
+    if (!this.activeEntryRequest || !isEntryRequestFailed(this.activeEntryRequest)) {
+      return null;
+    }
+    return this.toast.getReasonMessage(
+      this.activeEntryRequest.reasonCode,
+      this.activeEntryRequest.reasonMessage || this.t('entry_attempt_failed'),
+    );
+  }
+
+  // =======================
   // Real-time search
   // =======================
   searchingTickets = false;
@@ -476,6 +513,27 @@ export class TicketComponent implements OnInit, OnDestroy {
       retry_open_gate: 'إعادة فتح البوابة',
       save_to_pc: 'حفظ على الجهاز',
       currency: 'ج.م',
+      entry_status_title: 'حالة طلب الدخول',
+      entry_status_pending: 'في انتظار استجابة البوابة...',
+      entry_status_published: 'تم إرسال أمر فتح البوابة، في انتظار التأكيد (ACK)...',
+      entry_status_acknowledged: 'تم تأكيد استجابة البوابة، جاري إصدار التذكرة...',
+      entry_status_completed: 'تم تأكيد الدخول وإصدار التذكرة',
+      entry_status_failed: 'فشلت محاولة فتح البوابة',
+      entry_status_timed_out: 'انتهت مهلة استجابة البوابة',
+      entry_status_unknown: 'حالة البوابة غير مؤكدة — تحقق من الحارة',
+      entry_attempt_failed: 'لم تصدر تذكرة — فشلت محاولة فتح البوابة.',
+      entry_payment_retained: 'تم حفظ المبلغ المحصل — لا تقم بالتحصيل مرة أخرى',
+      entry_payment_status: 'حالة الدفع',
+      entry_payment_confirmed: 'تم تأكيد الدفع',
+      entry_payment_none: 'لا يوجد دفع مطلوب',
+      entry_retry_lane_hint: 'تحقق من الحارة والمركبة قبل إعادة محاولة فتح البوابة.',
+      entry_retry_attempt: 'إعادة محاولة فتح البوابة',
+      entry_refresh_status: 'تحديث الحالة',
+      entry_replay_submission: 'إعادة إرسال الطلب السابق',
+      entry_retry_print: 'إعادة الطباعة فقط',
+      entry_clear_request: 'إغلاق',
+      entry_no_ticket_issued: 'لم يتم إصدار تذكرة',
+      entry_print_failed_keep_ticket: 'تم إصدار التذكرة بنجاح، لكن تعذر الطباعة. يمكنك إعادة الطباعة دون إعادة فتح البوابة.',
     },
     en: {
       issue_ticket: 'Issue Ticket',
@@ -624,6 +682,27 @@ export class TicketComponent implements OnInit, OnDestroy {
       save_to_pc: 'Save to PC',
       currency: 'EGP',
       lpr_vehicle_received: 'LPR vehicle received',
+      entry_status_title: 'Entry Request Status',
+      entry_status_pending: 'Waiting for gate response...',
+      entry_status_published: 'Gate command sent, awaiting ACK...',
+      entry_status_acknowledged: 'Gate acknowledged, issuing ticket...',
+      entry_status_completed: 'Entry confirmed & ticket issued',
+      entry_status_failed: 'Gate entry attempt failed',
+      entry_status_timed_out: 'Gate acknowledgment timed out',
+      entry_status_unknown: 'Gate status uncertain — verify lane',
+      entry_attempt_failed: 'No ticket issued — gate entry attempt failed.',
+      entry_payment_retained: 'Payment retained — do not collect again',
+      entry_payment_status: 'Payment Status',
+      entry_payment_confirmed: 'Payment confirmed',
+      entry_payment_none: 'No payment required',
+      entry_retry_lane_hint: 'Verify the vehicle and lane before retrying gate entry.',
+      entry_retry_attempt: 'Retry Gate Entry',
+      entry_refresh_status: 'Refresh Status',
+      entry_replay_submission: 'Retry Previous Submission',
+      entry_retry_print: 'Retry Print Only',
+      entry_clear_request: 'Dismiss',
+      entry_no_ticket_issued: 'No ticket issued',
+      entry_print_failed_keep_ticket: 'Ticket issued successfully, but printing failed. Retry printing without re-issuing.',
     },
   };
 
@@ -668,6 +747,22 @@ export class TicketComponent implements OnInit, OnDestroy {
         this.handleEntryGateOperationUpdate(op);
       }),
     );
+
+    this.hubSubscriptions.add(
+      this.dashboardHub.ticketAdded$.subscribe((event) => {
+        this.handleDashboardTicketAdded(event);
+      }),
+    );
+
+    this.hubSubscriptions.add(
+      this.dashboardHub.reconnected$.subscribe(() => {
+        if (this.activeEntryRequest?.entryRequestId && isEntryRequestInFlight(this.activeEntryRequest)) {
+          this.refreshActiveEntryRequest();
+        }
+      }),
+    );
+
+    this.recoverPersistedEntryRequest();
 
     const currentGateId = this.auth.getGateId();
     if (currentGateId) {
@@ -764,6 +859,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopEntryRequestPolling();
     if (this.lprMembershipCheckTimer) {
       clearTimeout(this.lprMembershipCheckTimer);
     }
@@ -1649,6 +1745,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     statePrepared = false,
     pricingSchemaId?: string,
   ): void {
+    if (this.entryRequestInFlight) return;
     const scannerPhoto = this.getScannerPhotoPayload();
     if (!this.ensureRequiredScannerPhoto(scannerPhoto)) return;
 
@@ -1663,31 +1760,17 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     this.lastIssuedVehicleNumber = normalizedVehicleNumber ?? null;
     const ticketsImages = this.getVehicleImagePayloads();
+    const clientRequestId = generateGateRequestId();
 
     const payload: AddTicketRequest = {
+      clientRequestId,
       isSubscriber: false,
       vehicleNumber: normalizedVehicleNumber,
       pricingSchemaId,
       scannerPhoto,
       ticketsImages,
     };
-    console.log('CREATING TICKET PAYLOAD:', payload);
-
-    this.ticketsSvc.addTicket(payload).subscribe({
-      next: (res) => this.handleIssuedTicketResponse(res),
-      error: (e) => {
-        const codes = this.errorExtractor.extractErrorCodes(e);
-        if (
-          codes.includes('EnterPriceSchema.InvalidForEnterTicket') ||
-          codes.includes('PricingScheme.NotFound') ||
-          codes.includes('PricingSchema.NotFound')
-        ) {
-          this.selectedPricingSchemaId = '';
-          this.ensurePricingSchemasLoaded(true);
-        }
-        this.handleAddTicketFailure('AddTicket (normal) error', e, normalizedVehicleNumber);
-      },
-    });
+    this.submitEntryRequestPayload(payload, 'AddTicket (normal) error', normalizedVehicleNumber);
   }
 
   private createSubscriberTicketForVehicle(
@@ -1765,6 +1848,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     data: { cardNumber?: string; vehicleNumber?: string },
     statePrepared = false,
   ): void {
+    if (this.entryRequestInFlight) return;
     const scannerPhoto = this.getScannerPhotoPayload();
     if (!this.ensureRequiredScannerPhoto(scannerPhoto)) return;
 
@@ -1779,27 +1863,76 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     this.lastIssuedVehicleNumber = normalizedVehicleNumber ?? null;
     const ticketsImages = this.getVehicleImagePayloads();
+    const clientRequestId = generateGateRequestId();
 
     const payload: AddTicketRequest = {
+      clientRequestId,
       isSubscriber: true,
       vehicleNumber: normalizedVehicleNumber,
       cardNumber: data.cardNumber,
       scannerPhoto,
       ticketsImages,
     };
-    console.log('CREATING SUBSCRIBER TICKET PAYLOAD:', payload);
+    this.submitEntryRequestPayload(
+      payload,
+      'AddTicket (subscriber) error',
+      normalizedVehicleNumber,
+      data.cardNumber,
+    );
+  }
+
+  private submitEntryRequestPayload(
+    payload: AddTicketRequest,
+    errorContext: string,
+    vehicleNumber?: string | null,
+    cardNumber?: string | null,
+  ): void {
+    this.pendingClientRequestId = payload.clientRequestId ?? generateGateRequestId();
+    this.lastSubmittedEntryPayload = payload;
+    this.printRetryAvailable = false;
 
     this.ticketsSvc.addTicket(payload).subscribe({
-      next: (res) => this.handleIssuedTicketResponse(res),
+      next: (httpRes) => {
+        this.pendingClientRequestId = null;
+        this.lastSubmittedEntryPayload = null;
+        const locationHeader = httpRes.headers?.get('Location') ?? null;
+        this.handleEntryRequestResponse(httpRes.body, locationHeader, httpRes.status);
+      },
       error: (e) => {
-        this.handleAddTicketFailure(
-          'AddTicket (subscriber) error',
-          e,
-          normalizedVehicleNumber,
-          data.cardNumber,
-        );
+        const codes = this.errorExtractor.extractErrorCodes(e);
+        if (
+          !payload.isSubscriber &&
+          (codes.includes('EnterPriceSchema.InvalidForEnterTicket') ||
+            codes.includes('PricingScheme.NotFound') ||
+            codes.includes('PricingSchema.NotFound'))
+        ) {
+          this.selectedPricingSchemaId = '';
+          this.ensurePricingSchemasLoaded(true);
+        }
+
+        // Preserve exact payload + ClientRequestId ONLY when transport outcome is uncertain
+        const isTransportUncertain =
+          e?.status === 0 || e?.status === 503 || e?.status === 504;
+        if (!isTransportUncertain) {
+          this.pendingClientRequestId = null;
+          this.lastSubmittedEntryPayload = null;
+        }
+
+        this.handleAddTicketFailure(errorContext, e, vehicleNumber, cardNumber);
       },
     });
+  }
+
+  retryTransportSubmit(): void {
+    if (!this.lastSubmittedEntryPayload || !this.pendingClientRequestId || this.adding) return;
+    this.adding = true;
+    this.openGateError = null;
+    this.submitEntryRequestPayload(
+      this.lastSubmittedEntryPayload,
+      'AddTicket (transport replay) error',
+      this.lastSubmittedEntryPayload.vehicleNumber,
+      this.lastSubmittedEntryPayload.cardNumber,
+    );
   }
 
   private getMembershipCardNumber(membership: MembershipCheckResponse): string | null {
@@ -1961,6 +2094,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private prepareNewTicketState(): void {
+    this.stopEntryRequestPolling();
     this.adding = true;
     this.showMissingLprVehicleHint = false;
     this.currentIssuedQr = null;
@@ -1973,15 +2107,81 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.openGateLoading = false;
     this.openGateError = null;
     this.lastOpenGateResponse = null;
+    this.activeEntryRequest = null;
+    this.entryRequestRetrying = false;
+    this.printRetryAvailable = false;
+    this.pendingAttemptRequestId = null;
   }
 
-  private handleIssuedTicketResponse(res: IssuedTicketResponse | null): void {
-    if (!this.isAddTicketSuccess(res)) {
-      this.handleAddTicketFailure('AddTicket returned unsuccessful response', res);
+  private handleEntryRequestResponse(
+    res: EntryRequestResponse | null,
+    locationHeader: string | null = null,
+    httpStatus?: number,
+  ): void {
+    if (!res) {
+      this.handleAddTicketFailure('AddTicket returned empty entry request response', res);
       return;
     }
-    const issued = res as IssuedTicketResponse;
 
+    if (locationHeader) {
+      this.lastEntryLocationHeader = locationHeader;
+    }
+
+    this.activeEntryRequest = res;
+    this.adding = false;
+    this.entryRequestRetrying = false;
+
+    if (isEntryRequestIssued(res)) {
+      this.stopEntryRequestPolling();
+      this.clearPersistedEntryRequest();
+      this.openGateLoading = false;
+      this.openGateError = null;
+      this.completeIssuedEntryRequest(res);
+      this.cdr.markForCheck();
+      return;
+    }
+
+    if (httpStatus === 202 || isEntryRequestInFlight(res)) {
+      this.persistActiveEntryRequest(res);
+      this.openGateLoading = true;
+      this.openGateError = null;
+      // Do NOT print, clear form, or show ticket-created success while in-progress
+      if (res.entryRequestId) {
+        this.startEntryRequestPolling(res.entryRequestId);
+      }
+      this.cdr.markForCheck();
+      return;
+    }
+
+    if (isEntryRequestFailed(res)) {
+      this.stopEntryRequestPolling();
+      this.openGateLoading = false;
+      if (res.retryAllowed) {
+        this.persistActiveEntryRequest(res);
+      } else {
+        this.clearPersistedEntryRequest();
+      }
+
+      const reason = this.toast.getReasonMessage(
+        res.reasonCode,
+        res.reasonMessage || this.t('entry_attempt_failed'),
+      );
+      this.openGateError = reason;
+
+      const failKey = `${res.entryRequestId}:${res.operationId ?? res.status}`;
+      if (!this.notifiedFailedEntryOperationIds.has(failKey)) {
+        this.notifiedFailedEntryOperationIds.add(failKey);
+        if (res.status === 'Unknown') {
+          this.toast.warn(reason);
+        } else {
+          this.toast.error(reason);
+        }
+      }
+      this.cdr.markForCheck();
+    }
+  }
+
+  private completeIssuedEntryRequest(issued: EntryRequestResponse): void {
     this.uploadedVehicleImages.forEach((file) => this.revokeImageUrl(file));
     if (
       this.scannedFile &&
@@ -2005,28 +2205,19 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     this.lastIssuedTicketId = issued.ticketId;
     this.lastIssuedTicketInfo = issued.ticketInfo ?? null;
-    this.lastIssuedPrice = issued.price ?? null;
+    this.lastIssuedPrice = issued.price ?? issued.paidAmount ?? null;
     this.lastIssuedCreatedAt = issued.createdAt ?? null;
     this.lastIssuedValidExitDate = issued.validExitDate ?? null;
-    this.lastIssuedEntryConfirmationStatus = issued.entryConfirmationStatus ?? 'Pending';
-    this._cashierCollected = !!issued.isCashierCollected;
+    this.lastIssuedEntryConfirmationStatus = issued.entryConfirmationStatus ?? 'Confirmed';
+    this._cashierCollected = !!(issued.isCashierCollected || issued.paymentConfirmed);
 
-    const fromResponse: string | undefined = (issued as any)?.vehicleNumber;
-    if (fromResponse && fromResponse.trim().length > 0) {
-      this.lastIssuedVehicleNumber = fromResponse.trim();
+    if (issued.vehicleNumber && issued.vehicleNumber.trim().length > 0) {
+      this.lastIssuedVehicleNumber = issued.vehicleNumber.trim();
     }
 
-    const normalizedQr = this.ticketPrint.normalizeQrImage(issued.qrCode);
-
-    if (!normalizedQr) {
-      console.warn('Invalid qrCode returned from AddTicket', issued.qrCode);
-
-      const fallbackTicketText = issued.ticketInfo ?? issued.ticketId ?? null;
-      this.currentIssuedQr = fallbackTicketText;
-      this.currentIssuedQrType = fallbackTicketText ? 'text' : null;
-
-      // هنا الرسالة محلية لأنها حالة خاصة (API رجع قيمة غير قابلة للاستخدام)
-    }
+    const normalizedQr = issued.qrCode
+      ? this.ticketPrint.normalizeQrImage(issued.qrCode)
+      : null;
 
     if (normalizedQr) {
       this.currentIssuedQr = normalizedQr;
@@ -2036,32 +2227,237 @@ export class TicketComponent implements OnInit, OnDestroy {
         this.lastIssuedTicketInfo,
         normalizedQr,
       );
+    } else if (issued.isSubscriber) {
+      // Empty QR image is valid for subscriber tickets; never synthesize a visitor QR from TicketId
+      this.currentIssuedQr = null;
+      this.currentIssuedQrType = null;
+    } else {
+      const fallbackTicketText = issued.ticketInfo ?? issued.ticketId ?? null;
+      this.currentIssuedQr = fallbackTicketText;
+      this.currentIssuedQrType = fallbackTicketText ? 'text' : null;
     }
 
-    this.finalizeIssuedTicketAfterCreate(!!issued.success);
-  }
+    const dedupeKey = issued.entryRequestId || issued.ticketId || '';
+    if (dedupeKey && this.printedEntryRequestIds.has(dedupeKey)) {
+      this.loadEntryTicketsForCurrentMode();
+      return;
+    }
+    if (dedupeKey) {
+      this.printedEntryRequestIds.add(dedupeKey);
+    }
 
-  private finalizeIssuedTicketAfterCreate(addTicketSucceeded = false): void {
     if (this.lastIssuedTicketId && this._cashierCollected) {
       this.markTicketAsCashierCollected(this.lastIssuedTicketId);
     }
 
     this.toast.success(this.t('create_ticket'));
-    this.printTicketDocuments();
-    this.openGateAfterTicketCreate();
 
-    if (!this.currentIssuedQr && !addTicketSucceeded) {
-      this.toast.error(this.t('qr_invalid_warning'));
+    // Print configured documents once; never re-call Gate/open for PR #10 entry requests
+    if (!issued.isSubscriber || this.printReceiptEnabled) {
+      try {
+        this.printTicketDocuments();
+      } catch (printErr) {
+        console.error('Entry print failed after issuance', printErr);
+        this.printRetryAvailable = true;
+        this.toast.warn(this.t('entry_print_failed_keep_ticket'));
+      }
     }
 
     this.loadEntryTicketsForCurrentMode();
-    this.adding = false;
   }
 
-  private isAddTicketSuccess(res: any): boolean {
-    if (!res || typeof res !== 'object') return false;
-    const ticketId = String(res.ticketId ?? res.TicketId ?? '').trim();
-    return ticketId.length > 0;
+  retryActiveEntryRequest(): void {
+    const req = this.activeEntryRequest;
+    if (!req?.entryRequestId || !req.retryAllowed || this.entryRequestRetrying) return;
+
+    this.entryRequestRetrying = true;
+    this.openGateError = null;
+    const attemptRequestId = this.pendingAttemptRequestId ?? generateGateRequestId();
+    this.pendingAttemptRequestId = attemptRequestId;
+
+    this.ticketsSvc.retryEntryRequest(req.entryRequestId, attemptRequestId).subscribe({
+      next: (httpRes) => {
+        this.pendingAttemptRequestId = null;
+        const locationHeader = httpRes.headers?.get('Location') ?? null;
+        this.handleEntryRequestResponse(httpRes.body, locationHeader, httpRes.status);
+      },
+      error: (err) => {
+        this.entryRequestRetrying = false;
+        const isTransportUncertain =
+          err?.status === 0 || err?.status === 503 || err?.status === 504;
+        if (!isTransportUncertain) {
+          this.pendingAttemptRequestId = null;
+        }
+        const codes = this.errorExtractor.extractErrorCodes(err);
+        const mapped = codes.length
+          ? this.toast.getReasonMessage(codes[0], this.errorExtractor.extractErrorMessage(err))
+          : this.errorExtractor.extractErrorMessage(err, this.t('entry_attempt_failed'));
+        this.openGateError = mapped;
+        this.toast.fromProblem(err);
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  refreshActiveEntryRequest(): void {
+    const entryRequestId = this.activeEntryRequest?.entryRequestId;
+    if (!entryRequestId) return;
+
+    this.ticketsSvc.getEntryRequest(entryRequestId).subscribe({
+      next: (res) => {
+        this.handleEntryRequestResponse(res);
+      },
+      error: (err) => {
+        console.error('Failed to refresh entry request status', err);
+      },
+    });
+  }
+
+  reprintIssuedTicket(): void {
+    if (!this.lastIssuedTicketId) return;
+    this.printRetryAvailable = false;
+    try {
+      this.printTicketDocuments();
+    } catch (err) {
+      console.error('Reprint failed', err);
+      this.printRetryAvailable = true;
+      this.toast.warn(this.t('entry_print_failed_keep_ticket'));
+    }
+  }
+
+  clearActiveEntryRequest(): void {
+    if (this.entryRequestInFlight) return;
+    this.stopEntryRequestPolling();
+    this.activeEntryRequest = null;
+    this.openGateError = null;
+    this.pendingAttemptRequestId = null;
+    this.clearPersistedEntryRequest();
+    this.cdr.markForCheck();
+  }
+
+  private startEntryRequestPolling(entryRequestId: string): void {
+    this.stopEntryRequestPolling();
+    const maxAttempts = 45;
+    let attempts = 0;
+
+    const scheduleNext = () => {
+      if (attempts >= maxAttempts) {
+        this.stopEntryRequestPolling();
+        return;
+      }
+      attempts += 1;
+      this.entryRequestPollSub = timer(1500).subscribe(() => {
+        this.ticketsSvc.getEntryRequest(entryRequestId).subscribe({
+          next: (res) => {
+            this.handleEntryRequestResponse(res);
+            if (isEntryRequestInFlight(res)) {
+              scheduleNext();
+            }
+          },
+          error: () => {
+            // Bounded retry on transient poll error while still in-flight
+            if (this.activeEntryRequest?.entryRequestId === entryRequestId && this.entryRequestInFlight) {
+              scheduleNext();
+            }
+          },
+        });
+      });
+    };
+
+    scheduleNext();
+  }
+
+  private stopEntryRequestPolling(): void {
+    if (this.entryRequestPollSub) {
+      this.entryRequestPollSub.unsubscribe();
+      this.entryRequestPollSub = null;
+    }
+  }
+
+  private persistActiveEntryRequest(res: EntryRequestResponse): void {
+    if (!res.entryRequestId || typeof sessionStorage === 'undefined') return;
+    try {
+      const ref = {
+        entryRequestId: res.entryRequestId,
+        operationId: res.operationId,
+        gateId: String(this.auth.getGateId() ?? ''),
+        userId: String(this.auth.userName ?? ''),
+      };
+      sessionStorage.setItem(this.entryRequestStorageKey, JSON.stringify(ref));
+    } catch {
+      // Ignore storage quota/availability errors
+    }
+  }
+
+  private clearPersistedEntryRequest(): void {
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+      sessionStorage.removeItem(this.entryRequestStorageKey);
+    } catch {
+      // Ignore
+    }
+  }
+
+  private recoverPersistedEntryRequest(): void {
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+      const raw = sessionStorage.getItem(this.entryRequestStorageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      const currentGateId = String(this.auth.getGateId() ?? '');
+      const currentUserId = String(this.auth.userName ?? '');
+      if (
+        !parsed?.entryRequestId ||
+        (parsed.gateId && currentGateId && parsed.gateId !== currentGateId) ||
+        (parsed.userId && currentUserId && parsed.userId !== currentUserId)
+      ) {
+        return;
+      }
+
+      // Recover authoritative state only — never trigger a physical retry automatically
+      this.ticketsSvc.getEntryRequest(String(parsed.entryRequestId)).subscribe({
+        next: (res) => {
+          this.handleEntryRequestResponse(res);
+        },
+        error: () => {
+          this.clearPersistedEntryRequest();
+        },
+      });
+    } catch {
+      this.clearPersistedEntryRequest();
+    }
+  }
+
+  private handleDashboardTicketAdded(event: {
+    ticketId: string | number;
+    entryRequestId?: string | null;
+    gateId?: string;
+  }): void {
+    const ticketKey = String(event?.ticketId ?? '').trim();
+    if (ticketKey && this.seenTicketAddedIds.has(ticketKey)) {
+      return;
+    }
+    if (ticketKey) {
+      this.seenTicketAddedIds.add(ticketKey);
+    }
+
+    const currentGateId = String(this.auth.getGateId() ?? '');
+    if (event?.gateId && currentGateId && String(event.gateId) !== currentGateId) {
+      return;
+    }
+
+    if (
+      event?.entryRequestId &&
+      this.activeEntryRequest?.entryRequestId &&
+      String(event.entryRequestId).toLowerCase() ===
+        String(this.activeEntryRequest.entryRequestId).toLowerCase()
+    ) {
+      this.refreshActiveEntryRequest();
+      return;
+    }
+
+    // Refresh entry tickets list for automatic visitor entries (including null vehicle number)
+    this.loadEntryTicketsForCurrentMode();
   }
 
   private handleAddTicketFailure(
@@ -2122,9 +2518,19 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   retryOpenGate(): void {
+    // PR #10: If an active EntryRequest exists, never call Gate/open — use EntryRequest status/retry API
+    if (this.activeEntryRequest?.entryRequestId) {
+      if (isEntryRequestInFlight(this.activeEntryRequest)) {
+        this.refreshActiveEntryRequest();
+      } else if (this.activeEntryRequest.retryAllowed) {
+        this.retryActiveEntryRequest();
+      }
+      return;
+    }
+
     const current = this.lastOpenGateResponse;
 
-    // If an operation is still in-flight, refresh its authoritative state instead of duplicating
+    // Legacy historical pending ticket recovery path
     if (current?.operationId && isInFlightGateOperationStatus(current.status)) {
       this.openGateLoading = true;
       this.gateOperationStore.refreshOperation(current.operationId).subscribe({
@@ -2140,8 +2546,10 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Terminal failure / TimedOut (or no operation) issues a brand-new Gate/open request with a fresh requestId
-    this.openGateAfterTicketCreate();
+    // Legacy historical pending ticket only (requires existing ticketId)
+    if (this.lastIssuedTicketId && this.lastIssuedEntryConfirmationStatus === 'Pending') {
+      this.openGateAfterTicketCreate();
+    }
   }
 
   private openGateAfterTicketCreate(): void {
@@ -2189,6 +2597,20 @@ export class TicketComponent implements OnInit, OnDestroy {
 
   private handleEntryGateOperationUpdate(op: GateOperationResponse): void {
     if (op.operationType !== 'Entry') return;
+
+    // PR #10: If this gate operation belongs to the active EntryRequest, refresh authoritative EntryRequest state
+    const activeReq = this.activeEntryRequest;
+    if (
+      activeReq?.entryRequestId &&
+      ((op.entryRequestId &&
+        String(op.entryRequestId).toLowerCase() ===
+          String(activeReq.entryRequestId).toLowerCase()) ||
+        (activeReq.operationId &&
+          String(op.operationId).toLowerCase() === String(activeReq.operationId).toLowerCase()))
+    ) {
+      this.refreshActiveEntryRequest();
+      return;
+    }
 
     const matchesCurrentOp =
       this.lastOpenGateResponse?.operationId &&

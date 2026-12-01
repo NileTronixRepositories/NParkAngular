@@ -1,3 +1,10 @@
+import {
+  GateOperationCompletionMode,
+  GateOperationStatus,
+  normalizeGateOperationCompletionMode,
+  normalizeGateOperationStatus,
+} from '../Gate/gate-operation.models';
+
 export type TicketAction = 'IN' | 'OUT';
 export type OrderSort = 'Newest' | 'Oldest';
 
@@ -131,6 +138,229 @@ export enum TicketCollectionTransactionType {
   ExitTickets = 3,
 }
 
+export type EntryRequestStatus =
+  | 'Prepared'
+  | 'InProgress'
+  | 'Acknowledged'
+  | 'AttemptFailed'
+  | 'Issued';
+
+export interface EntryRequestResponse {
+  entryRequestId: string;
+  operationId: string | null;
+  commandId: string | null;
+  status: GateOperationStatus;
+  entryStatus: EntryRequestStatus;
+  completionMode?: GateOperationCompletionMode;
+  isAutomatic: boolean;
+  isSubscriber: boolean;
+  ticketIssued: boolean;
+  paymentConfirmed: boolean;
+  paidAmount: number;
+  retryAllowed: boolean;
+  requiresReconciliation?: boolean;
+  reasonCode: string | null;
+  reasonMessage: string | null;
+  ticketId: string | null;
+  qrCode: string | number[] | null;
+  ticketInfo: string | null;
+  vehicleNumber: string | null;
+  cardNumber: string | null;
+  price: number | null;
+  createdAt: string | null;
+  validExitDate: string | null;
+  entryConfirmationStatus: EntryConfirmationStatus | null;
+  isCashierCollected: boolean;
+  gateId?: string | null;
+  controllerId?: number | null;
+  ackStatusCode?: number | null;
+}
+
+export interface RetryEntryAttemptRequest {
+  attemptRequestId: string;
+}
+
+export interface EntryPaymentSummary {
+  entryRequestId: string;
+  paymentSourceId: string;
+  cashierId: string | null;
+  cashierName?: string | null;
+  gateId: string | null;
+  gateNumber?: number | null;
+  amount: number;
+  confirmedAtUtc: string;
+  settledBy: string | null;
+  settledByName?: string | null;
+  settledAt: string | null;
+  entryStatus: EntryRequestStatus | string;
+}
+
+const ENTRY_REQUEST_STATUS_MAP: Record<string, EntryRequestStatus> = {
+  '0': 'Prepared',
+  '1': 'InProgress',
+  '2': 'Acknowledged',
+  '3': 'AttemptFailed',
+  '4': 'Issued',
+  prepared: 'Prepared',
+  inprogress: 'InProgress',
+  acknowledged: 'Acknowledged',
+  attemptfailed: 'AttemptFailed',
+  issued: 'Issued',
+};
+
+export function normalizeEntryRequestStatus(raw: unknown): EntryRequestStatus {
+  if (raw == null) return 'InProgress';
+  const key = String(raw).trim().toLowerCase();
+  return ENTRY_REQUEST_STATUS_MAP[key] ?? 'InProgress';
+}
+
+export function normalizeEntryPaymentSummary(raw: any): EntryPaymentSummary {
+  return {
+    entryRequestId: String(raw?.entryRequestId ?? raw?.EntryRequestId ?? ''),
+    paymentSourceId: String(
+      raw?.paymentSourceId ?? raw?.PaymentSourceId ?? raw?.entryRequestId ?? raw?.EntryRequestId ?? '',
+    ),
+    cashierId: raw?.cashierId ?? raw?.CashierId ?? null,
+    cashierName: raw?.cashierName ?? raw?.CashierName ?? null,
+    gateId: raw?.gateId ?? raw?.GateId ?? null,
+    gateNumber:
+      raw?.gateNumber != null || raw?.GateNumber != null
+        ? Number(raw?.gateNumber ?? raw?.GateNumber)
+        : null,
+    amount: Number(raw?.amount ?? raw?.Amount ?? 0),
+    confirmedAtUtc: String(raw?.confirmedAtUtc ?? raw?.ConfirmedAtUtc ?? ''),
+    settledBy: raw?.settledBy ?? raw?.SettledBy ?? null,
+    settledByName: raw?.settledByName ?? raw?.SettledByName ?? null,
+    settledAt: raw?.settledAt ?? raw?.SettledAt ?? null,
+    entryStatus: normalizeEntryRequestStatus(raw?.entryStatus ?? raw?.EntryStatus ?? 'AttemptFailed'),
+  };
+}
+
+export function normalizeEntryRequestResponse(raw: any): EntryRequestResponse {
+  const src = raw?.data ?? raw?.Data ?? raw ?? {};
+  const ticketIdRaw = src.ticketId ?? src.TicketId ?? src.id ?? src.Id ?? null;
+  const ticketId =
+    ticketIdRaw !== null && ticketIdRaw !== undefined && String(ticketIdRaw).trim() !== ''
+      ? String(ticketIdRaw).trim()
+      : null;
+
+  const entryRequestIdRaw = src.entryRequestId ?? src.EntryRequestId ?? '';
+  const operationIdRaw = src.operationId ?? src.OperationId ?? null;
+  const commandIdRaw = src.commandId ?? src.CommandId ?? null;
+  const ackCodeRaw = src.ackStatusCode ?? src.AckStatusCode;
+
+  const hasExplicitStatus = src.status !== undefined || src.Status !== undefined;
+  const hasExplicitEntryStatus = src.entryStatus !== undefined || src.EntryStatus !== undefined;
+
+  // Backward-compatibility: if a legacy 200 IssuedTicketResponse arrives without status/entryStatus
+  const isLegacyImmediateTicket = !hasExplicitStatus && !hasExplicitEntryStatus && !!ticketId;
+
+  const status: GateOperationStatus = isLegacyImmediateTicket
+    ? 'Completed'
+    : normalizeGateOperationStatus(src.status ?? src.Status ?? 'Pending');
+
+  const entryStatus: EntryRequestStatus = isLegacyImmediateTicket
+    ? 'Issued'
+    : normalizeEntryRequestStatus(src.entryStatus ?? src.EntryStatus ?? 'InProgress');
+
+  const ticketIssued = isLegacyImmediateTicket
+    ? true
+    : Boolean(src.ticketIssued ?? src.TicketIssued ?? (entryStatus === 'Issued' && !!ticketId));
+
+  const rawConfirm = src.entryConfirmationStatus ?? src.EntryConfirmationStatus;
+  let entryConfirmationStatus: EntryConfirmationStatus | null = null;
+  if (rawConfirm !== undefined && rawConfirm !== null && String(rawConfirm).trim() !== '') {
+    entryConfirmationStatus = normalizeEntryConfirmationStatus(rawConfirm);
+  } else if (ticketIssued && status === 'Completed' && entryStatus === 'Issued') {
+    entryConfirmationStatus = 'Confirmed';
+  }
+
+  const priceRaw = src.price ?? src.Price;
+  const paidAmountRaw = src.paidAmount ?? src.PaidAmount;
+
+  return {
+    entryRequestId: String(entryRequestIdRaw ?? ''),
+    operationId: operationIdRaw != null && String(operationIdRaw).trim() !== '' ? String(operationIdRaw) : null,
+    // Always preserve commandId as a decimal string (64-bit safe)
+    commandId: commandIdRaw != null && String(commandIdRaw).trim() !== '' ? String(commandIdRaw) : null,
+    status,
+    entryStatus,
+    completionMode:
+      src.completionMode !== undefined || src.CompletionMode !== undefined
+        ? normalizeGateOperationCompletionMode(src.completionMode ?? src.CompletionMode)
+        : undefined,
+    isAutomatic: Boolean(src.isAutomatic ?? src.IsAutomatic),
+    isSubscriber: Boolean(src.isSubscriber ?? src.IsSubscriber),
+    ticketIssued,
+    paymentConfirmed: Boolean(src.paymentConfirmed ?? src.PaymentConfirmed ?? src.isCashierCollected ?? src.IsCashierCollected),
+    paidAmount:
+      paidAmountRaw !== undefined && paidAmountRaw !== null && paidAmountRaw !== ''
+        ? Number(paidAmountRaw)
+        : priceRaw !== undefined && priceRaw !== null && priceRaw !== ''
+          ? Number(priceRaw)
+          : 0,
+    retryAllowed: Boolean(src.retryAllowed ?? src.RetryAllowed),
+    requiresReconciliation: Boolean(src.requiresReconciliation ?? src.RequiresReconciliation),
+    reasonCode: src.reasonCode ?? src.ReasonCode ?? null,
+    reasonMessage: src.reasonMessage ?? src.ReasonMessage ?? null,
+    ticketId,
+    qrCode: src.qrCode ?? src.QrCode ?? null,
+    ticketInfo: src.ticketInfo ?? src.TicketInfo ?? null,
+    vehicleNumber: src.vehicleNumber ?? src.VehicleNumber ?? null,
+    cardNumber: src.cardNumber ?? src.CardNumber ?? null,
+    price:
+      priceRaw !== undefined && priceRaw !== null && priceRaw !== '' ? Number(priceRaw) : null,
+    createdAt: src.createdAt ?? src.CreatedAt ?? null,
+    validExitDate: src.validExitDate ?? src.ValidExitDate ?? null,
+    entryConfirmationStatus,
+    isCashierCollected: Boolean(
+      src.isCashierCollected ?? src.IsCashierCollected ?? src.paymentConfirmed ?? src.PaymentConfirmed,
+    ),
+    gateId: src.gateId ?? src.GateId ?? null,
+    controllerId:
+      src.controllerId != null || src.ControllerId != null
+        ? Number(src.controllerId ?? src.ControllerId)
+        : null,
+    ackStatusCode:
+      ackCodeRaw === null || ackCodeRaw === undefined || ackCodeRaw === ''
+        ? null
+        : Number(ackCodeRaw),
+  };
+}
+
+export function isEntryRequestIssued(res: EntryRequestResponse | null | undefined): boolean {
+  return (
+    !!res &&
+    res.status === 'Completed' &&
+    res.entryStatus === 'Issued' &&
+    res.ticketIssued === true &&
+    !!res.ticketId &&
+    res.entryConfirmationStatus === 'Confirmed'
+  );
+}
+
+export function isEntryRequestInFlight(res: EntryRequestResponse | null | undefined): boolean {
+  if (!res || isEntryRequestIssued(res)) return false;
+  return (
+    res.status === 'Pending' ||
+    res.status === 'Published' ||
+    res.status === 'Acknowledged' ||
+    res.entryStatus === 'Prepared' ||
+    res.entryStatus === 'InProgress' ||
+    res.entryStatus === 'Acknowledged'
+  );
+}
+
+export function isEntryRequestFailed(res: EntryRequestResponse | null | undefined): boolean {
+  if (!res || isEntryRequestIssued(res)) return false;
+  return (
+    res.status === 'Failed' ||
+    res.status === 'TimedOut' ||
+    res.status === 'Unknown' ||
+    res.entryStatus === 'AttemptFailed'
+  );
+}
+
 export interface IssuedTicketResponse {
   success: boolean;
   qrCode: string | number[];
@@ -244,6 +474,7 @@ export interface CardMembershipCheckResponse {
 }
 
 export interface AddTicketRequest {
+  clientRequestId?: string;
   vehicleNumber?: string;
   isSubscriber: boolean;
   cardNumber?: string;
@@ -265,6 +496,9 @@ export interface CollectDailyTicketsResponse {
   totalAmount: number;
   totalPriceCollected: number;
   totalTicketsCollected: number;
+  totalPaymentCount?: number;
+  totalUncollectedAmount?: number;
+  pendingEntryPayments?: EntryPaymentSummary[];
 
   lines?: {
     responsibleUserId: string;
@@ -312,7 +546,10 @@ export interface UncollectedEnterTicketsResponse {
   gateId: string;
   totalTicketsCount: number;
   totalOriginalPrice: number;
+  totalPaymentCount?: number;
+  totalUncollectedAmount?: number;
   tickets: UncollectedEnterTicketDto[];
+  pendingEntryPayments?: EntryPaymentSummary[];
 }
 
 export interface CollectedEnterTicketDto extends UncollectedEnterTicketDto {
@@ -329,6 +566,9 @@ export interface CollectEnterTicketsResponse {
   collectedAt: string;
   totalTicketsCollected: number;
   totalOriginalPriceCollected: number;
+  totalPaymentCount?: number;
+  totalUncollectedAmount?: number;
+  pendingEntryPayments?: EntryPaymentSummary[];
   lines: {
     responsibleUserId: string;
     responsibleUserName: string;

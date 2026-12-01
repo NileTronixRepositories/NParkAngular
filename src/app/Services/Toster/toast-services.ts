@@ -263,6 +263,25 @@ export class ToastServices {
       'Validation.PricingScheme.Exit.DuplicatePosition': 'يوجد تكرار في أرقام ترتيب شرائح الخروج.',
       'Configuration.PricingSchema.Missing': 'إعدادات التعريفة غير مكتملة.',
       'EnterPriceSchema.InvalidForEnterTicket': 'التعريفة المختارة غير صالحة لتذكرة الدخول.',
+      EntryRequestNotFound: 'طلب الدخول غير موجود أو انتهت صلاحيته.',
+      EntryClientRequestConflict: 'يوجد تعارض في طلب الدخول مع محاولة سابقة. يرجى التحقق من حالة الطلب.',
+      EntryAttemptInProgress: 'يوجد محاولة دخول قيد التنفيذ بالفعل لهذا الطلب.',
+      EntryResourceReserved: 'المورد أو المركبة محجوزة حالياً لطلب دخول آخر قيد التنفيذ.',
+      EntryControllerChanged: 'تغيرت وحدة التحكم الخاصة بالبوابة. يرجى التحقق من إعدادات البوابة.',
+      EntryCaptureUnavailable: 'تعذر الوصول إلى بيانات الالتقاط أو الكاميرا الخاصة بالبوابة.',
+      EntrySubscriberIdentityMismatch: 'بيانات المشترك غير متطابقة مع الكارت أو رقم المركبة.',
+      EntryNotAuthorized: 'غير مصرح لك بمتابعة أو إعادة محاولة طلب الدخول هذا.',
+      'Validation.EntryClientRequestIdRequired': 'معرّف طلب الدخول مطلوب.',
+      EntryAttemptRequestIdRequired: 'معرّف محاولة إعادة الفتح مطلوب.',
+      EntryInvalidImage: 'الصورة المرفقة غير صالحة. يرجى التحقق من الملف وإعادة المحاولة.',
+      GateOperationPending: 'عملية البوابة لا تزال قيد الانتظار.',
+      GateExecutionFailed: 'تعذر تنفيذ أمر فتح البوابة على وحدة التحكم.',
+      GateBusy: 'البوابة مشغولة حالياً بعملية أخرى. يرجى الانتظار قليلاً.',
+      GateRejected: 'رفضت وحدة التحكم أمر فتح البوابة.',
+      GateDispatchTimeout: 'انتهت مهلة إرسال أمر فتح البوابة إلى وحدة التحكم.',
+      GateAckTimeout: 'انتهت مهلة انتظار تأكيد استجابة البوابة (ACK).',
+      GateDeliveryUnknown: 'حالة وصول أمر فتح البوابة غير مؤكدة. يرجى التحقق من الحارة قبل إعادة المحاولة.',
+      'Database.Unavailable': 'قاعدة البيانات غير متاحة مؤقتاً. يرجى المحاولة مرة أخرى بعد قليل.',
     },
     en: {
       'Validation.PricingScheme.Type.Invalid': 'The selected pricing category is invalid.',
@@ -286,8 +305,42 @@ export class ToastServices {
       'Validation.PricingScheme.Exit.DuplicatePosition': 'Duplicate positions are not allowed in the exit pricing order.',
       'Configuration.PricingSchema.Missing': 'Pricing configuration is missing.',
       'EnterPriceSchema.InvalidForEnterTicket': 'The selected pricing scheme is not valid for entrance tickets.',
+      EntryRequestNotFound: 'Entry request was not found or has expired.',
+      EntryClientRequestConflict: 'This entry request conflicts with a previous request. Please check the request status.',
+      EntryAttemptInProgress: 'An entry attempt is already in progress for this request.',
+      EntryResourceReserved: 'The lane or vehicle is currently reserved by another in-progress entry request.',
+      EntryControllerChanged: 'The gate controller configuration changed. Please verify the gate setup.',
+      EntryCaptureUnavailable: 'Required gate capture or camera data is currently unavailable.',
+      EntrySubscriberIdentityMismatch: 'Subscriber identity does not match the provided card or vehicle number.',
+      EntryNotAuthorized: 'You are not authorized to access or retry this entry request.',
+      'Validation.EntryClientRequestIdRequired': 'Client request ID is required for entry submission.',
+      EntryAttemptRequestIdRequired: 'Attempt request ID is required to retry entry.',
+      EntryInvalidImage: 'One or more uploaded images are invalid. Please verify the file and try again.',
+      GateOperationPending: 'The gate operation is still pending.',
+      GateExecutionFailed: 'The gate controller failed to execute the open command.',
+      GateBusy: 'The gate is currently busy with another operation. Please wait.',
+      GateRejected: 'The gate controller rejected the open command.',
+      GateDispatchTimeout: 'Timed out dispatching the open command to the gate controller.',
+      GateAckTimeout: 'Timed out waiting for gate controller acknowledgment (ACK).',
+      GateDeliveryUnknown: 'Gate command delivery is uncertain. Verify the lane before retrying.',
+      'Database.Unavailable': 'Database is temporarily unavailable. Please try again shortly.',
     },
   };
+
+  /**
+   * Resolves a localized message for a backend Problem Details / reasonCode.
+   */
+  getReasonMessage(code?: string | null, fallback?: string | null): string {
+    const lang = this.currentLang();
+    const normalized = String(code ?? '').trim();
+    if (normalized) {
+      const mapped = this.errorCodeMessages[lang]?.[normalized];
+      if (mapped) return mapped;
+    }
+    const fb = String(fallback ?? '').trim();
+    if (fb) return fb;
+    return normalized;
+  }
 
   // ================== PRIVATE HELPERS ==================
   private extractBackendMessage(err: any): string | null {

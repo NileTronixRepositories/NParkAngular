@@ -166,12 +166,17 @@
           <div class="summary-stats-grid" *ngIf="summary">
             <div class="summary-stat summary-stat-main">
               <span>{{ t('total_amount') }}</span>
-              <strong class="mono">{{ summary.totalPriceCollected | number: '1.0-2' }} {{ t('currency') }}</strong>
+              <strong class="mono">{{ (summary.totalUncollectedAmount ?? summary.totalPriceCollected) | number: '1.0-2' }} {{ t('currency') }}</strong>
             </div>
 
             <div class="summary-stat">
               <span>{{ t('total_tickets') }}</span>
               <strong class="mono">{{ summary.totalTicketsCollected }}</strong>
+            </div>
+
+            <div class="summary-stat" *ngIf="summary.totalPaymentCount != null && summary.totalPaymentCount !== summary.totalTicketsCollected">
+              <span>{{ t('total_payments') }}</span>
+              <strong class="mono">{{ summary.totalPaymentCount }}</strong>
             </div>
 
             <div class="summary-stat" *ngIf="showGateContext">
@@ -208,7 +213,38 @@
             </table>
           </div>
 
-          <div class="summary-empty" *ngIf="summary && !summary.ticketCollectDetails?.length">
+          <!-- Pending Entry Payments (separate from issued tickets) -->
+          <div class="summary-table-wrap mt-3" *ngIf="summary?.pendingEntryPayments?.length">
+            <div class="x-small fw-bold text-warning-emphasis mb-2 d-flex align-items-center gap-1">
+              <i class="fa-solid fa-clock"></i>
+              <span>{{ t('pending_entry_payments') }} ({{ summary?.pendingEntryPayments?.length }})</span>
+            </div>
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th>{{ t('entry_request_ref') }}</th>
+                  <th>{{ t('entry_status') }}</th>
+                  <th>{{ t('confirmed_at') }}</th>
+                  <th>{{ t('amount') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let payment of summary?.pendingEntryPayments">
+                  <td>
+                    <div class="ticket-code mono">{{ payment.entryRequestId | slice: 0 : 8 }}</div>
+                    <div class="ticket-source text-muted">{{ t('payment_received_no_ticket') }}</div>
+                  </td>
+                  <td class="mono">{{ payment.entryStatus }}</td>
+                  <td class="mono">{{ payment.confirmedAtUtc ? (payment.confirmedAtUtc | date: 'short') : '--' }}</td>
+                  <td class="ticket-amount mono">
+                    {{ payment.amount | number: '1.0-2' }} {{ t('currency') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="summary-empty" *ngIf="summary && !summary.ticketCollectDetails?.length && !summary.pendingEntryPayments?.length">
             <i class="fa-solid fa-inbox"></i>
             <span>{{ t('no_tickets_to_collect') }}</span>
           </div>

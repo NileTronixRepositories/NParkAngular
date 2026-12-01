@@ -4,6 +4,7 @@ import { Observable, catchError, map, throwError } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
 import {
   EntranceCashierTicketsReportResponse,
+  EntryPaymentSummary,
   ReportTicketsResponse,
   SupervisorActiveTicketCollection,
   SupervisorArchivedTicketCollection,
@@ -11,6 +12,7 @@ import {
   SupervisorExceedCollection,
   SupervisorTicketCollectorSummary,
 } from '../../Domain/Reports/reports.model';
+import { normalizeEntryPaymentSummary } from '../../Domain/tickets/tickets.model';
 
 @Injectable({
   providedIn: 'root',
@@ -53,11 +55,29 @@ export class ReportsService {
         { params },
       )
       .pipe(
-        map((report) => ({
-          ...report,
-          insideParkTickets: report?.insideParkTickets ?? [],
-          outsideParkTickets: report?.outsideParkTickets ?? [],
-        })),
+        map((report: any): EntranceCashierTicketsReportResponse => {
+          const rawPending = report?.pendingEntryPayments ?? report?.PendingEntryPayments ?? [];
+          const pendingEntryPayments: EntryPaymentSummary[] = Array.isArray(rawPending)
+            ? rawPending.map((item: any) => normalizeEntryPaymentSummary(item))
+            : [];
+          const summary = report?.summary ?? {};
+          const confirmedBasePaidToCashier =
+            summary?.confirmedBasePaidToCashier ?? summary?.ConfirmedBasePaidToCashier;
+
+          return {
+            ...report,
+            summary: {
+              ...summary,
+              confirmedBasePaidToCashier:
+                confirmedBasePaidToCashier !== undefined && confirmedBasePaidToCashier !== null
+                  ? Number(confirmedBasePaidToCashier)
+                  : undefined,
+            },
+            insideParkTickets: report?.insideParkTickets ?? [],
+            outsideParkTickets: report?.outsideParkTickets ?? [],
+            pendingEntryPayments,
+          };
+        }),
         catchError((err) => {
           console.error('[ReportsService] getEntranceCashierTicketsReport failed', err);
           return throwError(() => err);
@@ -99,21 +119,59 @@ export class ReportsService {
         { params },
       )
       .pipe(
-        map((report) => ({
-          ...report,
-          pendingExceedSummaryIsGlobal: !!(
-            report?.pendingExceedSummaryIsGlobal ??
-            report?.PendingExceedSummaryIsGlobal ??
-            report?.summary?.pendingExceedSummaryIsGlobal ??
-            true
-          ),
-          collectionTransactions: report?.collectionTransactions ?? [],
-          ticketCollectorsSummary: report?.ticketCollectorsSummary ?? [],
-          activeTicketCollections: report?.activeTicketCollections ?? [],
-          archivedTicketCollections: report?.archivedTicketCollections ?? [],
-          supervisorExceedCollections: report?.supervisorExceedCollections ?? [],
-          pendingExceedCollections: report?.pendingExceedCollections ?? [],
-        })),
+        map((report: any): SupervisorCollectionsReportResponse => {
+          const rawPending = report?.pendingEntryPayments ?? report?.PendingEntryPayments ?? [];
+          const rawSettled =
+            report?.settledPendingEntryPayments ?? report?.SettledPendingEntryPayments ?? [];
+          const pendingEntryPayments: EntryPaymentSummary[] = Array.isArray(rawPending)
+            ? rawPending.map((item: any) => normalizeEntryPaymentSummary(item))
+            : [];
+          const settledPendingEntryPayments: EntryPaymentSummary[] = Array.isArray(rawSettled)
+            ? rawSettled.map((item: any) => normalizeEntryPaymentSummary(item))
+            : [];
+          const summary = report?.summary ?? {};
+
+          return {
+            ...report,
+            summary: {
+              ...summary,
+              pendingEntryPaymentsCount: Number(
+                summary?.pendingEntryPaymentsCount ??
+                  summary?.PendingEntryPaymentsCount ??
+                  pendingEntryPayments.length,
+              ),
+              pendingEntryPaymentsAmount: Number(
+                summary?.pendingEntryPaymentsAmount ??
+                  summary?.PendingEntryPaymentsAmount ??
+                  pendingEntryPayments.reduce((acc, item) => acc + item.amount, 0),
+              ),
+              settledPendingEntryPaymentsCount: Number(
+                summary?.settledPendingEntryPaymentsCount ??
+                  summary?.SettledPendingEntryPaymentsCount ??
+                  settledPendingEntryPayments.length,
+              ),
+              settledPendingEntryPaymentsAmount: Number(
+                summary?.settledPendingEntryPaymentsAmount ??
+                  summary?.SettledPendingEntryPaymentsAmount ??
+                  settledPendingEntryPayments.reduce((acc, item) => acc + item.amount, 0),
+              ),
+            },
+            pendingExceedSummaryIsGlobal: !!(
+              report?.pendingExceedSummaryIsGlobal ??
+              report?.PendingExceedSummaryIsGlobal ??
+              report?.summary?.pendingExceedSummaryIsGlobal ??
+              true
+            ),
+            collectionTransactions: report?.collectionTransactions ?? [],
+            ticketCollectorsSummary: report?.ticketCollectorsSummary ?? [],
+            activeTicketCollections: report?.activeTicketCollections ?? [],
+            archivedTicketCollections: report?.archivedTicketCollections ?? [],
+            supervisorExceedCollections: report?.supervisorExceedCollections ?? [],
+            pendingExceedCollections: report?.pendingExceedCollections ?? [],
+            pendingEntryPayments,
+            settledPendingEntryPayments,
+          };
+        }),
         catchError((err) => {
           console.error('[ReportsService] getSupervisorCurrentCollections failed', err);
           return throwError(() => err);
@@ -135,11 +193,61 @@ export class ReportsService {
     const activeTicketCollections: SupervisorActiveTicketCollection[] = [];
     const archivedTicketCollections: SupervisorArchivedTicketCollection[] = [];
     const supervisorExceedCollections: SupervisorExceedCollection[] = [];
+    const rawPendingEntryPayments =
+      report?.pendingEntryPayments ?? report?.PendingEntryPayments ?? [];
+    const rawSettledPendingEntryPayments =
+      report?.settledPendingEntryPayments ?? report?.SettledPendingEntryPayments ?? [];
+    const pendingEntryPayments: EntryPaymentSummary[] = Array.isArray(rawPendingEntryPayments)
+      ? rawPendingEntryPayments.map((item: any) => normalizeEntryPaymentSummary(item))
+      : [];
+    const settledPendingEntryPayments: EntryPaymentSummary[] = Array.isArray(
+      rawSettledPendingEntryPayments,
+    )
+      ? rawSettledPendingEntryPayments.map((item: any) => normalizeEntryPaymentSummary(item))
+      : [];
 
     baseTicketTransactions.forEach((transaction: any) => {
       const tickets = this.transactionTickets(transaction);
       tickets.forEach((ticket: any) => {
         const source = this.string(ticket, 'source', 'Source').toLowerCase();
+        const isPendingEntryPayment = source === 'pendingentrypayment';
+        if (isPendingEntryPayment) {
+          if (!rawSettledPendingEntryPayments.length) {
+            settledPendingEntryPayments.push(
+              normalizeEntryPaymentSummary({
+                entryRequestId:
+                  this.string(ticket, 'entryRequestId', 'EntryRequestId') ||
+                  this.string(ticket, 'sourceRecordId', 'SourceRecordId') ||
+                  this.string(ticket, 'itemId', 'ItemId'),
+                paymentSourceId:
+                  this.string(ticket, 'sourceRecordId', 'SourceRecordId') ||
+                  this.string(ticket, 'itemId', 'ItemId'),
+                cashierId:
+                  this.value<string | null>(ticket, 'responsibleUserId', 'ResponsibleUserId') ??
+                  null,
+                cashierName:
+                  this.value<string | null>(ticket, 'responsibleUserName', 'ResponsibleUserName') ??
+                  null,
+                gateId:
+                  this.value<string | null>(ticket, 'paymentGateId', 'PaymentGateId') ??
+                  this.value<string | null>(transaction, 'gateId', 'GateId') ??
+                  null,
+                amount: this.number(ticket, 'amountCollected', 'AmountCollected'),
+                confirmedAtUtc:
+                  this.string(ticket, 'ticketStartDate', 'startDate', 'TicketStartDate') ||
+                  this.string(transaction, 'collectedAt', 'CollectedAt'),
+                settledBy:
+                  this.value<string | null>(transaction, 'collectedBy', 'CollectedBy') ?? null,
+                settledByName:
+                  this.value<string | null>(transaction, 'collectedByName', 'CollectedByName') ??
+                  null,
+                settledAt: this.string(transaction, 'collectedAt', 'CollectedAt'),
+                entryStatus: 'AttemptFailed',
+              }),
+            );
+          }
+          return;
+        }
         const isArchive = source.includes('archive');
         const itemId = this.string(ticket, 'itemId', 'ItemId');
         const sourceRecordId = this.string(ticket, 'sourceRecordId', 'SourceRecordId');
@@ -304,6 +412,24 @@ export class ReportsService {
         supervisorExceedCollectionsAmount: exceedAmount,
         pendingExceedCollectionsCount: 0,
         pendingExceedCollectionsAmount: 0,
+        pendingEntryPaymentsCount:
+          this.nullableNumber(report, 'pendingEntryPaymentsCount', 'PendingEntryPaymentsCount') ??
+          pendingEntryPayments.length,
+        pendingEntryPaymentsAmount:
+          this.nullableNumber(report, 'pendingEntryPaymentsAmount', 'PendingEntryPaymentsAmount') ??
+          pendingEntryPayments.reduce((acc, item) => acc + item.amount, 0),
+        settledPendingEntryPaymentsCount:
+          this.nullableNumber(
+            report,
+            'settledPendingEntryPaymentsCount',
+            'SettledPendingEntryPaymentsCount',
+          ) ?? settledPendingEntryPayments.length,
+        settledPendingEntryPaymentsAmount:
+          this.nullableNumber(
+            report,
+            'settledPendingEntryPaymentsAmount',
+            'SettledPendingEntryPaymentsAmount',
+          ) ?? settledPendingEntryPayments.reduce((acc, item) => acc + item.amount, 0),
         grandTotalCollectionsAmount: totalAmountCollected,
       },
       collectionTransactions,
@@ -312,6 +438,8 @@ export class ReportsService {
       archivedTicketCollections,
       supervisorExceedCollections,
       pendingExceedCollections: [],
+      pendingEntryPayments,
+      settledPendingEntryPayments,
     };
   }
 

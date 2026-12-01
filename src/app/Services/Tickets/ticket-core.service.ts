@@ -10,6 +10,9 @@ import {
   TicketTableResponseDto,
   CollectDailyTicketsResponse,
   CollectEnterTicketsResponse,
+  EntryPaymentSummary,
+  EntryRequestResponse,
+  RetryEntryAttemptRequest,
   UncollectedEnterTicketsResponse,
   ValidateExitByVehicleNumberResponse,
   ValidateExitByTextRequest,
@@ -19,6 +22,8 @@ import {
   TicketDetailsFilterRequest,
   TicketDetailsItemDto,
   normalizeEntryConfirmationStatus,
+  normalizeEntryPaymentSummary,
+  normalizeEntryRequestResponse,
   normalizeExitEligibility,
 } from '../../Domain/tickets/tickets.model';
 import {
@@ -37,6 +42,9 @@ export interface TicketsForGateResult {
 export interface UncollectedEnterTicketsResult extends TicketsForGateResult {
   gateId: string;
   totalTicketsCount: number;
+  totalPaymentCount: number;
+  totalUncollectedAmount: number;
+  pendingEntryPayments: EntryPaymentSummary[];
 }
 
 @Injectable({
@@ -124,13 +132,68 @@ export class TicketCoreService {
 
   // ========= Add / Exit / Collect =========
 
-  addTicket(body: any): Observable<any> {
-    return this.http.post<any>(this.endpoint('AddTicket'), body).pipe(
-      catchError((err) => {
-        this.logError('POST /Ticket/AddTicket', err);
-        return throwError(() => err);
-      }),
-    );
+  addTicket(body: FormData): Observable<HttpResponse<EntryRequestResponse>> {
+    return this.http
+      .post<any>(this.endpoint('AddTicket'), body, { observe: 'response' })
+      .pipe(
+        map(
+          (res) =>
+            new HttpResponse<EntryRequestResponse>({
+              body: normalizeEntryRequestResponse(res.body),
+              headers: res.headers,
+              status: res.status,
+              statusText: res.statusText,
+              url: res.url ?? undefined,
+            }),
+        ),
+        catchError((err) => {
+          this.logError('POST /Ticket/AddTicket', err);
+          return throwError(() => err);
+        }),
+      );
+  }
+
+  getEntryRequest(entryRequestId: string): Observable<EntryRequestResponse> {
+    return this.http
+      .get<any>(this.endpoint(`EntryRequests/${encodeURIComponent(entryRequestId)}`))
+      .pipe(
+        map((res) => normalizeEntryRequestResponse(res)),
+        catchError((err) => {
+          this.logError(`GET /Ticket/EntryRequests/${entryRequestId}`, err);
+          return throwError(() => err);
+        }),
+      );
+  }
+
+  retryEntryRequest(
+    entryRequestId: string,
+    attemptRequestId: string,
+  ): Observable<HttpResponse<EntryRequestResponse>> {
+    const payload: RetryEntryAttemptRequest = {
+      attemptRequestId: attemptRequestId.trim() || generateGateRequestId(),
+    };
+    return this.http
+      .post<any>(
+        this.endpoint(`EntryRequests/${encodeURIComponent(entryRequestId)}/Attempts`),
+        payload,
+        { observe: 'response' },
+      )
+      .pipe(
+        map(
+          (res) =>
+            new HttpResponse<EntryRequestResponse>({
+              body: normalizeEntryRequestResponse(res.body),
+              headers: res.headers,
+              status: res.status,
+              statusText: res.statusText,
+              url: res.url ?? undefined,
+            }),
+        ),
+        catchError((err) => {
+          this.logError(`POST /Ticket/EntryRequests/${entryRequestId}/Attempts`, err);
+          return throwError(() => err);
+        }),
+      );
   }
 
   collect(id: number | string, expectedBasePrice?: number): Observable<boolean> {
@@ -296,11 +359,33 @@ export class TicketCoreService {
     return this.http.get<UncollectedEnterTicketsResponse>(this.endpoint('uncollected-enter-tickets')).pipe(
       map((res: any): UncollectedEnterTicketsResult => {
         const rows = res?.tickets ?? res?.Tickets ?? [];
+        const rawPending = res?.pendingEntryPayments ?? res?.PendingEntryPayments ?? [];
+        const pendingEntryPayments: EntryPaymentSummary[] = Array.isArray(rawPending)
+          ? rawPending.map((item: any) => normalizeEntryPaymentSummary(item))
+          : [];
+        const totalTicketsCount = Number(
+          res?.totalTicketsCount ?? res?.TotalTicketsCount ?? rows.length,
+        );
+        const totalOriginalPrice = Number(res?.totalOriginalPrice ?? res?.TotalOriginalPrice ?? 0);
+        const pendingAmount = pendingEntryPayments.reduce((acc, p) => acc + p.amount, 0);
+        const totalPaymentCount = Number(
+          res?.totalPaymentCount ??
+            res?.TotalPaymentCount ??
+            totalTicketsCount + pendingEntryPayments.length,
+        );
+        const totalUncollectedAmount = Number(
+          res?.totalUncollectedAmount ??
+            res?.TotalUncollectedAmount ??
+            totalOriginalPrice + pendingAmount,
+        );
 
         return {
           gateId: res?.gateId ?? res?.GateId ?? '',
-          totalTicketsCount: Number(res?.totalTicketsCount ?? res?.TotalTicketsCount ?? rows.length),
-          totalPrice: Number(res?.totalOriginalPrice ?? res?.TotalOriginalPrice ?? 0),
+          totalTicketsCount,
+          totalPaymentCount,
+          totalUncollectedAmount,
+          totalPrice: totalUncollectedAmount,
+          pendingEntryPayments,
           items: rows.map((row: any) => this.mapUncollectedEnterTicketToTicketDto(row)),
         };
       }),
@@ -445,17 +530,37 @@ export class TicketCoreService {
 
   mapUncollectedEnterResponseToSummary(res: UncollectedEnterTicketsResponse | any): CollectDailyTicketsResponse {
     const tickets = res?.tickets ?? res?.Tickets ?? [];
+    const rawPending = res?.pendingEntryPayments ?? res?.PendingEntryPayments ?? [];
+    const pendingEntryPayments: EntryPaymentSummary[] = Array.isArray(rawPending)
+      ? rawPending.map((item: any) => normalizeEntryPaymentSummary(item))
+      : [];
     const date = new Date().toISOString();
+    const totalTicketsCount = Number(
+      res?.totalTicketsCount ?? res?.TotalTicketsCount ?? tickets.length,
+    );
+    const totalOriginalPrice = Number(res?.totalOriginalPrice ?? res?.TotalOriginalPrice ?? 0);
+    const pendingAmount = pendingEntryPayments.reduce((acc, p) => acc + p.amount, 0);
+    const totalPaymentCount = Number(
+      res?.totalPaymentCount ??
+        res?.TotalPaymentCount ??
+        totalTicketsCount + pendingEntryPayments.length,
+    );
+    const totalUncollectedAmount = Number(
+      res?.totalUncollectedAmount ??
+        res?.TotalUncollectedAmount ??
+        totalOriginalPrice + pendingAmount,
+    );
 
     return {
       gateId: res?.gateId ?? res?.GateId ?? '',
       gateName: null,
       date,
-      totalAmount: Number(res?.totalOriginalPrice ?? res?.TotalOriginalPrice ?? 0),
-      totalPriceCollected: Number(res?.totalOriginalPrice ?? res?.TotalOriginalPrice ?? 0),
-      totalTicketsCollected: Number(
-        res?.totalTicketsCount ?? res?.TotalTicketsCount ?? tickets.length,
-      ),
+      totalAmount: totalUncollectedAmount,
+      totalPriceCollected: totalUncollectedAmount,
+      totalTicketsCollected: totalTicketsCount,
+      totalPaymentCount,
+      totalUncollectedAmount,
+      pendingEntryPayments,
       ticketCollectDetails: tickets.map((ticket: any) => ({
         ticketId: ticket?.ticketId ?? ticket?.TicketId ?? null,
         collectedAt: ticket?.startDate ?? ticket?.StartDate ?? date,

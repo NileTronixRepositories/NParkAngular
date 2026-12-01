@@ -1,5 +1,7 @@
 export interface TicketAddedNotification {
-  ticketId: number;
+  ticketId: string | number;
+  entryRequestId?: string | null;
+  isAutomatic?: boolean;
   gateId: string;
   gateNumber: number;
   enterDate: string;  

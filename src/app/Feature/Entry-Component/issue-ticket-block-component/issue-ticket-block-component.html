@@ -139,6 +139,105 @@
       </div>
     </div>
 
+    <!-- PR #10 ACK-Based Entry Request Status Card -->
+    <div class="w-100" *ngIf="activeEntryRequest as entryReq">
+      <div
+        class="p-2 border rounded-3 d-flex flex-column gap-2"
+        [ngClass]="{
+          'border-primary bg-primary-subtle bg-opacity-10': isEntryInFlight,
+          'border-danger bg-danger-subtle bg-opacity-10': isEntryFailed && entryReq.status !== 'Unknown',
+          'border-warning bg-warning-subtle bg-opacity-10': entryReq.status === 'Unknown',
+          'border-success bg-success-subtle bg-opacity-10': isEntryIssued
+        }"
+      >
+        <div class="d-flex justify-content-between align-items-center gap-2">
+          <div class="x-small fw-bold d-flex align-items-center gap-1">
+            <span *ngIf="isEntryInFlight" class="spinner-border spinner-border-sm text-primary"></span>
+            <i *ngIf="isEntryIssued" class="fa-solid fa-circle-check text-success"></i>
+            <i *ngIf="isEntryFailed" class="fa-solid fa-triangle-exclamation text-danger"></i>
+            <span>{{ entryStatusLabel }}</span>
+          </div>
+          <span class="badge rounded-pill x-small"
+            [ngClass]="{
+              'bg-primary': isEntryInFlight,
+              'bg-success': isEntryIssued,
+              'bg-warning text-dark': entryReq.status === 'Unknown',
+              'bg-danger': isEntryFailed && entryReq.status !== 'Unknown'
+            }">
+            {{ entryReq.status }}
+          </span>
+        </div>
+
+        <!-- Payment status separated from Entry status -->
+        <div class="d-flex justify-content-between align-items-center x-small border-top pt-1">
+          <span class="text-muted">{{ t('entry_payment_status') }}</span>
+          <span *ngIf="entryReq.paymentConfirmed" class="fw-bold text-success mono">
+            <i class="fa-solid fa-shield-check me-1"></i>
+            {{ t('entry_payment_confirmed') }} ({{ entryReq.paidAmount | number: '1.0-2' }} {{ t('currency') }})
+          </span>
+          <span *ngIf="!entryReq.paymentConfirmed" class="text-muted">
+            {{ t('entry_payment_none') }}
+          </span>
+        </div>
+
+        <div *ngIf="isEntryFailed && entryReq.paymentConfirmed" class="x-small fw-semibold text-success">
+          <i class="fa-solid fa-circle-info me-1"></i>{{ t('entry_payment_retained') }}
+        </div>
+
+        <div *ngIf="isEntryFailed && entryFailureMessage" class="x-small text-danger fw-semibold">
+          {{ entryFailureMessage }}
+        </div>
+
+        <div *ngIf="isEntryFailed && entryReq.retryAllowed" class="x-small text-muted">
+          <i class="fa-solid fa-road me-1"></i>{{ t('entry_retry_lane_hint') }}
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mt-1">
+          <button
+            *ngIf="isEntryInFlight"
+            type="button"
+            class="btn btn-outline-primary btn-sm x-small flex-grow-1"
+            (click)="refreshEntryRequestClicked.emit()"
+          >
+            <i class="fa-solid fa-arrows-rotate me-1"></i>{{ t('entry_refresh_status') }}
+          </button>
+
+          <button
+            *ngIf="isEntryFailed && entryReq.retryAllowed"
+            type="button"
+            class="btn btn-warning btn-sm x-small fw-bold flex-grow-1"
+            [disabled]="entryRequestRetrying"
+            (click)="retryEntryRequestClicked.emit()"
+          >
+            <span *ngIf="entryRequestRetrying" class="spinner-border spinner-border-sm me-1"></span>
+            <i *ngIf="!entryRequestRetrying" class="fa-solid fa-rotate-right me-1"></i>
+            {{ t('entry_retry_attempt') }}
+          </button>
+
+          <button
+            *ngIf="!isEntryInFlight"
+            type="button"
+            class="btn btn-outline-secondary btn-sm x-small"
+            (click)="clearEntryRequestClicked.emit()"
+          >
+            {{ t('entry_clear_request') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Transport Replay Button (when AddTicket had uncertain network failure) -->
+    <div class="w-100" *ngIf="transportReplayAvailable && !activeEntryRequest">
+      <button
+        type="button"
+        class="btn btn-outline-warning btn-sm w-100 fw-bold x-small"
+        [disabled]="adding"
+        (click)="retryTransportSubmitClicked.emit()"
+      >
+        <i class="fa-solid fa-rotate-right me-1"></i>{{ t('entry_replay_submission') }}
+      </button>
+    </div>
+
     <div *ngIf="lastIssuedTicketId" class="w-100">
       <div class="last-issued-card p-2 border rounded-3 d-flex flex-column gap-1">
         <div class="d-flex justify-content-between x-small" *ngIf="lastIssuedTicketInfo">
@@ -157,6 +256,14 @@
           <span class="text-muted">{{ t('created_at') }}</span>
           <span class="mono fw-bold">{{ lastIssuedCreatedAt | date: 'short' }}</span>
         </div>
+        <button
+          *ngIf="printRetryAvailable"
+          type="button"
+          class="btn btn-outline-primary btn-sm x-small mt-1"
+          (click)="reprintIssuedTicketClicked.emit()"
+        >
+          <i class="fa-solid fa-print me-1"></i>{{ t('entry_retry_print') }}
+        </button>
       </div>
     </div>
 

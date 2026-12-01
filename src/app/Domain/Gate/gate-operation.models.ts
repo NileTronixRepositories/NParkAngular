@@ -31,6 +31,7 @@ export function generateGateRequestId(): string {
 
 export interface GateOperationResponse {
   operationId: string;
+  entryRequestId?: string | null;
   ticketId: string | null;
   gateId: string;
 
@@ -73,6 +74,7 @@ export interface ReconcileNonExecutionRequest {
 export interface PersistedGateOperationRef {
   gateId: string;
   controllerId: number | string | null;
+  entryRequestId?: string | null;
   ticketId: string | null;
   operationId: string;
   operationType: GateOperationType;
@@ -148,6 +150,7 @@ export function normalizeGateOperationResponse(raw: any): GateOperationResponse 
 
   return {
     operationId: String(raw?.operationId ?? raw?.OperationId ?? raw?.id ?? raw?.Id ?? ''),
+    entryRequestId: raw?.entryRequestId ?? raw?.EntryRequestId ?? null,
     ticketId: raw?.ticketId ?? raw?.TicketId ?? null,
     gateId: String(raw?.gateId ?? raw?.GateId ?? ''),
 
