@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, forkJoin, of } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of } from 'rxjs';
 
 import {
   CalculateSalaryResponse,
@@ -8,6 +8,12 @@ import {
 } from '../../Domain/tickets/tickets.model';
 import { LocalPrintJobRequest, LocalPrintService } from './local-print.service';
 import { generateQrCodePngDataUrl } from './qr-code-png.util';
+
+export interface PrintJobExecutionResult {
+  job: LocalPrintJobRequest;
+  success: boolean;
+  error?: unknown;
+}
 
 const QR_CACHE_STORAGE_KEY = 'npark_issued_qr_cache_v1';
 const QR_CACHE_MAX_ITEMS = 60;
@@ -102,6 +108,22 @@ export class TicketPrintService {
   printHtmlJobs(jobs: LocalPrintJobRequest[]): Observable<boolean[]> {
     if (!jobs.length) return of([]);
     return forkJoin(jobs.map((job) => this.localPrint.printHtml(job)));
+  }
+
+  /**
+   * Executes each print job independently and reports per-job boolean success/error
+   * so callers can handle partial failures and retry only failed jobs.
+   */
+  printHtmlJobsDetailed(jobs: LocalPrintJobRequest[]): Observable<PrintJobExecutionResult[]> {
+    if (!jobs.length) return of([]);
+    return forkJoin(
+      jobs.map((job) =>
+        this.localPrint.printHtml(job).pipe(
+          map((ok): PrintJobExecutionResult => ({ job, success: ok === true })),
+          catchError((error) => of<PrintJobExecutionResult>({ job, success: false, error })),
+        ),
+      ),
+    );
   }
 
   normalizeQrImage(qr: string | number[] | null | undefined): string | null {

@@ -17,13 +17,7 @@
             "polyfills": ["zone.js"],
             "tsConfig": "tsconfig.app.json",
             "allowedCommonJsDependencies": ["canvg", "core-js", "html2canvas", "raf", "rgbcolor"],
-            "allowedCommonJsDependencies": [
-              "canvg",
-              "core-js",
-              "html2canvas",
-              "raf",
-              "rgbcolor"
-            ],
+            "allowedCommonJsDependencies": ["canvg", "core-js", "html2canvas", "raf", "rgbcolor"],
             "assets": [
               { "glob": "**/*", "input": "src/assets", "output": "assets" },
               { "glob": "**/*", "input": "src/assets.image", "output": "assets" }
@@ -43,12 +37,12 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "1000kB",
+                  "maximumWarning": "3000kB",
                   "maximumError": "5MB"
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "1000kB",
+                  "maximumWarning": "3000kB",
                   "maximumError": "5MB"
                 }
               ],

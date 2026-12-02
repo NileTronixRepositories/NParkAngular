@@ -244,6 +244,7 @@ export class GateOperationStoreService implements OnDestroy {
       refs.unshift({
         gateId: op.gateId,
         controllerId: op.controllerId,
+        entryRequestId: op.entryRequestId ?? null,
         ticketId: op.ticketId,
         operationId: op.operationId,
         operationType: op.operationType,

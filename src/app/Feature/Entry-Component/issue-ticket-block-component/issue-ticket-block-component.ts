@@ -56,7 +56,17 @@ export class IssueTicketBlockComponent {
   @Input() entryRequestRetrying = false;
   @Input() transportReplayAvailable = false;
   @Input() printRetryAvailable = false;
+  @Input() printErrorMessage: string | null = null;
   @Input() entryFailureMessage: string | null = null;
+
+  // Bug #2, #3, #5 inputs
+  @Input() submissionOutcomeUnknown = false;
+  @Input() entryStatusPanelDismissed = false;
+  @Input() hasHiddenUnresolvedPaidRequest = false;
+  @Input() entryRecoveryError: string | null = null;
+  @Input() automaticEntryRequest: EntryRequestResponse | null = null;
+  @Input() automaticEntryRetrying = false;
+  @Input() automaticEntryFailureMessage: string | null = null;
 
   @Output() createTicketClicked = new EventEmitter<void>();
   @Output() confirmCashierClicked = new EventEmitter<void>();
@@ -65,8 +75,14 @@ export class IssueTicketBlockComponent {
   @Output() retryEntryRequestClicked = new EventEmitter<void>();
   @Output() refreshEntryRequestClicked = new EventEmitter<void>();
   @Output() retryTransportSubmitClicked = new EventEmitter<void>();
+  @Output() confirmUnresolvedSubmissionClicked = new EventEmitter<void>();
+  @Output() retryRecoveryClicked = new EventEmitter<void>();
+  @Output() reopenUnresolvedPaidClicked = new EventEmitter<void>();
   @Output() reprintIssuedTicketClicked = new EventEmitter<void>();
   @Output() clearEntryRequestClicked = new EventEmitter<void>();
+  @Output() retryAutomaticEntryClicked = new EventEmitter<void>();
+  @Output() refreshAutomaticEntryClicked = new EventEmitter<void>();
+  @Output() dismissAutomaticEntryClicked = new EventEmitter<void>();
 
   get isEntryInFlight(): boolean {
     return isEntryRequestInFlight(this.activeEntryRequest);
@@ -80,10 +96,21 @@ export class IssueTicketBlockComponent {
     return isEntryRequestIssued(this.activeEntryRequest);
   }
 
-  get entryStatusLabel(): string {
-    const req = this.activeEntryRequest;
+  get isAutomaticInFlight(): boolean {
+    return isEntryRequestInFlight(this.automaticEntryRequest);
+  }
+
+  get isAutomaticFailed(): boolean {
+    return isEntryRequestFailed(this.automaticEntryRequest);
+  }
+
+  get isAutomaticIssued(): boolean {
+    return isEntryRequestIssued(this.automaticEntryRequest);
+  }
+
+  getStatusLabelFor(req: EntryRequestResponse | null): string {
     if (!req) return '';
-    if (this.isEntryIssued) return this.t('entry_status_completed');
+    if (isEntryRequestIssued(req)) return this.t('entry_status_completed');
     switch (req.status) {
       case 'Pending':
         return this.t('entry_status_pending');
@@ -100,6 +127,14 @@ export class IssueTicketBlockComponent {
       default:
         return this.t('entry_status_pending');
     }
+  }
+
+  get entryStatusLabel(): string {
+    return this.getStatusLabelFor(this.activeEntryRequest);
+  }
+
+  get automaticEntryStatusLabel(): string {
+    return this.getStatusLabelFor(this.automaticEntryRequest);
   }
 
   get headerIdentifier(): string {
