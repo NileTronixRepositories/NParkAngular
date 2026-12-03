@@ -23,7 +23,9 @@
   <div class="card-body d-flex flex-column gap-2">
     <!-- Vehicle Camera / Scanned Document Preview -->
     <div class="vehicle-images-capture-row d-flex align-items-center justify-content-between gap-2">
-      <label class="form-label x-small fw-bold text-muted text-uppercase mb-0 d-flex align-items-center gap-1">
+      <label
+        class="form-label x-small fw-bold text-muted text-uppercase mb-0 d-flex align-items-center gap-1"
+      >
         <i class="fa-solid fa-images"></i>
         <span>{{ t('vehicle_images') }}</span>
       </label>
@@ -199,7 +201,10 @@
               <i class="fa-solid fa-paperclip"></i>
             </span>
             <span class="lpr-upload-text">{{ t('vehicle_images_optional') }}</span>
-            <span class="badge rounded-pill bg-primary-subtle text-primary x-small ms-auto" *ngIf="uploadedVehicleImages.length">
+            <span
+              class="badge rounded-pill bg-primary-subtle text-primary x-small ms-auto"
+              *ngIf="uploadedVehicleImages.length"
+            >
               {{ uploadedVehicleImages.length }}
             </span>
           </label>
