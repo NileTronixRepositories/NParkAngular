@@ -1146,7 +1146,7 @@ export class TicketComponent implements OnInit, OnDestroy {
 
         const cameraUrl = this.gatePeripheralFacade.cameraUrl(info);
         if (cameraUrl) {
-          this.loadCameraSnapshot(cameraUrl);
+          this.loadCameraSnapshot(cameraUrl, false);
         }
       },
       error: (err) => {
@@ -1198,7 +1198,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.snapshotError = null;
   }
 
-  private loadCameraSnapshot(cameraUrl: string): void {
+  private loadCameraSnapshot(cameraUrl: string, showWarningToast = true): void {
     this.snapshotLoading = true;
     this.snapshotError = null;
 
@@ -1210,7 +1210,9 @@ export class TicketComponent implements OnInit, OnDestroy {
         console.error('Camera snapshot error', err);
         this.snapshotLoading = false;
         this.snapshotError = this.t('snapshot_failed');
-        this.toast.warn(this.t('snapshot_failed'));
+        if (showWarningToast) {
+          this.toast.warn(this.t('snapshot_failed'));
+        }
         this.cdr.markForCheck();
       },
       complete: () => {
@@ -1810,7 +1812,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private loadParkingCollectionMode(): void {
-    this.configSvc.getConfiguration().subscribe({
+    this.configSvc.getConfiguration(true).subscribe({
       next: (cfg) => {
         const nextType =
           cfg?.priceType === PriceType.Exit ||

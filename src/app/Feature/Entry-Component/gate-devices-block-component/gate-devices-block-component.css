@@ -791,3 +791,87 @@
   overflow: hidden !important;
   border-radius: 14px !important;
 }
+
+/* Unified RTL/LTR-safe LPR plate input group */
+:host .lpr-plate-group {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 100%;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+:host .lpr-plate-group:focus-within {
+  border-color: #1e40af;
+  box-shadow: 0 0 0 3px rgba(30, 64, 175, 0.12);
+}
+
+:host .lpr-plate-group > .plate-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.92rem;
+  min-height: 36px;
+}
+
+:host .lpr-plate-group > .lpr-send-btn {
+  flex: 0 0 auto;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 1rem;
+  min-width: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+}
+
+/* Clean RTL/LTR vehicle image attachment button */
+:host .lpr-upload-trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.42rem 0.65rem;
+  border: 1px dashed #cbd5e1;
+  border-radius: 9px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+:host .lpr-upload-trigger:hover {
+  border-color: #1e40af;
+  background: #eff6ff;
+  color: #10243b;
+}
+
+:host .lpr-upload-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #e2e8f0;
+  color: #10243b;
+  font-size: 0.74rem;
+  flex-shrink: 0;
+}
+
+:host .lpr-upload-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

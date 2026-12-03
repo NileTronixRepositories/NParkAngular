@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpResponse } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
+import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import { GateDto } from '../../Domain/Auth/auth.models';
 import {
   GateOperationResponse,
@@ -90,6 +91,7 @@ export class GateServices {
     return this.http.get(`${this.base}/Cameras/snapshot`, {
       params: { Url: cameraUrl },
       responseType: 'blob',
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
     });
   }
 

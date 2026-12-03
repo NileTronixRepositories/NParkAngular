@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable, catchError, map, throwError } from 'rxjs';
+import { HttpClient, HttpContext } from '@angular/common/http';
+import { Observable, map } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
+import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import {
   ParkingConfigurationUpdateCommand,
   ParkingConfigurationView,
@@ -13,9 +14,12 @@ export class Configurationervices {
 
   constructor(private http: HttpClient) {}
 
-  getConfiguration(): Observable<ParkingConfigurationView> {
+  getConfiguration(silent = false): Observable<ParkingConfigurationView> {
+    const options = silent
+      ? { context: new HttpContext().set(SKIP_ERROR_TOAST, true) }
+      : {};
     return this.http
-      .get<any>(`${this.base}/Get`)
+      .get<any>(`${this.base}/Get`, options)
       .pipe(map((res) => this.normalizeConfiguration(res)));
   }
 

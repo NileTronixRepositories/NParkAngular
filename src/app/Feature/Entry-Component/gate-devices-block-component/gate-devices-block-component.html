@@ -162,41 +162,47 @@
           </span>
         </div>
 
-        <div class="d-flex align-items-center gap-1">
-          <div class="input-group input-group-sm">
-            <textarea
-              #manualLprPlateArea
-              rows="1"
-              class="form-control form-control-sm mono text-center plate-input"
-              [ngModel]="manualLprPlate"
-              (ngModelChange)="onPlateChange($event)"
-              (keydown)="onPlateKeydown($event)"
-              (paste)="onPlatePaste($event)"
-              (focus)="onPlateFocus($event)"
-              (blur)="onPlateBlur($event)"
-              [placeholder]="t('plate')"
-            ></textarea>
-            <button
-              class="btn btn-np-navy btn-xs px-3"
-              type="button"
-              (click)="onCreateTicketClicked()"
-              [disabled]="adding || !manualLprPlate.trim()"
-            >
-              <i class="fa-solid fa-paper-plane" *ngIf="!adding"></i>
-              <span *ngIf="adding" class="spinner-border spinner-border-sm"></span>
-            </button>
-          </div>
+        <div class="lpr-plate-group">
+          <textarea
+            #manualLprPlateArea
+            rows="1"
+            class="form-control form-control-sm mono text-center plate-input"
+            [ngModel]="manualLprPlate"
+            (ngModelChange)="onPlateChange($event)"
+            (keydown)="onPlateKeydown($event)"
+            (paste)="onPlatePaste($event)"
+            (focus)="onPlateFocus($event)"
+            (blur)="onPlateBlur($event)"
+            [placeholder]="t('plate')"
+          ></textarea>
+          <button
+            class="btn btn-np-navy lpr-send-btn"
+            type="button"
+            (click)="onCreateTicketClicked()"
+            [disabled]="adding || !manualLprPlate.trim()"
+          >
+            <i class="fa-solid fa-paper-plane" *ngIf="!adding"></i>
+            <span *ngIf="adding" class="spinner-border spinner-border-sm"></span>
+          </button>
         </div>
 
         <div class="mt-2">
-          <input
-            type="file"
-            class="form-control form-control-sm x-small"
-            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
-            multiple
-            (change)="onVehicleImagesChange($event)"
-          />
-          <div class="x-small text-muted mt-1">{{ t('vehicle_images_optional') }}</div>
+          <label class="lpr-upload-trigger">
+            <input
+              type="file"
+              class="d-none"
+              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+              multiple
+              (change)="onVehicleImagesChange($event)"
+            />
+            <span class="lpr-upload-icon">
+              <i class="fa-solid fa-paperclip"></i>
+            </span>
+            <span class="lpr-upload-text">{{ t('vehicle_images_optional') }}</span>
+            <span class="badge rounded-pill bg-primary-subtle text-primary x-small ms-auto" *ngIf="uploadedVehicleImages.length">
+              {{ uploadedVehicleImages.length }}
+            </span>
+          </label>
         </div>
       </div>
     </ng-container>
