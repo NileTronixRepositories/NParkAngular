@@ -139,7 +139,7 @@ export class IssueTicketBlockComponent {
 
   get headerIdentifier(): string {
     return (
-      this.lprVehicleNumber?.trim() ||
+      this.lprVehicleNumber ||
       this.lprCardNumber?.trim() ||
       this.cardSummary?.cardNumber?.trim() ||
       this.cardNumber?.trim() ||

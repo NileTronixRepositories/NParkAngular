@@ -14,7 +14,7 @@ import { ToastServices } from '../../Services/Toster/toast-services';
 import { ScanHubService } from '../../Services/Gate/scan-hub.service';
 import { ScannerAttachmentService } from '../../Services/Gate/scanner-attachment.service';
 import { TicketPrintService, PrintJobExecutionResult } from '../../Services/Print/ticket-print.service';
-import { LprSignalRService } from '../../Services/Gate/lpr-signalr.service';
+import { LprSignalRService, LprVehicleDetectedEvent } from '../../Services/Gate/lpr-signalr.service';
 import { Registrationservice } from '../../Services/registration/registrationservice';
 import { GateOperationService } from '../../Services/Gate/gate-operation.service';
 import { GateOperationStoreService } from '../../Services/Gate/gate-operation-store.service';
@@ -37,6 +37,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
   let opUpdates$: Subject<GateOperationResponse>;
   let ticketAdded$: Subject<any>;
   let reconnected$: Subject<void>;
+  let vehicleDetected$: Subject<LprVehicleDetectedEvent>;
   let currentGateId = 'gate-1';
   let currentUserName = 'cashier-1';
 
@@ -69,6 +70,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     opUpdates$ = new Subject<GateOperationResponse>();
     ticketAdded$ = new Subject<any>();
     reconnected$ = new Subject<void>();
+    vehicleDetected$ = new Subject<LprVehicleDetectedEvent>();
 
     ticketsSvcSpy = jasmine.createSpyObj<TicketsServices>('TicketsServices', [
       'addTicket',
@@ -193,7 +195,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
           useValue: {
             start: () => Promise.resolve(),
             stop: () => Promise.resolve(),
-            vehicleDetected$: new Subject(),
+            vehicleDetected$,
             mqttCaptureDetected$: new Subject(),
           },
         },
@@ -236,6 +238,23 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
   afterEach(() => {
     component.ngOnDestroy();
     sessionStorage.clear();
+  });
+
+  it('preserves the server plate format during and after a membership lookup', () => {
+    const membership$ = new Subject<{ isExist: boolean }>();
+    ticketsSvcSpy.membershipExists.and.returnValue(membership$);
+    const vehicleNumber = 'أ  ب ج 123';
+
+    vehicleDetected$.next({ gateId: currentGateId, vehicleNumber });
+
+    expect(ticketsSvcSpy.membershipExists).toHaveBeenCalledOnceWith('أبج123');
+    expect(component.currentLprVehicleNumber).toBe(vehicleNumber);
+
+    membership$.next({ isExist: false });
+    membership$.complete();
+
+    expect(component.lprMembershipStatus).toBe('non-subscriber');
+    expect(component.currentLprVehicleNumber).toBe(vehicleNumber);
   });
 
   // POL-01, POL-02, POL-03, POL-04

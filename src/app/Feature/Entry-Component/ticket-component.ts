@@ -1049,7 +1049,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.onManualLprPlateChange(vehicleNumber);
+    this.onManualLprPlateChange(rawVehicleNumber);
     this.onManualLprPlateBlur();
     console.log('[Entry LPR SignalR] applied raw vehicleNumber to Entry UI', {
       rawVehicleNumber,
@@ -1357,20 +1357,15 @@ export class TicketComponent implements OnInit, OnDestroy {
       clearTimeout(this.cardMembershipCheckTimer);
     }
 
-    this.currentLprVehicleNumber = vehicleNumber || null;
-    this.showMissingLprVehicleHint = !!this.selectedPricingSchemaId && !searchValue;
+    this.resetLprLookupState(vehicleNumber ? value : null);
 
     if (searchValue.length < 3) {
-      this.resetLprLookupState(vehicleNumber || null);
       this.lastCheckedLprVehicleNumber = '';
       return;
     }
 
-    this.resetLprLookupState(vehicleNumber);
-
     this.lprMembershipCheckTimer = setTimeout(() => {
-      const currentVehicleNumber = this.normalizeVehicleNumber(this.manualLprPlate);
-      const currentSearchValue = this.normalizeMembershipSearchValue(currentVehicleNumber);
+      const currentSearchValue = this.normalizeMembershipSearchValue(this.manualLprPlate);
       if (
         !currentSearchValue ||
         currentSearchValue !== searchValue ||
@@ -1474,12 +1469,12 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     if (normalizedVehicleNumber) {
-      this.currentLprVehicleNumber = normalizedVehicleNumber;
+      const currentSearchValue = this.normalizeMembershipSearchValue(this.currentLprVehicleNumber);
+      if (vehicleNumber !== undefined && normalizedVehicleNumber !== currentSearchValue) {
+        this.currentLprVehicleNumber = vehicleNumber;
+      }
 
-      if (
-        this.currentLprVehicleNumber === normalizedVehicleNumber &&
-        (this.lprMembershipStatus === 'non-subscriber' || this.lprMembershipStatus === 'error')
-      ) {
+      if (this.lprMembershipStatus === 'non-subscriber' || this.lprMembershipStatus === 'error') {
         this.createNonSubscriberLprTicket(normalizedVehicleNumber);
         return;
       }
@@ -1650,11 +1645,9 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private checkCurrentLprMembership(autoCreateSubscriber: boolean): void {
-    const displayValue = this.normalizeVehicleNumber(this.manualLprPlate);
-    const vehicleNumber = this.normalizeMembershipSearchValue(displayValue);
+    const vehicleNumber = this.normalizeMembershipSearchValue(this.manualLprPlate);
     if (vehicleNumber.length < 3) return;
 
-    this.currentLprVehicleNumber = displayValue || vehicleNumber;
 
     const cachedMembership = this.lprMembershipCache.get(vehicleNumber);
     if (cachedMembership) {
@@ -1672,7 +1665,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     this.lastCheckedLprVehicleNumber = vehicleNumber;
-    this.currentLprVehicleNumber = vehicleNumber;
     this.lprMembershipStatus = 'checking';
     this.lprMembershipCardNumber = null;
 
@@ -1697,7 +1689,12 @@ export class TicketComponent implements OnInit, OnDestroy {
   ): void {
     const resolvedVehicleNumber = this.getMembershipVehicleNumber(membership, vehicleNumber);
     const cardNumber = this.getMembershipCardNumber(membership);
-    this.currentLprVehicleNumber = resolvedVehicleNumber;
+    if (
+      resolvedVehicleNumber !== vehicleNumber ||
+      this.normalizeMembershipSearchValue(this.currentLprVehicleNumber) !== vehicleNumber
+    ) {
+      this.currentLprVehicleNumber = resolvedVehicleNumber;
+    }
 
     if (membership.isExist) {
       this.lprMembershipStatus = 'subscriber';
@@ -1967,7 +1964,9 @@ export class TicketComponent implements OnInit, OnDestroy {
     statePrepared = false,
   ): void {
     const card = this.getMembershipCardNumber(membership);
-    const vehicleNumber = this.getMembershipVehicleNumber(membership, searchValue);
+    const vehicleNumber = this.normalizeMembershipSearchValue(
+      this.getMembershipVehicleNumber(membership, searchValue),
+    );
 
     this.cardNumber = card ?? '';
     this.cardSummary = membership.summary ?? this.cardSummary;
@@ -1975,7 +1974,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.createSubscriberTicketWithPayload(
       {
         cardNumber: card ?? undefined,
-        vehicleNumber: vehicleNumber ?? undefined,
+        vehicleNumber: vehicleNumber || undefined,
       },
       statePrepared,
     );
@@ -2204,7 +2203,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       null;
 
     if (vehicle && String(vehicle).trim()) {
-      return this.normalizeMembershipSearchValue(String(vehicle));
+      return String(vehicle);
     }
 
     const card = this.getMembershipCardNumber(membership);
@@ -2212,7 +2211,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       return null;
     }
 
-    return this.normalizeMembershipSearchValue(fallback);
+    return fallback;
   }
 
   private normalizeVehicleNumber(value: string | undefined | null): string {

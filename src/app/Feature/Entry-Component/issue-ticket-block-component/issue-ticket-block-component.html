@@ -12,7 +12,7 @@
         *ngIf="headerIdentifier"
       >
         <span class="header-identifier-label">{{ headerIdentifierLabel }}</span>
-        <span class="header-identifier-value mono text-truncate">{{ headerIdentifier }}</span>
+        <bdi class="header-identifier-value mono overflow-hidden">{{ headerIdentifier }}</bdi>
       </div>
     </div>
     <span class="badge rounded-pill theme-green x-small flex-shrink-0">

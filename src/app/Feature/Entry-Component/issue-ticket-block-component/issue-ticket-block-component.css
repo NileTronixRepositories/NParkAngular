@@ -69,6 +69,8 @@
   color: #047857;
   font-size: 0.72rem;
   font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 
 /* Cheerful, Compact & Clean Pricing Schema Cards */
