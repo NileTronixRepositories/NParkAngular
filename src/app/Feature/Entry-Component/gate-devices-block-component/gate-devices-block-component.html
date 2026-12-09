@@ -10,10 +10,10 @@
         </h6>
         <div
           class="header-vehicle d-inline-flex align-items-center gap-1 min-w-0"
-          *ngIf="headerVehicleNumber"
+          *ngIf="displayPlate.trim()"
         >
           <span class="header-vehicle-label">{{ t('vehicle_number') }}</span>
-          <span class="header-vehicle-value mono text-truncate">{{ headerVehicleNumber }}</span>
+          <span class="header-vehicle-value mono text-truncate">{{ displayPlate }}</span>
         </div>
       </div>
       <div class="x-small text-muted flex-shrink-0">{{ t('devices_status') }}</div>
@@ -169,12 +169,13 @@
             #manualLprPlateArea
             rows="1"
             class="form-control form-control-sm mono text-center plate-input"
-            [ngModel]="manualLprPlate"
-            (ngModelChange)="onPlateChange($event)"
+            [ngModel]="displayPlate"
+            (ngModelChange)="onPlateChange($event, manualLprPlateArea)"
             (keydown)="onPlateKeydown($event)"
             (paste)="onPlatePaste($event)"
             (focus)="onPlateFocus($event)"
             (blur)="onPlateBlur($event)"
+            [attr.aria-label]="t('plate')"
             [placeholder]="t('plate')"
           ></textarea>
           <button

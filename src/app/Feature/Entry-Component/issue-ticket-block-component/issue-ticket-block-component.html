@@ -23,9 +23,7 @@
   <div class="card-body d-flex flex-column align-items-center gap-2">
     <div
       class="w-100"
-      *ngIf="
-        lprVehicleNumber || lprMembershipStatus === 'checking' || lprMembershipStatus === 'error'
-      "
+      *ngIf="lprMembershipStatus !== 'idle'"
     >
       <div class="lpr-flow-card p-2 border rounded-3 bg-white">
         <div class="x-small status-pill status-checking" *ngIf="lprMembershipStatus === 'checking'">
@@ -46,7 +44,7 @@
           <i class="fa-solid fa-user-xmark me-1"></i>{{ t('lpr_status_non_subscriber') }}
         </div>
 
-        <div class="x-small status-pill status-error" *ngIf="lprMembershipStatus === 'error'">
+        <div class="x-small status-pill status-error" *ngIf="lprMembershipStatus === 'error'" role="status">
           <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ t('lpr_status_error') }}
         </div>
       </div>

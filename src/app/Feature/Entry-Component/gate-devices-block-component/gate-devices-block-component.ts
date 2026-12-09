@@ -14,6 +14,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { SafePipe } from '../../../Pipes/safe.pipe';
+import { formatPlateForDisplay } from '../plate-display';
 
 import { GateDevicePeripheral } from '../../../Domain/Auth/auth.models';
 
@@ -51,7 +52,7 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   @Output() manualLprPlateChange = new EventEmitter<string>();
   @Output() manualLprPlateBlur = new EventEmitter<void>();
 
-  @Output() createTicketWithPlate = new EventEmitter<string>();
+  @Output() createTicketClicked = new EventEmitter<void>();
   @Output() vehicleImagesSelected = new EventEmitter<FileList | null>();
   @Output() cameraSnapshotClick = new EventEmitter<void>();
   @Output() removeVehicleImage = new EventEmitter<number>();
@@ -72,8 +73,8 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   private readonly scannerDetectionChars = 5;
   private readonly scannerDetectionWindowMs = 220;
 
-  get headerVehicleNumber(): string {
-    return this.manualLprPlate?.trim() ?? '';
+  get displayPlate(): string {
+    return formatPlateForDisplay(this.manualLprPlate);
   }
 
   get splitPreviewFiles(): EntryPreviewFile[] {
@@ -100,8 +101,15 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
     return this.splitPreviewFiles[1] ?? null;
   }
 
-  onPlateChange(value: string): void {
-    this.manualLprPlateChange.emit(this.normalizePlate(value));
+  onPlateChange(value: string, field: HTMLTextAreaElement): void {
+    const formatted = formatPlateForDisplay(value);
+    if (formatted !== value) {
+      const caret = formatPlateForDisplay(value.slice(0, field.selectionStart)).length;
+      field.value = formatted;
+      field.setSelectionRange(caret, caret);
+    }
+
+    this.manualLprPlateChange.emit(value);
   }
 
   onPlateKeydown(event: KeyboardEvent): void {
@@ -118,11 +126,6 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
 
     if (this.consumeScannerKey(event)) {
       return;
-    }
-
-    if (this.shouldReplaceExistingPlate()) {
-      this.manualLprPlate = '';
-      this.manualLprPlateChange.emit('');
     }
 
     this.lastPlateKeyAt = Date.now();
@@ -143,12 +146,7 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   }
 
   onCreateTicketClicked(): void {
-    const plateUI = (this.manualLprPlate ?? '').trim();
-    if (!plateUI) return;
-
-    const normalized = this.normalizePlate(plateUI);
-
-    this.createTicketWithPlate.emit(normalized);
+    if (!this.adding) this.createTicketClicked.emit();
   }
 
   onPlateBlur(event: FocusEvent): void {
@@ -258,7 +256,7 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
     this.manualLprPlate = event.key;
     this.resetScannerBurst();
     this.lastPlateKeyAt = Date.now();
-    this.manualLprPlateChange.emit(this.normalizePlate(this.manualLprPlate));
+    this.manualLprPlateChange.emit(this.manualLprPlate);
     this.focusPlateArea();
   }
 
@@ -302,9 +300,8 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   }
 
   private setPlateValue(value: string): void {
-    const normalized = this.normalizePlate(value);
-    this.manualLprPlate = normalized;
-    this.manualLprPlateChange.emit(normalized);
+    this.manualLprPlate = value;
+    this.manualLprPlateChange.emit(value);
   }
 
   private scheduleScannerBurstReset(): void {
@@ -326,17 +323,6 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
     this.scannerBurstChars = '';
     this.scannerBurstStartedAt = 0;
     this.scannerMode = false;
-  }
-
-  private shouldReplaceExistingPlate(): boolean {
-    const textArea = this.manualLprPlateArea?.nativeElement;
-    const hasValue = !!this.manualLprPlate?.trim();
-    if (!textArea || !hasValue) return false;
-
-    const allSelected =
-      textArea.selectionStart === 0 && textArea.selectionEnd === textArea.value.length;
-
-    return !allSelected && Date.now() - this.lastPlateKeyAt > 700;
   }
 
   private focusPlateArea(selectAll = false, force = false): void {
@@ -363,29 +349,5 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
     if (target === this.manualLprPlateArea?.nativeElement) return false;
 
     return !!target.closest('input, textarea, select, button, a, [contenteditable="true"]');
-  }
-
-  private normalizePlate(value: string | null | undefined): string {
-    const compact = String(value ?? '')
-      .replace(/[\s\u00a0\u2000-\u200f\u2028-\u202f\u205f\u3000]+/g, '')
-      .trim()
-      .toUpperCase();
-
-    const letters: string[] = [];
-    const suffix: string[] = [];
-
-    for (const char of Array.from(compact)) {
-      if (this.isPlateLetter(char) && suffix.length === 0) {
-        letters.push(char);
-      } else {
-        suffix.push(char);
-      }
-    }
-
-    return [letters.join(' '), suffix.join('')].filter(Boolean).join(' ');
-  }
-
-  private isPlateLetter(char: string): boolean {
-    return /^[A-Z\u0600-\u06FF]$/.test(char);
   }
 }

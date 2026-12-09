@@ -78,7 +78,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
       'retryEntryRequest',
       'getTicketsForEntry',
       'getUncollectedEnterTickets',
-      'membershipExists',
+      'isMembership',
       'checkMembershipByCardNumber',
       'collectCashier',
     ]);
@@ -201,7 +201,9 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
         },
         {
           provide: Registrationservice,
-          useValue: { getEnterPriceSchemasForSelection: () => of([]) },
+          useValue: {
+            getEnterPriceSchemasForSelection: () => of([{ id: 'schema-1', name: 'Standard', salary: 20 }]),
+          },
         },
         {
           provide: GateOperationStoreService,
@@ -240,22 +242,116 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     sessionStorage.clear();
   });
 
-  it('preserves the server plate format during and after a membership lookup', () => {
-    const membership$ = new Subject<{ isExist: boolean }>();
-    ticketsSvcSpy.membershipExists.and.returnValue(membership$);
-    const vehicleNumber = 'أ  ب ج 123';
+  it('fills a same-gate capture without issuing a ticket on detection or blur', () => {
+    const plate = '\u0623 \u0628 \u062c 123';
+    vehicleDetected$.next({ gateId: 'other-gate', vehicleNumber: 'S U B 101' });
+    expect(component.displayVehicleNumber).toBeNull();
 
-    vehicleDetected$.next({ gateId: currentGateId, vehicleNumber });
+    vehicleDetected$.next({ gateId: currentGateId, vehicleNumber: plate });
+    vehicleDetected$.next({ gateId: currentGateId, vehicleNumber: plate });
+    component.onManualLprPlateBlur();
 
-    expect(ticketsSvcSpy.membershipExists).toHaveBeenCalledOnceWith('أبج123');
-    expect(component.currentLprVehicleNumber).toBe(vehicleNumber);
-
-    membership$.next({ isExist: false });
-    membership$.complete();
-
-    expect(component.lprMembershipStatus).toBe('non-subscriber');
-    expect(component.currentLprVehicleNumber).toBe(vehicleNumber);
+    expect(component.displayVehicleNumber).toBe(plate);
+    expect(component.manualLprPlate).toBe(plate);
+    expect(ticketsSvcSpy.isMembership).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicket).not.toHaveBeenCalled();
+    expect(toastSpy.success).not.toHaveBeenCalled();
   });
+
+  it('issues a regular ticket directly when a tariff is chosen for a camera plate', async () => {
+    const plate = 'S U B 101';
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+    ticketsSvcSpy.addTicket.and.returnValue(
+      of(new HttpResponse({ status: 202, body: makeEntryResponse() })),
+    );
+
+    vehicleDetected$.next({ gateId: currentGateId, vehicleNumber: plate });
+    await component.onPricingSchemaSelected('schema-1');
+    await component.onPricingSchemaSelected('schema-1');
+
+    expect(ticketsSvcSpy.isMembership).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicket).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({
+        isSubscriber: false,
+        vehicleNumber: plate,
+        pricingSchemaId: 'schema-1',
+      }),
+    );
+    expect(component.showMissingLprVehicleHint).toBeFalse();
+    expect(component.lastIssuedTicketId).toBeFalsy();
+    expect(toastSpy.success).not.toHaveBeenCalled();
+  });
+
+  it('uses changes to a camera plate for the regular ticket and keeps punctuation', async () => {
+    ticketsSvcSpy.addTicket.and.returnValue(
+      of(new HttpResponse({ status: 202, body: makeEntryResponse() })),
+    );
+
+    vehicleDetected$.next({ gateId: currentGateId, vehicleNumber: 'S U B 101' });
+    component.onManualLprPlateChange('S-UB101');
+    component.onManualLprPlateBlur();
+    await component.onPricingSchemaSelected('schema-1');
+
+    expect(ticketsSvcSpy.isMembership).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicket).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({ isSubscriber: false, vehicleNumber: 'S-UB101' }),
+    );
+  });
+
+  it('continues to verify manually entered subscriber plates', fakeAsync(() => {
+    const plate = '\u0623 \u0628 \u062c 123';
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+    ticketsSvcSpy.addTicket.and.returnValue(
+      of(new HttpResponse({ status: 202, body: makeEntryResponse({ isSubscriber: true }) })),
+    );
+
+    component.onManualLprPlateChange(plate);
+    component.onManualLprPlateBlur();
+
+    expect(ticketsSvcSpy.isMembership).toHaveBeenCalledOnceWith(plate);
+    expect(ticketsSvcSpy.addTicket).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({ isSubscriber: true, vehicleNumber: plate }),
+    );
+    component.ngOnDestroy();
+    tick(10000);
+  }));
+
+  it('does not submit on a subscriber result when automatic issuance is disabled', () => {
+    (component as any).applyLprMembershipResult('SUB101', { isExist: true }, false);
+    expect(component.lprMembershipStatus).toBe('subscriber');
+    expect(ticketsSvcSpy.addTicket).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending manual lookup when a camera capture replaces the entry', () => {
+    const membership$ = new Subject<{ isExist: boolean }>();
+    ticketsSvcSpy.isMembership.and.returnValue(membership$);
+    component.onManualLprPlateChange('SUB101');
+    component.onManualLprPlateBlur();
+    vehicleDetected$.next({ gateId: currentGateId, vehicleNumber: 'S U B 101' });
+    membership$.next({ isExist: true });
+
+    expect(component.lprMembershipStatus).toBe('idle');
+    expect(ticketsSvcSpy.addTicket).not.toHaveBeenCalled();
+  });
+
+  it('keeps the card-based subscriber path independent from camera verification', fakeAsync(() => {
+    ticketsSvcSpy.checkMembershipByCardNumber.and.returnValue(
+      of({ isMember: true, cardNumber: 'CARD100', vehicleNumber: 'SUB101' }),
+    );
+    ticketsSvcSpy.addTicket.and.returnValue(
+      of(new HttpResponse({ status: 202, body: makeEntryResponse({ isSubscriber: true }) })),
+    );
+    vehicleDetected$.next({ gateId: currentGateId, vehicleNumber: 'S U B 101' });
+    component.cardNumber = 'CARD100';
+    component.createSubscriberTicket();
+
+    expect(ticketsSvcSpy.isMembership).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicket.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ isSubscriber: true, cardNumber: 'CARD100' }),
+    );
+    component.ngOnDestroy();
+    tick(10000);
+  }));
 
   // POL-01, POL-02, POL-03, POL-04
   it('maintains a single non-overlapping polling lifecycle, stops on terminal status, and cancels on destroy (POL-01..04)', fakeAsync(() => {
@@ -320,7 +416,8 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     expect(firstClientReqId).toBeTruthy();
 
     // Attempt conflicting manual submission while unknown -> blocked
-    component.createTicket('OTHER999');
+    component.onManualLprPlateChange('OTHER999');
+    component.createTicket();
     expect(ticketsSvcSpy.addTicket.calls.count()).toBe(1);
 
     // Attempt LPR auto-subscriber submission while unknown -> blocked

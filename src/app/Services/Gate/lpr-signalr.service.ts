@@ -9,6 +9,7 @@ import {
 
 export interface LprVehicleDetectedEvent {
   gateId: string;
+  /** Formatted by the backend for display. May omit characters from the original capture. */
   vehicleNumber: string;
 }
 

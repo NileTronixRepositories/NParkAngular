@@ -109,15 +109,14 @@ export class MembershipCardService {
   }
 
   isMembership(vehicleNumber: string): Observable<MembershipCheckResponse> {
-    const trimmed = this.normalizeVehicleNumber(vehicleNumber);
-    if (!trimmed) {
+    if (!vehicleNumber || /^\p{White_Space}*$/u.test(vehicleNumber)) {
       return of({ isExist: false });
     }
 
-    const params = new HttpParams().set('VehicleNumber', trimmed);
+    const params = new HttpParams().set('VehicleNumber', vehicleNumber);
 
     return this.http.get<any>(this.isMembershipUrl, { params }).pipe(
-      map((res: any) => this.mapMembershipResponse(res, trimmed)),
+      map((res: any) => this.mapMembershipResponse(res, vehicleNumber)),
       catchError((err) => {
         this.logError('GET /ParkingMemberships/IsMemberShip', err);
         return throwError(() => err);
@@ -140,7 +139,7 @@ export class MembershipCardService {
     const rawSummary = summary as any;
 
     return {
-      isExist: !!(res?.isExist ?? res?.IsExist ?? res?.exists ?? res?.Exists),
+      isExist: (res?.isExist ?? res?.IsExist ?? res?.exists ?? res?.Exists ?? res) === true,
       cardNumber:
         res?.cardNumber ??
         res?.CardNumber ??
@@ -198,29 +197,5 @@ export class MembershipCardService {
         (isExist ? searchValue : null),
       summary,
     };
-  }
-
-  private normalizeVehicleNumber(value: string | undefined | null): string {
-    const compact = String(value ?? '')
-      .replace(/[\s\u00a0\u2000-\u200f\u2028-\u202f\u205f\u3000]+/g, '')
-      .trim()
-      .toUpperCase();
-
-    const letters: string[] = [];
-    const suffix: string[] = [];
-
-    for (const char of Array.from(compact)) {
-      if (this.isVehicleLetter(char) && suffix.length === 0) {
-        letters.push(char);
-      } else {
-        suffix.push(char);
-      }
-    }
-
-    return [letters.join(' '), suffix.join('')].filter(Boolean).join(' ');
-  }
-
-  private isVehicleLetter(char: string): boolean {
-    return /^[A-Z\u0600-\u06FF]$/.test(char);
   }
 }
