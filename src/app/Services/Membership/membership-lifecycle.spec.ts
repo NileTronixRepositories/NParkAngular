@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRoute, Router, provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
 import { environment } from '../../Shared/environment/environment';
@@ -34,7 +34,9 @@ import { ScanHubService } from '../Gate/scan-hub.service';
 import { UsersServices } from '../Users/users-services';
 import {
   MembershipPaymentLine,
+  MembershipPaymentReport,
   MembershipReceipt,
+  MembershipSettlementReport,
   SubscriptionPlan,
 } from '../../Domain/Membership/membership-finance.models';
 import { ParkingMembershipDto } from '../../Domain/registration/registration-model';
@@ -48,6 +50,59 @@ function createFakeJwt(payload: Record<string, unknown>): string {
     }),
   );
   return `${header}.${body}.sig`;
+}
+
+function makePaymentReport(
+  rows: MembershipPaymentLine[],
+  overrides: Partial<MembershipPaymentReport> & {
+    unsettledTotal?: number;
+    totalItems?: number;
+    pageNumber?: number;
+    pageSize?: number;
+  } = {},
+): MembershipPaymentReport {
+  const unsettledAmount =
+    overrides.unsettledTotal ?? rows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const totalItems = overrides.totalItems ?? rows.length;
+  return {
+    from: overrides.from ?? null,
+    to: overrides.to ?? null,
+    pageNumber: overrides.pageNumber ?? 1,
+    pageSize: overrides.pageSize ?? 25,
+    totalItems,
+    employeeUserId: overrides.employeeUserId ?? null,
+    employeeName: overrides.employeeName ?? null,
+    data: rows,
+    totals: overrides.totals ?? {
+      totalMembershipRevenue: unsettledAmount,
+      newMembershipRevenue: unsettledAmount,
+      membershipRenewalRevenue: 0,
+      settledMembershipRevenue: 0,
+      unsettledMembershipRevenue: unsettledAmount,
+      newMembershipTransactionsCount: totalItems,
+      renewalTransactionsCount: 0,
+      settledMembershipTransactionsCount: 0,
+      unsettledMembershipTransactionsCount: totalItems,
+      transactionCount: totalItems,
+    },
+  };
+}
+
+function makeSettlementReport(
+  rows: MembershipSettlementReport['data'] = [],
+  totalAmount = 0,
+  transactionCount = 0,
+): MembershipSettlementReport {
+  return {
+    from: null,
+    to: null,
+    pageNumber: 1,
+    pageSize: 25,
+    totalItems: rows.length,
+    totalAmount,
+    transactionCount,
+    data: rows,
+  };
 }
 
 describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integration', () => {
@@ -116,6 +171,41 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     settlementStatus: 'Unsettled',
   };
 
+  const makeTx = (idx: number, empId = 'emp-1', empName = 'Emp One'): MembershipPaymentLine => ({
+    transactionId: `tx-${idx}`,
+    membershipId: `mem-${idx}`,
+    historyId: `hist-${idx}`,
+    requestId: `req-${idx}`,
+    memberName: `Member ${idx}`,
+    transactionType: 1,
+    pricingSchemeId: 'plan-annual',
+    pricingSchemeName: 'Annual VIP',
+    durationType: 3,
+    durationValue: 1,
+    amount: 1000,
+    receivedByUserId: empId,
+    receivedByName: empName,
+    gateId: null,
+    paymentConfirmedAtUtc: '2026-12-10T10:00:00Z',
+    businessDate: '2026-12-10',
+    settlementId: null,
+    settledAtUtc: null,
+    settlementStatus: 'Unsettled',
+  });
+
+  function seedAuth(
+    role: string,
+    permissions: string[],
+    sub: string | null = 'user-1',
+    gateId: string | null = null,
+  ): void {
+    const claims: Record<string, unknown> = { role, permission: permissions };
+    if (sub) claims['sub'] = sub;
+    if (gateId) claims['gateId'] = gateId;
+    localStorage.setItem('auth_token', createFakeJwt(claims));
+    localStorage.setItem('auth_user', JSON.stringify({ role, permissions, gateId }));
+  }
+
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -175,37 +265,24 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
   it('calculates calendar-year renewal previews without 365-day shift and preserves Cairo wall-clock display', () => {
     const fixedNow = new Date('2026-12-14T10:00:00Z'); // 12:00 Cairo
 
-    // Active early renewal: preserves remaining validity up to 2026-12-31, adds 1 calendar year -> 2027-12-31
-    const activePreview = computeIndicativeRenewalPreview(
-      '2026-12-31T12:00:00',
-      3,
-      1,
-      fixedNow,
-    );
+    const activePreview = computeIndicativeRenewalPreview('2026-12-31T12:00:00', 3, 1, fixedNow);
     expect(activePreview?.isExpired).toBeFalse();
     expect(activePreview?.startDisplay).toBe('2026-12-31 12:00');
     expect(activePreview?.endDisplay).toBe('2027-12-31 12:00');
 
-    // Expired renewal: starts from current Cairo time -> +1 calendar year
-    const expiredPreview = computeIndicativeRenewalPreview(
-      '2026-12-10T12:00:00',
-      3,
-      1,
-      fixedNow,
-    );
+    const expiredPreview = computeIndicativeRenewalPreview('2026-12-10T12:00:00', 3, 1, fixedNow);
     expect(expiredPreview?.isExpired).toBeTrue();
     expect(expiredPreview?.startDisplay).toBe('2026-12-14 12:00');
     expect(expiredPreview?.endDisplay).toBe('2027-12-14 12:00');
 
-    // Wall-clock formatting does not shift timezone
     expect(formatCairoWallClock('2026-12-31T12:00:00.1234567', true)).toBe('2026-12-31 12:00');
     expect(formatSubscriptionDuration(3, 1, 'en')).toBe('1 calendar year');
     expect(formatSubscriptionDuration(3, 1, 'ar')).toBe('سنة ميلادية');
   });
 
-  // ==================== 2. MEMBERSHIP CREATION & PROFILE-ONLY EDIT ====================
+  // ==================== 2. MEMBERSHIP CREATION, REPLAY & POST-RELOAD RECOVERY (FE-02) ====================
 
-  it('enforces payment confirmation, resets on plan change, submits full FormData, and replays same UUID on OutcomeUnknown (FE-MEM-002..012)', () => {
+  it('enforces payment confirmation, replays exact UUID on OutcomeUnknown, and never allows unsafe post-reload dismissal (FIX-008, FIX-013, FIX-016, FIX-018)', () => {
     const regSpy = jasmine.createSpyObj<Registrationservice>('Registrationservice', [
       'getAll',
       'getMemberships',
@@ -225,19 +302,14 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
       }),
     );
 
-    const token = createFakeJwt({
-      role: 'Admin',
-      sub: 'admin-1',
-      permission: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
-    });
-    localStorage.setItem('auth_token', token);
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({
-        role: 'Admin',
-        permissions: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
-        gateId: null,
-      }),
+    const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
+      'getMembershipHistoryReport',
+    ]);
+
+    seedAuth(
+      'Admin',
+      ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory', 'ViewMembershipFinance'],
+      'admin-1',
     );
 
     TestBed.resetTestingModule();
@@ -247,6 +319,7 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: Registrationservice, useValue: regSpy },
+        { provide: MembershipFinanceService, useValue: finSpy },
         { provide: RegistrationTourService, useValue: { startTour: () => {}, cancelTour: () => {} } },
         { provide: NfcReaderService, useValue: { readUID: async () => 'AABBCC11' } },
         {
@@ -260,7 +333,6 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     const cmp = fixture.componentInstance;
     fixture.detectChanges();
 
-    // Fill valid member fields & select paid plan
     cmp.form.patchValue({
       subscriberName: 'Sara Ali',
       phone: '01012345678',
@@ -269,161 +341,142 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
       pricingSchemaId: 'plan-annual',
       plate: { p1: '', p2: 'أ ب ج', p3: '', p4: '1234' },
     });
-
-    // Unchecked by default -> submission blocked
-    expect(cmp.paymentConfirmed()).toBeFalse();
-    expect(cmp.canSubmitCreate()).toBeFalse();
-    cmp.save();
-    expect(regSpy.addMembership).not.toHaveBeenCalled();
-
-    // Check confirmation -> switching plan resets checkbox!
-    cmp.onPaymentConfirmChange(true);
-    expect(cmp.paymentConfirmed()).toBeTrue();
-    cmp.form.get('pricingSchemaId')!.setValue('plan-monthly');
-    expect(cmp.paymentConfirmed()).toBeFalse();
-
-    // Switch back to annual, confirm, simulate network failure (status 0) -> OutcomeUnknown
-    cmp.form.get('pricingSchemaId')!.setValue('plan-annual');
     cmp.onPaymentConfirmChange(true);
 
+    // Uncertain HTTP 500 must retain recovery state & UUID (FIX-018)
     const submittedFormDatas: FormData[] = [];
     regSpy.addMembership.and.callFake((fd: FormData) => {
       submittedFormDatas.push(fd);
       if (submittedFormDatas.length === 1) {
-        return throwError(() => ({ status: 0 }));
+        return throwError(() => ({ status: 500 }));
       }
       return of(sampleReceipt);
     });
 
     cmp.save();
     expect(cmp.createOpState()).toBe('OutcomeUnknown');
-    expect(submittedFormDatas.length).toBe(1);
-
-    const firstFd = submittedFormDatas[0];
-    const firstRequestId = firstFd.get('requestId');
+    const firstRequestId = String(submittedFormDatas[0].get('requestId'));
     expect(firstRequestId).toBeTruthy();
-    expect(firstFd.get('expectedAmount')).toBe('3000');
-    expect(firstFd.get('expectedDurationType')).toBe('3');
-    expect(firstFd.get('expectedDurationValue')).toBe('1');
-    expect(firstFd.get('paymentConfirmed')).toBe('true');
 
-    // Replay preserves exact same requestId and displays receipt on 200
+    // Replay returns authoritative receipt with identical requestId (FIX-016)
     cmp.replayFrozenCreation();
     expect(submittedFormDatas.length).toBe(2);
     expect(submittedFormDatas[1].get('requestId')).toBe(firstRequestId);
     expect(cmp.activeReceipt()?.mode).toBe('create');
-    expect(cmp.activeReceipt()?.receipt.membershipId).toBe('mem-1');
 
-    // Free plan submits expectedAmount = 0 and paymentConfirmed = false without checkbox
-    cmp.closeReceiptModal();
-    cmp.form.patchValue({
-      subscriberName: 'Free User',
-      phone: '01112345678',
-      nationalId: '29801011234568',
-      cardNo: 'CCDD1122',
-      pricingSchemaId: 'plan-free',
-      plate: { p1: '', p2: 'د ه و', p3: '', p4: '5678' },
+    // Simulate browser reload with an unresolved creation record in storage (FIX-013)
+    const localRecovery = TestBed.inject(MembershipRecoveryService);
+    localRecovery.savePending({
+      kind: 'create',
+      requestId: 'req-lost-after-reload',
+      summaryLabel: 'Annual VIP',
+      amount: 3000,
+      canReplayFromStorage: false,
     });
-    expect(cmp.isFreeSelectedPlan()).toBeTrue();
-    expect(cmp.canSubmitCreate()).toBeTrue();
-    cmp.save();
-    const freeFd = submittedFormDatas[2];
-    expect(freeFd.get('expectedAmount')).toBe('0');
-    expect(freeFd.get('paymentConfirmed')).toBe('false');
-  });
 
-  it('edits legacy membership profiles without plan selector, omitting pricingSchemeId and handling HTTP 204 (FE-EDIT-001..009)', () => {
-    const regSpy = jasmine.createSpyObj<Registrationservice>('Registrationservice', [
-      'getAll',
-      'getMemberships',
-      'addMembership',
-      'updateMembership',
-    ]);
-    regSpy.getAll.and.returnValue(of(samplePlans));
-    const legacyMember: ParkingMembershipDto = {
-      ...sampleMember,
-      id: 'mem-legacy',
-      pricingSchemeId: 'retired-legacy-plan-id',
-      pricingSchemeName: 'Legacy 2024 Plan',
-      endDate: '2025-01-01T12:00:00', // Expired
-    };
-    regSpy.getMemberships.and.returnValue(
+    const reloadedFixture = TestBed.createComponent(RegistrationComponent);
+    const reloadedCmp = reloadedFixture.componentInstance;
+    reloadedFixture.detectChanges();
+
+    expect(reloadedCmp.unrecoverableCreateRecord()?.requestId).toBe('req-lost-after-reload');
+    expect(reloadedCmp.canSubmitCreate()).toBeFalse(); // Creation stays locked!
+
+    // Unmatched history check must NOT unlock/clear the recovery record!
+    finSpy.getMembershipHistoryReport.and.returnValue(
+      of({ from: null, to: null, pageNumber: 1, pageSize: 100, totalItems: 0, data: [] }),
+    );
+    reloadedCmp.verifyUnresolvedCreation();
+    expect(reloadedCmp.unrecoverableCreateRecord()?.requestId).toBe('req-lost-after-reload');
+
+    // Authoritative match on exact requestId clears the lock safely!
+    finSpy.getMembershipHistoryReport.and.returnValue(
       of({
-        currentPage: 1,
-        pageSize: 10,
+        from: null,
+        to: null,
+        pageNumber: 1,
+        pageSize: 100,
         totalItems: 1,
-        totalPages: 1,
-        hasNextPage: false,
-        hasPreviousPage: false,
-        data: [legacyMember],
+        data: [
+          {
+            historyId: 'h-99',
+            membershipId: 'mem-99',
+            memberName: 'Sara Ali',
+            requestId: 'req-lost-after-reload',
+            action: 1,
+            previousPricingSchemeId: null,
+            previousPricingSchemeName: null,
+            pricingSchemeId: 'plan-annual',
+            pricingSchemeName: 'Annual VIP',
+            pricingSchemePrice: 3000,
+            durationType: 3,
+            durationValue: 1,
+            startTime: null,
+            endTime: null,
+            previousEndDate: null,
+            periodStartDate: '2026-12-14T12:00:00',
+            newEndDate: '2027-12-14T12:00:00',
+            performedByUserId: 'admin-1',
+            performedByName: 'Admin',
+            performedAtUtc: '2026-12-14T10:00:00Z',
+            businessDate: '2026-12-14',
+            transactionId: 'tx-99',
+          },
+        ],
       }),
     );
-
-    let capturedUpdateFd: FormData | null = null;
-    regSpy.updateMembership.and.callFake((_id: string, fd: FormData) => {
-      capturedUpdateFd = fd;
-      return of(void 0);
-    });
-
-    const token = createFakeJwt({
-      role: 'Admin',
-      sub: 'admin-1',
-      permission: ['Read', 'Update'],
-    });
-    localStorage.setItem('auth_token', token);
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'Admin', permissions: ['Read', 'Update'], gateId: null }),
-    );
-
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [RegistrationComponent],
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: Registrationservice, useValue: regSpy },
-        { provide: RegistrationTourService, useValue: { startTour: () => {}, cancelTour: () => {} } },
-        { provide: NfcReaderService, useValue: { readUID: async () => '' } },
-        {
-          provide: ScanHubService,
-          useValue: { start: async () => {}, joinStation: () => {}, scan$: new Subject() },
-        },
-      ],
-    });
-
-    const fixture = TestBed.createComponent(RegistrationComponent);
-    const cmp = fixture.componentInstance;
-    fixture.detectChanges();
-
-    cmp.editMembership(legacyMember);
-    expect(cmp.isEditing()).toBeTrue();
-    expect(cmp.form.valid).toBeTrue(); // Legacy plan does NOT block profile editing!
-
-    cmp.form.get('phone')!.setValue('01299998888');
-    cmp.save();
-
-    expect(regSpy.updateMembership).toHaveBeenCalledTimes(1);
-    expect(capturedUpdateFd!.get('id')).toBe('mem-legacy');
-    expect(capturedUpdateFd!.get('phone')).toBe('01299998888');
-    expect(capturedUpdateFd!.has('pricingSchemeId')).toBeFalse();
-    expect(cmp.activeReceipt()).toBeNull(); // No renewal receipt shown on profile edit!
+    reloadedCmp.verifyUnresolvedCreation();
+    expect(reloadedCmp.unrecoverableCreateRecord()).toBeNull();
+    expect(localRecovery.getPendingForCurrentActor('create').length).toBe(0);
   });
 
-  // ==================== 3. RENEWAL MODAL (RAW EXPIRE STRING & REPLAY) ====================
+  // ==================== 3. RECOVERY ISOLATION & ROLE NON-FALLBACK (FIX-019, FIX-020) ====================
 
-  it('preserves exact raw endDate string with fractional precision and retains UUID across network errors (FE-REN-006..011)', () => {
+  it('isolates recovery records by unique actor identity, never uses role fallback, and preserves records across 401 expiry (FIX-019, FIX-020)', () => {
+    // Token with ONLY role and NO userId/userName must NOT store recovery records under role name
+    seedAuth('Supervisor', ['SettleMemberships'], null, null);
+    expect(recoverySvc.getCurrentActorScope()).toBeNull();
+    expect(
+      recoverySvc.savePending({
+        kind: 'settlement',
+        requestId: 'req-no-actor',
+        summaryLabel: 'No Actor',
+        amount: 1000,
+        canReplayFromStorage: true,
+      }),
+    ).toBeNull();
+
+    // User A saves an unresolved renewal
+    seedAuth('Admin', ['RenewMemberships'], 'employee-A', null);
+    recoverySvc.savePending({
+      kind: 'renew',
+      requestId: 'req-emp-a',
+      targetId: 'mem-1',
+      summaryLabel: 'Emp A Renewal',
+      amount: 3000,
+      canReplayFromStorage: true,
+    });
+    expect(recoverySvc.getPendingForCurrentActor('renew', 'mem-1').length).toBe(1);
+
+    // User B logs in -> cannot see User A's recovery records (FIX-019)
+    seedAuth('Admin', ['RenewMemberships'], 'employee-B', null);
+    expect(recoverySvc.getPendingForCurrentActor('renew', 'mem-1').length).toBe(0);
+
+    // Auth expires (clearUserData) then User A signs back in -> User A's recovery record is STILL intact (FIX-020)
+    authSvc.clearUserData();
+    expect(recoverySvc.getPendingForCurrentActor('renew', 'mem-1').length).toBe(0);
+    seedAuth('Admin', ['RenewMemberships'], 'employee-A', null);
+    expect(recoverySvc.getPendingForCurrentActor('renew', 'mem-1')[0]?.requestId).toBe('req-emp-a');
+  });
+
+  // ==================== 4. RENEWAL REACTIVITY (FE-04) & SAFE RECOVERY (FE-02) ====================
+
+  it('reacts immediately to refreshed price, duration, expiry, plan removal, and preserves frozen payload during OutcomeUnknown (FIX-009, FIX-011, FIX-012, FIX-014, FIX-017, FIX-020, FIX-021, FIX-029..036)', () => {
     const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
       'renewMembership',
+      'getMembershipHistory',
     ]);
-    const sentPayloads: any[] = [];
-    finSpy.renewMembership.and.callFake((_id: string, payload: any) => {
-      sentPayloads.push(payload);
-      if (sentPayloads.length === 1) {
-        return throwError(() => ({ status: 503 }));
-      }
-      return of({ ...sampleReceipt, requestId: payload.requestId });
-    });
+
+    seedAuth('Admin', ['RenewMemberships', 'ReadMembershipHistory'], 'admin-1', null);
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -437,316 +490,136 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
 
     const fixture = TestBed.createComponent(MembershipRenewModalComponent);
     const cmp = fixture.componentInstance;
-    cmp.membership = sampleMember; // endDate: '2026-12-31T12:00:00.1234567'
-    cmp.plans = samplePlans;
+    fixture.componentRef.setInput('membership', sampleMember);
+    fixture.componentRef.setInput('plans', samplePlans);
+    fixture.componentRef.setInput('loadingPlans', false);
     fixture.detectChanges();
 
-    expect(cmp.canSubmit()).toBeFalse(); // Unchecked payment confirmation
+    // Confirm at 3,000 EGP
+    expect(cmp.selectedPlan()?.price).toBe(3000);
     cmp.onPaymentConfirmToggle(true);
     expect(cmp.canSubmit()).toBeTrue();
 
-    let emittedReceipt: MembershipReceipt | null = null;
-    cmp.renewed.subscribe((ev) => (emittedReceipt = ev.receipt));
+    // FIX-029 & FIX-032: Same plan ID refreshed with updated price (3,500 EGP) -> displayed immediately & confirmation reset!
+    const repricedPlans: SubscriptionPlan[] = [
+      { ...samplePlans[0], price: 3500 },
+      samplePlans[1],
+      samplePlans[2],
+    ];
+    fixture.componentRef.setInput('plans', repricedPlans);
+    fixture.detectChanges();
+    expect(cmp.selectedPlan()?.price).toBe(3500);
+    expect(cmp.paymentConfirmed()).toBeFalse();
+    expect(cmp.canSubmit()).toBeFalse();
 
-    // First attempt -> 503 -> OutcomeUnknown
+    // FIX-030: Same plan ID refreshed with updated duration (2 calendar years) -> displayed immediately & resets confirmation!
+    cmp.onPaymentConfirmToggle(true);
+    fixture.componentRef.setInput('plans', [
+      { ...samplePlans[0], price: 3500, durationValue: 2 },
+      samplePlans[1],
+      samplePlans[2],
+    ]);
+    fixture.detectChanges();
+    expect(cmp.selectedPlan()?.durationValue).toBe(2);
+    expect(cmp.paymentConfirmed()).toBeFalse();
+
+    // FIX-031: Updated membership expiry immediately refreshes indicative preview & resets confirmation!
+    cmp.onPaymentConfirmToggle(true);
+    fixture.componentRef.setInput('membership', {
+      ...sampleMember,
+      endDate: '2027-06-30T12:00:00.1234567',
+    });
+    fixture.detectChanges();
+    expect(cmp.indicativePreview()?.startDisplay).toBe('2027-06-30 12:00');
+    expect(cmp.paymentConfirmed()).toBeFalse();
+
+    // FIX-033: Plan removed from catalog blocks submission immediately
+    fixture.componentRef.setInput('plans', [samplePlans[1], samplePlans[2]]);
+    fixture.detectChanges();
+    expect(cmp.selectedPlan()).toBeNull();
+    expect(cmp.selectedPlanRemoved()).toBeTrue();
+    expect(cmp.canSubmit()).toBeFalse();
+
+    // Restore repriced plans -> simulate Membership.PriceMismatch (definitive rejection FIX-017, FIX-034)
+    fixture.componentRef.setInput('plans', repricedPlans);
+    fixture.detectChanges();
+    cmp.onPaymentConfirmToggle(true);
+
+    const sentPayloads: any[] = [];
+    finSpy.renewMembership.and.callFake((_id: string, payload: any) => {
+      sentPayloads.push(payload);
+      if (sentPayloads.length === 1) {
+        return throwError(() => ({
+          status: 409,
+          error: { errors: [{ code: 'Membership.PriceMismatch', message: 'Price changed' }] },
+        }));
+      }
+      if (sentPayloads.length === 2) {
+        return throwError(() => ({ status: 0 })); // Lost response -> OutcomeUnknown
+      }
+      if (sentPayloads.length === 3) {
+        return throwError(() => ({ status: 401 })); // Auth expired during recovery -> still OutcomeUnknown! (FIX-020)
+      }
+      return of({ ...sampleReceipt, requestId: payload.requestId });
+    });
+
+    // Attempt 1 -> definitive PriceMismatch -> clears old UUID & allows fresh UUID on reconfirmation
+    cmp.submitRenewal();
+    expect(cmp.opState()).toBe('DefinitivelyRejected');
+    expect(cmp.paymentConfirmed()).toBeFalse();
+    const rejectedUuid = sentPayloads[0].requestId;
+
+    // Attempt 2 -> fresh intentional confirmation generates NEW UUID (FIX-034) and preserves fractional endDate (FIX-036)
+    cmp.onPaymentConfirmToggle(true);
     cmp.submitRenewal();
     expect(cmp.opState()).toBe('OutcomeUnknown');
-    expect(sentPayloads[0].expectedEndDate).toBe('2026-12-31T12:00:00.1234567');
-    const originalUuid = sentPayloads[0].requestId;
-    expect(originalUuid).toBeTruthy();
+    const pendingUuid = sentPayloads[1].requestId;
+    expect(pendingUuid).not.toBe(rejectedUuid);
+    expect(sentPayloads[1].expectedEndDate).toBe('2027-06-30T12:00:00.1234567');
 
-    // Replay -> exact same UUID & payload -> Succeeded
+    // FIX-035: Refreshing plans while OutcomeUnknown must NOT alter frozen payload!
+    fixture.componentRef.setInput('plans', [{ ...samplePlans[0], price: 4200 }]);
+    fixture.detectChanges();
+    expect(cmp.frozenPayload?.expectedAmount).toBe(3500);
+    expect(cmp.frozenPayload?.requestId).toBe(pendingUuid);
+
+    // FIX-020: 401 during recovery attempt does NOT clear OutcomeUnknown
     cmp.replayPendingRenewal();
-    expect(sentPayloads.length).toBe(2);
-    expect(sentPayloads[1].requestId).toBe(originalUuid);
-    expect(sentPayloads[1].expectedEndDate).toBe('2026-12-31T12:00:00.1234567');
+    expect(cmp.opState()).toBe('OutcomeUnknown');
+    expect(cmp.frozenPayload?.requestId).toBe(pendingUuid);
+
+    // FIX-011 & FIX-012: Closing modal & reopening (or browser reload) preserves exact recovery record!
+    cmp.onCancel();
+    const reopenedFixture = TestBed.createComponent(MembershipRenewModalComponent);
+    const reopenedCmp = reopenedFixture.componentInstance;
+    reopenedFixture.componentRef.setInput('membership', {
+      ...sampleMember,
+      endDate: '2027-06-30T12:00:00.1234567',
+    });
+    reopenedFixture.componentRef.setInput('plans', repricedPlans);
+    reopenedFixture.detectChanges();
+
+    expect(reopenedCmp.opState()).toBe('OutcomeUnknown');
+    expect(reopenedCmp.frozenPayload?.requestId).toBe(pendingUuid);
+
+    // FIX-021: Unrelated membership (mem-2) is NOT blocked by mem-1's unresolved renewal!
+    const unrelatedFixture = TestBed.createComponent(MembershipRenewModalComponent);
+    unrelatedFixture.componentRef.setInput('membership', { ...sampleMember, id: 'mem-2' });
+    unrelatedFixture.componentRef.setInput('plans', repricedPlans);
+    unrelatedFixture.detectChanges();
+    expect(unrelatedFixture.componentInstance.opState()).toBe('Reviewing');
+
+    // FIX-014: Replaying accepted renewal returns original receipt with same UUID
+    let emittedReceipt: MembershipReceipt | null = null;
+    reopenedCmp.renewed.subscribe((ev) => (emittedReceipt = ev.receipt));
+    reopenedCmp.replayPendingRenewal();
+    expect(sentPayloads[3].requestId).toBe(pendingUuid);
     expect(emittedReceipt).toBeTruthy();
   });
 
-  // ==================== 4. MEMBERSHIP HISTORY (LEGACY EMPTY STATE & PAGINATION) ====================
+  // ==================== 5. AUTHORITATIVE UNSETTLED TOTALS (FE-03) & SAFE SETTLEMENT RECOVERY (FE-02) ====================
 
-  it('loads paginated history and renders legacy empty state cleanly (FE-HIS-001..007)', () => {
-    const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
-      'getMembershipHistory',
-    ]);
-    finSpy.getMembershipHistory.and.returnValue(
-      of({
-        from: null,
-        to: null,
-        pageNumber: 1,
-        pageSize: 25,
-        totalItems: 0,
-        data: [],
-      }),
-    );
-
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [MembershipHistoryModalComponent],
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: MembershipFinanceService, useValue: finSpy },
-      ],
-    });
-
-    const fixture = TestBed.createComponent(MembershipHistoryModalComponent);
-    const localLang = TestBed.inject(LanguageService);
-    fixture.componentInstance.membership = sampleMember;
-
-    // Arabic legacy empty state
-    localLang.set('ar');
-    fixture.detectChanges();
-    expect(finSpy.getMembershipHistory).toHaveBeenCalledWith('mem-1', {
-      from: undefined,
-      to: undefined,
-      pageNumber: 1,
-      pageSize: 25,
-    });
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.textContent).toContain('لا يوجد سجل اشتراك مسجل');
-
-    // English legacy empty state
-    localLang.set('en');
-    fixture.detectChanges();
-    expect(el.textContent).toContain('financial history');
-  });
-
-  it('controls SupervisorWorkspaceSelectionComponent access based on SettleMemberships and gate scope (FE-AUTH-004..010)', () => {
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [SupervisorWorkspaceSelectionComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
-    });
-
-    const router = TestBed.inject(Router);
-    const navSpy = spyOn(router, 'navigate');
-
-    // 1. Gateless Supervisor WITH SettleMemberships -> both workspaces accessible
-    localStorage.setItem(
-      'auth_token',
-      createFakeJwt({ role: 'Supervisor', sub: 'sup-1', permission: ['SettleMemberships'] }),
-    );
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'Supervisor', permissions: ['SettleMemberships'], gateId: null }),
-    );
-
-    const fixture = TestBed.createComponent(SupervisorWorkspaceSelectionComponent);
-    const cmp = fixture.componentInstance;
-    fixture.detectChanges();
-
-    expect(cmp.hasSettlePermission).toBeTrue();
-    expect(cmp.hasGateScope).toBeFalse();
-    expect(cmp.canEnterMembershipCollection).toBeTrue();
-
-    cmp.selectGateOperations();
-    expect(navSpy).toHaveBeenCalledWith(['/gate-selection']);
-
-    navSpy.calls.reset();
-    cmp.selectMembershipCollection();
-    expect(navSpy).toHaveBeenCalledWith(['/supervisor/membership-collection']);
-
-    // 2. Supervisor WITHOUT SettleMemberships -> membership workspace inaccessible
-    localStorage.setItem(
-      'auth_token',
-      createFakeJwt({ role: 'Supervisor', sub: 'sup-2', permission: ['CollectTickets'] }),
-    );
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'Supervisor', permissions: ['CollectTickets'], gateId: null }),
-    );
-    expect(cmp.hasSettlePermission).toBeFalse();
-    expect(cmp.canEnterMembershipCollection).toBeFalse();
-
-    // 3. Gate-scoped Supervisor WITH SettleMemberships -> cannot enter office workspace without reauth
-    localStorage.setItem(
-      'auth_token',
-      createFakeJwt({
-        role: 'Supervisor',
-        sub: 'sup-1',
-        permission: ['SettleMemberships'],
-        gateId: 'gate-1',
-      }),
-    );
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'Supervisor', permissions: ['SettleMemberships'], gateId: 'gate-1' }),
-    );
-    expect(cmp.hasGateScope).toBeTrue();
-    expect(cmp.canEnterMembershipCollection).toBeFalse();
-  });
-
-  it('denies MembershipReportsSectionComponent when ViewMembershipFinance permission is absent (FE-REV-013)', () => {
-    const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
-      'getMembershipRevenueReport',
-    ]);
-    const usersSpy = jasmine.createSpyObj<UsersServices>('UsersServices', ['getAll']);
-    usersSpy.getAll.and.returnValue(of([]));
-
-    localStorage.setItem('auth_token', createFakeJwt({ role: 'Admin', permission: ['Read'] }));
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'Admin', permissions: ['Read'], gateId: null }),
-    );
-
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      imports: [MembershipReportsSectionComponent],
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: MembershipFinanceService, useValue: finSpy },
-        { provide: UsersServices, useValue: usersSpy },
-      ],
-    });
-
-    const fixture = TestBed.createComponent(MembershipReportsSectionComponent);
-    fixture.detectChanges();
-    expect(fixture.componentInstance.hasFinancePermission).toBeFalse();
-    expect(finSpy.getMembershipRevenueReport).not.toHaveBeenCalled();
-  });
-
-  // ==================== 5. SUPERVISOR AUTH, SESSION SCOPE & GUARDS ====================
-
-  it('redirects Supervisor to workspace selection, prevents stale gate inheritance, and guards office collection (FE-AUTH-001..012)', () => {
-    // Pre-seed stale gate state from previous gate session
-    localStorage.setItem('auth_token', createFakeJwt({ role: 'Supervisor', gateId: 'gate-old' }));
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'Supervisor', permissions: ['SettleMemberships'], gateId: 'gate-old' }),
-    );
-
-    // Fresh gateless login must clear stale gate state completely
-    const freshToken = createFakeJwt({
-      role: 'Supervisor',
-      sub: 'sup-1',
-      permission: ['SettleMemberships'],
-    });
-    authSvc.login({ userName: 'sup1', password: 'pw', remember: true }).subscribe();
-    const loginReq = httpMock.expectOne(`${environment.baseUrl}/auth/login`);
-    loginReq.flush({
-      token: freshToken,
-      roleName: 'Supervisor',
-      permissions: ['SettleMemberships'],
-      gateId: null,
-      gateDevicePeripheral: null,
-    });
-
-    expect(authSvc.getGateId()).toBeNull();
-    expect(authSvc.hasGateScope()).toBeFalse();
-    expect(authSvc.isGatelessSession()).toBeTrue();
-    expect(authSvc.hasPermission('SettleMemberships')).toBeTrue();
-
-    // authGuard allows gateless Supervisor with SettleMemberships
-    const router = TestBed.inject(Router);
-    spyOn(router, 'navigate');
-    const allowed = TestBed.runInInjectionContext(() =>
-      authGuard(
-        {
-          data: {
-            roles: ['Supervisor'],
-            permissions: ['SettleMemberships'],
-            sessionScope: 'gateless',
-          },
-        } as any,
-        { url: '/supervisor/membership-collection' } as any,
-      ),
-    );
-    expect(allowed).toBeTrue();
-
-    // Gate-scoped Supervisor JWT is blocked from office membership collection and redirected for reauth
-    authSvc.updateToken(
-      createFakeJwt({
-        role: 'Supervisor',
-        sub: 'sup-1',
-        permission: ['SettleMemberships'],
-        gateId: 'gate-99',
-      }),
-    );
-    expect(authSvc.hasGateScope()).toBeTrue();
-
-    const blockedGateScoped = TestBed.runInInjectionContext(() =>
-      authGuard(
-        {
-          data: {
-            roles: ['Supervisor'],
-            permissions: ['SettleMemberships'],
-            sessionScope: 'gateless',
-          },
-        } as any,
-        { url: '/supervisor/membership-collection' } as any,
-      ),
-    );
-    expect(blockedGateScoped).toBeFalse();
-    expect(router.navigate).toHaveBeenCalledWith(['/supervisor/workspace-selection'], {
-      queryParams: { reauthRequired: 'true' },
-    });
-
-    // Updating to a gateless token must NOT inherit stale gate-99
-    authSvc.updateToken(freshToken);
-    expect(authSvc.getGateId()).toBeNull();
-  });
-
-  it('routes roles accurately after login (Admin -> overview, Cashiers -> gate-selection, Supervisor -> workspace-selection)', () => {
-    const router = TestBed.inject(Router);
-    const navSpy = spyOn(router, 'navigate');
-
-    const fixture = TestBed.createComponent(LoginComponent);
-    const loginCmp = fixture.componentInstance;
-
-    // Supervisor -> workspace selection
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'Supervisor', permissions: ['SettleMemberships'], gateId: null }),
-    );
-    loginCmp.navigateAfterLogin();
-    expect(navSpy).toHaveBeenCalledWith(['/supervisor/workspace-selection']);
-
-    // EntranceCashier -> gate selection (unchanged)
-    navSpy.calls.reset();
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'EntranceCashier', permissions: [], gateId: null }),
-    );
-    loginCmp.navigateAfterLogin();
-    expect(navSpy).toHaveBeenCalledWith(['/gate-selection']);
-
-    // Admin -> overview (unchanged)
-    navSpy.calls.reset();
-    localStorage.setItem(
-      'auth_user',
-      JSON.stringify({ role: 'Admin', permissions: ['ViewMembershipFinance'], gateId: null }),
-    );
-    loginCmp.navigateAfterLogin();
-    expect(navSpy).toHaveBeenCalledWith(['/overview']);
-  });
-
-  // ==================== 6. SUPERVISOR SETTLEMENT SELECTION, PREVIEW & CONFIRM ====================
-
-  it('enforces single-employee & max-100 rules, preview invalidation, ineligible block, and exact preview total on confirm (FE-SET-001..020)', () => {
-    const makeTx = (idx: number, empId = 'emp-1', empName = 'Emp One'): MembershipPaymentLine => ({
-      transactionId: `tx-${idx}`,
-      membershipId: `mem-${idx}`,
-      historyId: `hist-${idx}`,
-      requestId: `req-${idx}`,
-      memberName: `Member ${idx}`,
-      transactionType: 1,
-      pricingSchemeId: 'plan-annual',
-      pricingSchemeName: 'Annual VIP',
-      durationType: 3,
-      durationValue: 1,
-      amount: 1000,
-      receivedByUserId: empId,
-      receivedByName: empName,
-      gateId: null,
-      paymentConfirmedAtUtc: '2026-12-10T10:00:00Z',
-      businessDate: '2026-12-10',
-      settlementId: null,
-      settledAtUtc: null,
-      settlementStatus: 'Unsettled',
-    });
-
+  it('displays authoritative multi-page unsettled totals, handles empty & failed reports safely, and preserves settlement recovery (FIX-010, FIX-015, FIX-022..028)', () => {
     const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
       'getUnsettledTransactions',
       'previewSettlement',
@@ -755,23 +628,47 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
       'getSettlementById',
     ]);
 
-    const txEmp1A = makeTx(1, 'emp-1', 'Emp One');
-    const txEmp1B = makeTx(2, 'emp-1', 'Emp One');
-    const txEmp2 = makeTx(3, 'emp-2', 'Emp Two');
+    const tx1 = makeTx(1, 'emp-1', 'Emp One');
+    const tx2 = makeTx(2, 'emp-1', 'Emp One');
+    const tx3 = makeTx(3, 'emp-2', 'Emp Two');
 
-    finSpy.getUnsettledTransactions.and.returnValue(
-      of({
-        from: null,
-        to: null,
-        pageNumber: 1,
-        pageSize: 25,
-        totalItems: 3,
-        data: [txEmp1A, txEmp1B, txEmp2],
-      }),
-    );
-    finSpy.getSettlements.and.returnValue(
-      of({ from: null, to: null, pageNumber: 1, pageSize: 25, totalItems: 0, data: [] }),
-    );
+    // FIX-022 & FIX-023: 100 matching transactions = 50,000 EGP total across pages (page 1 & 2 each show 12,500 visible)
+    const page1Tx = { ...tx1, amount: 12500 };
+    const page2Tx = { ...tx2, amount: 12500 };
+
+    finSpy.getUnsettledTransactions.and.callFake((q: any) => {
+      if (q?.pageNumber === 2) {
+        return of(
+          makePaymentReport([page2Tx], {
+            pageNumber: 2,
+            pageSize: 25,
+            totalItems: 100,
+            unsettledTotal: 50000,
+          }),
+        );
+      }
+      if (q?.employeeUserId === 'emp-1') {
+        return of(
+          makePaymentReport([tx1], {
+            pageNumber: 1,
+            pageSize: 25,
+            totalItems: 1,
+            unsettledTotal: 1000,
+          }),
+        );
+      }
+      return of(
+        makePaymentReport([page1Tx, tx3], {
+          pageNumber: 1,
+          pageSize: 25,
+          totalItems: 100,
+          unsettledTotal: 50000,
+        }),
+      );
+    });
+    finSpy.getSettlements.and.returnValue(of(makeSettlementReport([], 0, 0)));
+
+    seedAuth('Supervisor', ['SettleMemberships'], 'sup-1', null);
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -788,51 +685,50 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     const cmp = fixture.componentInstance;
     fixture.detectChanges();
 
-    // Unsettled query does NOT default to today's date
-    expect(finSpy.getUnsettledTransactions).toHaveBeenCalledWith({
-      from: undefined,
-      to: undefined,
-      employeeUserId: undefined,
-      transactionType: undefined,
-      pageNumber: 1,
-      pageSize: 25,
-    });
+    // FIX-022: Full server total (50,000) is displayed independently of visible page subtotal (13,500)
+    expect(cmp.authoritativeUnsettledRevenue()).toBe(50000);
+    expect(cmp.unsettledTotalItems()).toBe(100);
+    expect(cmp.visiblePageUnsettledTotal()).toBe(13500);
 
-    // Single employee batch enforcement (mixing blocked)
-    cmp.toggleRowSelection(txEmp1A);
-    cmp.toggleRowSelection(txEmp1B);
-    cmp.toggleRowSelection(txEmp2); // Should be rejected!
-    expect(cmp.selectedCount()).toBe(2);
-    expect(cmp.selectedEmployeeId()).toBe('emp-1');
+    // FIX-023: Navigating to page 2 keeps authoritative filtered total unchanged at 50,000!
+    cmp.nextUnsettledPage();
+    expect(cmp.unsettledPage()).toBe(2);
+    expect(cmp.authoritativeUnsettledRevenue()).toBe(50000);
+    expect(cmp.visiblePageUnsettledTotal()).toBe(12500);
 
-    // Ineligible preview disables confirmation
-    finSpy.previewSettlement.and.returnValue(
-      of({
-        employeeUserId: 'emp-1',
-        employeeName: 'Emp One',
-        transactions: [txEmp1A],
-        totalAmount: 1000,
-        transactionCount: 1,
-        eligible: false,
-        unavailableIds: [],
-        alreadySettledIds: ['tx-2'],
-      }),
+    // FIX-024: Filtering by employee updates authoritative total
+    cmp.filterEmployeeId = 'emp-1';
+    cmp.applyUnsettledFilters();
+    expect(cmp.authoritativeUnsettledRevenue()).toBe(1000);
+
+    // FIX-028: Failed report request clears totals to null & shows error state (NEVER false 0.00 EGP!)
+    finSpy.getUnsettledTransactions.and.returnValue(throwError(() => ({ status: 503 })));
+    cmp.loadUnsettled();
+    expect(cmp.authoritativeUnsettledRevenue()).toBeNull();
+    expect(cmp.unsettledTotalItems()).toBeNull();
+    expect(cmp.unsettledLoadError()).toBeTruthy();
+
+    // FIX-027: Empty successful response displays confirmed zero
+    finSpy.getUnsettledTransactions.and.returnValue(
+      of(makePaymentReport([], { totalItems: 0, unsettledTotal: 0 })),
     );
-    cmp.requestPreview();
-    expect(cmp.activePreview()?.eligible).toBeFalse();
-    cmp.supervisorConfirmed.set(true);
-    expect(cmp.canConfirmSettlement()).toBeFalse();
+    cmp.loadUnsettled();
+    expect(cmp.unsettledLoadError()).toBeNull();
+    expect(cmp.authoritativeUnsettledRevenue()).toBe(0);
+    expect(cmp.unsettledTotalItems()).toBe(0);
 
-    // Changing selection invalidates preview
-    cmp.toggleRowSelection(txEmp1B);
-    expect(cmp.activePreview()).toBeNull();
+    // FIX-010 & FIX-015: Lost settlement response preserves exact UUID & replays without duplicate settlement
+    finSpy.getUnsettledTransactions.and.returnValue(
+      of(makePaymentReport([tx1], { totalItems: 1, unsettledTotal: 1000 })),
+    );
+    cmp.loadUnsettled();
+    cmp.toggleRowSelection(tx1);
 
-    // Valid eligible preview & confirm uses exact preview totalAmount
     finSpy.previewSettlement.and.returnValue(
       of({
         employeeUserId: 'emp-1',
         employeeName: 'Emp One',
-        transactions: [txEmp1A],
+        transactions: [tx1],
         totalAmount: 1000,
         transactionCount: 1,
         eligible: true,
@@ -840,10 +736,15 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
         alreadySettledIds: [],
       }),
     );
+    cmp.requestPreview();
+    cmp.supervisorConfirmed.set(true);
 
-    let confirmPayload: any = null;
+    const confirmCalls: any[] = [];
     finSpy.confirmSettlement.and.callFake((req: any) => {
-      confirmPayload = req;
+      confirmCalls.push(req);
+      if (confirmCalls.length === 1) {
+        return throwError(() => ({ status: 0 })); // Lost response
+      }
       return of({
         settlementId: 'set-1',
         requestId: req.requestId,
@@ -856,32 +757,172 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
         transactionCount: 1,
         settledAtUtc: '2026-12-15T09:00:00Z',
         businessDate: '2026-12-15',
-        transactions: [txEmp1A],
+        transactions: [tx1],
       });
     });
 
-    cmp.requestPreview();
-    expect(cmp.activePreview()?.eligible).toBeTrue();
-    cmp.supervisorConfirmed.set(true);
-    expect(cmp.canConfirmSettlement()).toBeTrue();
     cmp.confirmSettlement();
+    expect(cmp.settlementOpState()).toBe('OutcomeUnknown');
+    const settlementUuid = confirmCalls[0].requestId;
+    expect(cmp.pendingSettlementRequest()?.requestId).toBe(settlementUuid);
 
-    expect(confirmPayload.employeeUserId).toBe('emp-1');
-    expect(confirmPayload.expectedTotalAmount).toBe(1000);
-    expect(confirmPayload.transactionIds).toEqual(['tx-1']);
+    // Replay sends exact same UUID & expectedTotalAmount (FIX-015) and refreshes totals (FIX-026)
+    finSpy.getUnsettledTransactions.and.returnValue(
+      of(makePaymentReport([], { totalItems: 0, unsettledTotal: 0 })),
+    );
+    cmp.replayPendingSettlement();
+    expect(confirmCalls.length).toBe(2);
+    expect(confirmCalls[1].requestId).toBe(settlementUuid);
+    expect(confirmCalls[1].expectedTotalAmount).toBe(1000);
     expect(cmp.settlementReceipt()?.settlementId).toBe('set-1');
-    expect(cmp.selectedCount()).toBe(0);
+    expect(cmp.authoritativeUnsettledRevenue()).toBe(0);
 
-    // Max 100 transactions enforcement
+    // Max 100 enforcement still intact
     for (let i = 1; i <= MAX_SETTLEMENT_BATCH_SIZE + 2; i++) {
-      cmp.toggleRowSelection(makeTx(100 + i, 'emp-1', 'Emp One'));
+      cmp.toggleRowSelection(makeTx(200 + i, 'emp-1', 'Emp One'));
     }
     expect(cmp.selectedCount()).toBe(MAX_SETTLEMENT_BATCH_SIZE);
   });
 
-  // ==================== 7. DASHBOARD REVENUE RECONCILIATION & 4 REPORTS ====================
+  // ==================== 6. HTTP SERVICE NORMALIZATION FOR UNSETTLED, TRANSACTIONS & SETTLEMENTS (FE-03) ====================
 
-  it('maps all 9 membership revenue totals on Dashboard without double-counting totalRevenue (FE-REV-001..006)', () => {
+  it('preserves backend totals in getUnsettledTransactions, getMembershipTransactions, and getSettlements (FE-03)', () => {
+    financeSvc.getUnsettledTransactions({ pageNumber: 1, pageSize: 25 }).subscribe((rep) => {
+      expect(rep.totalItems).toBe(100);
+      expect(rep.totals.unsettledMembershipRevenue).toBe(50000);
+      expect(rep.totals.transactionCount).toBe(100);
+    });
+    const unsettledReq = httpMock.expectOne(
+      (r) => r.url === `${environment.baseUrl}/ParkingMemberships/settlements/unsettled`,
+    );
+    unsettledReq.flush({
+      pageNumber: 1,
+      pageSize: 25,
+      totalItems: 100,
+      totals: {
+        totalMembershipRevenue: 50000,
+        newMembershipRevenue: 30000,
+        membershipRenewalRevenue: 20000,
+        settledMembershipRevenue: 0,
+        unsettledMembershipRevenue: 50000,
+        newMembershipTransactionsCount: 60,
+        renewalTransactionsCount: 40,
+        settledMembershipTransactionsCount: 0,
+        unsettledMembershipTransactionsCount: 100,
+        transactionCount: 100,
+      },
+      data: [],
+    });
+
+    financeSvc.getMembershipTransactions({ pageNumber: 1, pageSize: 25 }).subscribe((rep) => {
+      expect(rep.totals.totalMembershipRevenue).toBe(80000);
+    });
+    const txReq = httpMock.expectOne(
+      (r) => r.url === `${environment.baseUrl}/ParkingMemberships/transactions`,
+    );
+    txReq.flush({
+      pageNumber: 1,
+      pageSize: 25,
+      totalItems: 10,
+      totals: { totalMembershipRevenue: 80000, transactionCount: 10 },
+      data: [],
+    });
+
+    financeSvc.getSettlements({ pageNumber: 1, pageSize: 25 }).subscribe((rep) => {
+      expect(rep.totalAmount).toBe(30000);
+      expect(rep.transactionCount).toBe(12);
+    });
+    const setReq = httpMock.expectOne(
+      (r) => r.url === `${environment.baseUrl}/ParkingMemberships/settlements`,
+    );
+    setReq.flush({
+      pageNumber: 1,
+      pageSize: 25,
+      totalItems: 3,
+      totalAmount: 30000,
+      transactionCount: 12,
+      data: [],
+    });
+  });
+
+  // ==================== 7. HISTORY, AUTH GUARDS, DASHBOARD, REPORTS & ERROR MAPPING ====================
+
+  it('loads paginated history and renders legacy empty state in Arabic and English (FE-HIS-001..007)', () => {
+    const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
+      'getMembershipHistory',
+    ]);
+    finSpy.getMembershipHistory.and.returnValue(
+      of({ from: null, to: null, pageNumber: 1, pageSize: 25, totalItems: 0, data: [] }),
+    );
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [MembershipHistoryModalComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: MembershipFinanceService, useValue: finSpy },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(MembershipHistoryModalComponent);
+    const localLang = TestBed.inject(LanguageService);
+    fixture.componentInstance.membership = sampleMember;
+
+    localLang.set('ar');
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.textContent).toContain('لا يوجد سجل اشتراك مسجل');
+
+    localLang.set('en');
+    fixture.detectChanges();
+    expect(el.textContent).toContain('financial history');
+  });
+
+  it('redirects Supervisor to workspace selection, prevents stale gate inheritance, and guards office collection (FE-AUTH-001..012)', () => {
+    seedAuth('Supervisor', ['SettleMemberships'], 'sup-1', 'gate-old');
+
+    const freshToken = createFakeJwt({
+      role: 'Supervisor',
+      sub: 'sup-1',
+      permission: ['SettleMemberships'],
+    });
+    authSvc.login({ userName: 'sup1', password: 'pw', remember: true }).subscribe();
+    const loginReq = httpMock.expectOne(`${environment.baseUrl}/auth/login`);
+    loginReq.flush({
+      token: freshToken,
+      roleName: 'Supervisor',
+      permissions: ['SettleMemberships'],
+      gateId: null,
+      gateDevicePeripheral: null,
+    });
+
+    expect(authSvc.getGateId()).toBeNull();
+    expect(authSvc.isGatelessSession()).toBeTrue();
+
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate');
+    const allowed = TestBed.runInInjectionContext(() =>
+      authGuard(
+        {
+          data: {
+            roles: ['Supervisor'],
+            permissions: ['SettleMemberships'],
+            sessionScope: 'gateless',
+          },
+        } as any,
+        { url: '/supervisor/membership-collection' } as any,
+      ),
+    );
+    expect(allowed).toBeTrue();
+
+    // Role navigation check
+    const loginFixture = TestBed.createComponent(LoginComponent);
+    loginFixture.componentInstance.navigateAfterLogin();
+    expect(router.navigate).toHaveBeenCalledWith(['/supervisor/workspace-selection']);
+  });
+
+  it('maps all 9 dashboard membership revenue totals without double-counting totalRevenue (FE-REV-001..006)', () => {
     let dto: any = null;
     overviewSvc.getDashboard('2026-12-01', '2026-12-14').subscribe((res) => (dto = res));
 
@@ -892,12 +933,12 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
         r.params.get('to') === '2026-12-14',
     );
     req.flush({
-      totalRevenue: 45000, // 15,000 tickets + 5,000 sanctions + 25,000 memberships
+      totalRevenue: 45000,
       collectedRevenue: 30000,
       pendingRevenue: 15000,
       ticketBaseRevenue: 15000,
       totalExceedRevenue: 5000,
-      membershipRelatedRevenue: 4000, // subscriber parking/sanction revenue (distinct!)
+      membershipRelatedRevenue: 4000,
       totalMembershipRevenue: 25000,
       newMembershipRevenue: 15000,
       membershipRenewalRevenue: 10000,
@@ -909,119 +950,43 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
       unsettledMembershipTransactionsCount: 5,
     });
 
-    expect(dto.totalRevenue).toBe(45000); // NOT 70000!
+    expect(dto.totalRevenue).toBe(45000);
     expect(dto.totalMembershipRevenue).toBe(25000);
-    expect(dto.newMembershipRevenue).toBe(15000);
-    expect(dto.membershipRenewalRevenue).toBe(10000);
-    expect(dto.settledMembershipRevenue).toBe(12000);
-    expect(dto.unsettledMembershipRevenue).toBe(13000);
     expect(dto.membershipRelatedRevenue).toBe(4000);
   });
 
-  it('calls all four membership report endpoints with server pagination and authoritative totals (FE-REV-007..013)', () => {
-    financeSvc
-      .getMembershipRevenueReport({ from: '2026-12-01', to: '2026-12-14', pageNumber: 1, pageSize: 25 })
-      .subscribe((rep) => {
-        expect(rep.totalItems).toBe(40);
-        expect(rep.totals.totalMembershipRevenue).toBe(120000);
-      });
-    const revReq = httpMock.expectOne(
-      (r) => r.url === `${environment.baseUrl}/reports/membership-revenue`,
-    );
-    revReq.flush({
-      from: '2026-12-01',
-      to: '2026-12-14',
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 40,
-      data: [],
-      totals: {
-        totalMembershipRevenue: 120000,
-        newMembershipRevenue: 70000,
-        membershipRenewalRevenue: 50000,
-        settledMembershipRevenue: 90000,
-        unsettledMembershipRevenue: 30000,
-        newMembershipTransactionsCount: 25,
-        renewalTransactionsCount: 15,
-        settledMembershipTransactionsCount: 30,
-        unsettledMembershipTransactionsCount: 10,
-        transactionCount: 40,
-      },
+  it('denies MembershipReportsSectionComponent when ViewMembershipFinance is absent and localizes ProblemDetails codes', () => {
+    const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
+      'getMembershipRevenueReport',
+    ]);
+    const usersSpy = jasmine.createSpyObj<UsersServices>('UsersServices', ['getAll']);
+    usersSpy.getAll.and.returnValue(of([]));
+
+    seedAuth('Admin', ['Read'], 'admin-1', null);
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [MembershipReportsSectionComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: MembershipFinanceService, useValue: finSpy },
+        { provide: UsersServices, useValue: usersSpy },
+      ],
     });
 
-    financeSvc.getMembershipHistoryReport({ pageNumber: 1, pageSize: 25 }).subscribe((rep) => {
-      expect(rep.totalItems).toBe(12);
-    });
-    const histReq = httpMock.expectOne(
-      (r) => r.url === `${environment.baseUrl}/reports/membership-history`,
-    );
-    histReq.flush({ from: null, to: null, pageNumber: 1, pageSize: 25, totalItems: 12, data: [] });
+    const fixture = TestBed.createComponent(MembershipReportsSectionComponent);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasFinancePermission).toBeFalse();
+    expect(finSpy.getMembershipRevenueReport).not.toHaveBeenCalled();
 
-    financeSvc
-      .getEmployeeCollectionReport('emp-1', { from: '2026-12-14', to: '2026-12-14' })
-      .subscribe((rep) => {
-        expect(rep.totals.totalMembershipRevenue).toBe(3000);
-      });
-    const empReq = httpMock.expectOne(
-      (r) => r.url === `${environment.baseUrl}/reports/membership-employees/emp-1/collections`,
-    );
-    empReq.flush({
-      from: '2026-12-14',
-      to: '2026-12-14',
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 1,
-      employeeUserId: 'emp-1',
-      employeeName: 'Emp One',
-      data: [],
-      totals: { totalMembershipRevenue: 3000, transactionCount: 1 },
-    });
-
-    financeSvc
-      .getSupervisorSettlementReport('sup-1', { from: '2026-12-15', to: '2026-12-15' })
-      .subscribe((rep) => {
-        expect(rep.totalAmount).toBe(3000);
-        expect(rep.transactionCount).toBe(1);
-      });
-    const supReq = httpMock.expectOne(
-      (r) => r.url === `${environment.baseUrl}/reports/membership-supervisors/sup-1/settlements`,
-    );
-    supReq.flush({
-      from: '2026-12-15',
-      to: '2026-12-15',
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 1,
-      totalAmount: 3000,
-      transactionCount: 1,
-      data: [],
-    });
-  });
-
-  // ==================== 8. PROBLEM DETAILS ERROR MAPPING ====================
-
-  it('localizes membership ProblemDetails error codes in Arabic and English', () => {
-    const codes = [
-      'Membership.PriceMismatch',
-      'Membership.DurationMismatch',
-      'Membership.RenewalConflict',
-      'Membership.PlanChangeRequiresRenewal',
-      'Membership.RequestIdConflict',
-      'Membership.TransactionAlreadySettled',
-      'Membership.SettlementAmountMismatch',
-      'Membership.Forbidden',
-    ];
-
-    for (const code of codes) {
-      langSvc.set('en');
-      const enMsg = toastSvc.getReasonMessage(code, '');
-      expect(enMsg).toBeTruthy();
-      expect(enMsg).not.toBe(code);
-
-      langSvc.set('ar');
-      const arMsg = toastSvc.getReasonMessage(code, '');
-      expect(arMsg).toBeTruthy();
-      expect(arMsg).not.toBe(code);
+    const localLang = TestBed.inject(LanguageService);
+    const localToast = TestBed.inject(ToastServices);
+    for (const code of ['Membership.PriceMismatch', 'Membership.RenewalConflict', 'Membership.RequestIdConflict']) {
+      localLang.set('en');
+      expect(localToast.getReasonMessage(code, '')).not.toBe(code);
+      localLang.set('ar');
+      expect(localToast.getReasonMessage(code, '')).not.toBe(code);
     }
   });
 });

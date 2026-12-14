@@ -54,7 +54,7 @@
     </div>
 
     <!-- Collect today + summary -->
-    <div class="p-2 d-flex flex-column gap-2 border-top bg-soft">
+    <div class="p-2 d-flex flex-column gap-2 border-top bg-soft exit-collect-slot">
       <button
         class="btn btn-collect-today"
         type="button"
@@ -155,13 +155,15 @@
               <tr *ngFor="let d of collectSummary?.ticketCollectDetails">
                 <td class="mono x-small">
                   <div class="d-flex flex-column">
-                    <span>{{ d.ticketNumber }}</span>
-                    <span class="text-muted" style="font-size: 8px">{{
+                    <span class="fw-semibold text-navy">{{ d.ticketNumber || '--' }}</span>
+                    <span class="text-muted receipt-sub-time" dir="ltr">{{
                       d.collectedAt | date: 'shortTime'
                     }}</span>
                   </div>
                 </td>
-                <td class="mono text-end align-middle x-small">{{ d.price | number: '1.0-2' }}</td>
+                <td class="mono text-end align-middle x-small fw-bold text-success">
+                  {{ d.price | number: '1.0-2' }}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -182,13 +184,15 @@
               <tr *ngFor="let d of exceedCollectSummary?.ticketExceedCollectDetails">
                 <td class="mono x-small">
                   <div class="d-flex flex-column">
-                    <span>{{ d.ticketUniqueCode || d.ticketIdSnapshot }}</span>
-                    <span class="text-muted" style="font-size: 8px">{{
+                    <span class="fw-semibold text-navy">{{
+                      d.ticketUniqueCode || d.ticketIdSnapshot || '--'
+                    }}</span>
+                    <span class="text-muted receipt-sub-time" dir="ltr">{{
                       d.supervisorCollectedAt | date: 'shortTime'
                     }}</span>
                   </div>
                 </td>
-                <td class="mono text-end align-middle x-small">
+                <td class="mono text-end align-middle x-small fw-bold text-success">
                   {{ d.exceedAmount | number: '1.0-2' }}
                 </td>
               </tr>

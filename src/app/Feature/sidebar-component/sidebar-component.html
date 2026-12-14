@@ -18,6 +18,17 @@
       </span>
     </a>
 
+    <a
+      class="brand-collapsed"
+      routerLink="/"
+      *ngIf="collapsed && !isMobile"
+      dir="ltr"
+      title="NPark"
+      aria-label="NPark"
+    >
+      <img src="/assets/image/niletronix-icon.png" alt="NPark" class="brand-emblem-collapsed" />
+    </a>
+
     <!-- Toggle Button (Admin on desktop, or close button on mobile drawer) -->
     <button
       *ngIf="isMobile || isAdmin"

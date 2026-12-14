@@ -20,8 +20,9 @@
               <span class="gate-label">{{ t('gate') }}</span>
               <span class="gate-value">{{ gatePeripheral?.gateNumber }}</span>
             </span>
-            <span class="badge bg-warning text-dark ms-2" *ngIf="isSupervisor">
-              <i class="fa-solid fa-shield-halved me-1"></i>{{ t('supervisor_mode') }}
+            <span class="supervisor-mode-pill" *ngIf="isSupervisor">
+              <i class="fa-solid fa-shield-halved"></i>
+              <span>{{ t('supervisor_mode') }}</span>
             </span>
           </h1>
           <p class="page-subtitle mb-0 text-truncate">{{ t('ticketsExit') }}</p>
@@ -53,7 +54,7 @@
     </div>
   </div>
 
-  <div class="gate-flow-panel mb-3">
+  <div class="gate-flow-panel mb-3" *ngIf="!isSupervisor">
     <div class="gate-quick-strip">
       <div class="gate-strip-section gate-strip-info">
         <div class="gate-connection-line">
@@ -112,10 +113,82 @@
     </div>
   </div>
 
+  <!-- Supervisor Collection Summary Strip (Supervisor Only) -->
+  <div class="supervisor-collection-bar mb-3 fade-in-down" *ngIf="isSupervisor">
+    <div class="supervisor-bar-metrics">
+      <div class="supervisor-kpi-card supervisor-kpi-card--emerald">
+        <div class="supervisor-kpi-icon supervisor-kpi-icon--emerald">
+          <i class="fa-solid fa-coins"></i>
+        </div>
+        <div class="supervisor-kpi-content">
+          <span class="supervisor-kpi-label">{{ t('total_fees_today') }}</span>
+          <strong class="supervisor-kpi-value mono">
+            {{ totalPriceToday | number: '1.0-2' }}
+            <span class="supervisor-kpi-unit">{{ t('egp') }}</span>
+          </strong>
+        </div>
+      </div>
+
+      <div class="supervisor-kpi-card supervisor-kpi-card--navy">
+        <div class="supervisor-kpi-icon supervisor-kpi-icon--navy">
+          <i class="fa-solid fa-receipt"></i>
+        </div>
+        <div class="supervisor-kpi-content">
+          <span class="supervisor-kpi-label">{{ t('ticketsExit') }}</span>
+          <strong class="supervisor-kpi-value mono">{{ filtered.length }}</strong>
+        </div>
+      </div>
+
+      <div class="supervisor-kpi-card supervisor-kpi-card--crimson">
+        <div class="supervisor-kpi-icon supervisor-kpi-icon--crimson">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+        </div>
+        <div class="supervisor-kpi-content">
+          <span class="supervisor-kpi-label">{{ t('sanctions') }}</span>
+          <strong class="supervisor-kpi-value mono">{{ allSanctions.length }}</strong>
+        </div>
+      </div>
+
+      <div
+        class="supervisor-kpi-card supervisor-kpi-card--slate"
+        *ngIf="gatePeripheral?.gateNumber as gateNumber"
+      >
+        <div class="supervisor-kpi-icon supervisor-kpi-icon--slate">
+          <i class="fa-solid fa-door-open"></i>
+        </div>
+        <div class="supervisor-kpi-content">
+          <span class="supervisor-kpi-label">{{ t('gate_number') }}</span>
+          <strong class="supervisor-kpi-value mono">{{ gateNumber }}</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="supervisor-bar-action" *ngIf="!collectSummary && !exceedCollectSummary">
+      <button
+        class="btn supervisor-collect-cta"
+        type="button"
+        (click)="onCollectClick()"
+        [disabled]="collectLoading || supervisorCollectLoading"
+      >
+        <span
+          *ngIf="!collectLoading && !supervisorCollectLoading"
+          class="d-inline-flex align-items-center justify-content-center gap-2"
+        >
+          <i class="fa-solid fa-sack-dollar"></i>
+          <span>{{ t('collectAllToday') }}</span>
+        </span>
+        <span
+          *ngIf="collectLoading || supervisorCollectLoading"
+          class="spinner-border spinner-border-sm"
+        ></span>
+      </button>
+    </div>
+  </div>
+
   <!-- Responsive workspace grid -->
-  <div class="exit-workspace-grid">
+  <div class="exit-workspace-grid" [class.supervisor-exit-workspace]="isSupervisor">
     <!-- Block 1: Gate Devices -->
-    <div class="exit-workspace-panel gate-devices-panel">
+    <div class="exit-workspace-panel gate-devices-panel" *ngIf="!isSupervisor">
       <app-exit-gate-devices-block-component
         [gatePeripheral]="gatePeripheral"
         [scannedFile]="scannedFile"
@@ -130,7 +203,7 @@
     </div>
 
     <!-- Block 2: Exit Validation -->
-    <div class="exit-workspace-panel validation-panel">
+    <div class="exit-workspace-panel validation-panel" *ngIf="!isSupervisor">
       <app-exit-validation-block-component
         [detectedVehicleNumber]="detectedVehicleNumber"
         [lprListening]="lprSignalRConnected"

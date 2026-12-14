@@ -65,22 +65,22 @@ export class MembershipFinanceService {
 
   getMembershipTransactions(
     query: MembershipTransactionsQuery = {},
-  ): Observable<MembershipReportPage<MembershipPaymentLine>> {
+  ): Observable<MembershipPaymentReport> {
     const params = this.buildTransactionsParams(query);
     return this.http
       .get<any>(`${this.membershipsBase}/transactions`, { params })
-      .pipe(map((res) => this.normalizeReportPage(res, (item) => this.normalizePaymentLine(item))));
+      .pipe(map((res) => this.normalizePaymentReport(res)));
   }
 
   // ==================== SUPERVISOR SETTLEMENT ====================
 
   getUnsettledTransactions(
     query: MembershipTransactionsQuery = {},
-  ): Observable<MembershipReportPage<MembershipPaymentLine>> {
+  ): Observable<MembershipPaymentReport> {
     const params = this.buildTransactionsParams(query);
     return this.http
       .get<any>(`${this.membershipsBase}/settlements/unsettled`, { params })
-      .pipe(map((res) => this.normalizeReportPage(res, (item) => this.normalizePaymentLine(item))));
+      .pipe(map((res) => this.normalizePaymentReport(res)));
   }
 
   previewSettlement(
@@ -105,15 +105,11 @@ export class MembershipFinanceService {
 
   getSettlements(
     query: MembershipSettlementsQuery = {},
-  ): Observable<MembershipReportPage<MembershipSettlementResult>> {
+  ): Observable<MembershipSettlementReport> {
     const params = this.buildSettlementsParams(query);
     return this.http
       .get<any>(`${this.membershipsBase}/settlements`, { params })
-      .pipe(
-        map((res) =>
-          this.normalizeReportPage(res, (item) => this.normalizeSettlementResult(item)),
-        ),
-      );
+      .pipe(map((res) => this.normalizeSettlementReport(res)));
   }
 
   getSettlementById(settlementId: string): Observable<MembershipSettlementResult> {

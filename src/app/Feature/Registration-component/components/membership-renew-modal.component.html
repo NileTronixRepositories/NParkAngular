@@ -40,7 +40,7 @@
       <!-- Read-only Current Member Identity -->
       <div class="member-summary-box mb-3">
         <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-          <strong class="text-dark">{{ membership.name }}</strong>
+          <strong class="text-dark">{{ membership().name }}</strong>
           <span
             class="mf-status-pill"
             [ngClass]="isExpired() ? 'mf-status-pill--expired' : 'mf-status-pill--active'"
@@ -56,11 +56,11 @@
         <div class="member-summary-grid">
           <div>
             <span class="meta-label">{{ lang.isRTL() ? 'رقم الكارت' : 'Card Number' }}</span>
-            <strong class="mono" dir="ltr">{{ membership.cardNumber }}</strong>
+            <strong class="mono" dir="ltr">{{ membership().cardNumber }}</strong>
           </div>
           <div>
             <span class="meta-label">{{ lang.isRTL() ? 'رقم المركبة' : 'Vehicle Number' }}</span>
-            <strong>{{ membership.vehicleNumber }}</strong>
+            <strong>{{ membership().vehicleNumber }}</strong>
           </div>
           <div>
             <span class="meta-label">{{ lang.isRTL() ? 'الباقة الحالية' : 'Current Plan' }}</span>
@@ -70,12 +70,12 @@
             <span class="meta-label">
               {{ lang.isRTL() ? 'تاريخ الانتهاء الحالي' : 'Current Expiration' }}
             </span>
-            <strong class="mono" dir="ltr">{{ formatDate(membership.endDate) }}</strong>
+            <strong class="mono" dir="ltr">{{ formatDate(membership().endDate) }}</strong>
           </div>
         </div>
       </div>
 
-      <!-- Unknown Outcome Recovery Alert -->
+      <!-- Unknown Outcome Recovery Alert (NO unsafe dismissal; closing modal preserves recovery) -->
       @if (isOutcomeUnknown()) {
         <div class="alert alert-warning recovery-alert mb-3" role="alert">
           <div class="d-flex align-items-start gap-2">
@@ -85,9 +85,14 @@
                 {{ lang.isRTL() ? 'نتيجة العملية غير مؤكدة' : 'Operation Outcome Unconfirmed' }}
               </div>
               <p class="mb-2 small">{{ errorMessage() || unknownOutcomeMessage() }}</p>
-              @if (activeRequestId) {
+              @if (frozenPayload; as fp) {
                 <div class="x-small mono text-muted mb-2" dir="ltr">
-                  Request ID: {{ activeRequestId }}
+                  Request ID: {{ fp.requestId }} · {{ formatAmount(fp.expectedAmount) }}
+                </div>
+              }
+              @if (verificationNote()) {
+                <div class="x-small fw-semibold text-danger mb-2">
+                  {{ verificationNote() }}
                 </div>
               }
               <div class="d-flex flex-wrap gap-2">
@@ -107,10 +112,15 @@
                 <button
                   type="button"
                   class="btn btn-outline-secondary btn-sm"
-                  [disabled]="isSubmitting()"
-                  (click)="dismissUnknownAndReload()"
+                  [disabled]="isSubmitting() || verifyingHistory()"
+                  (click)="verifyPendingRenewalInHistory()"
                 >
-                  {{ lang.isRTL() ? 'تحديث القائمة للمراجعة' : 'Refresh & Review' }}
+                  @if (verifyingHistory()) {
+                    <span class="spinner-border spinner-border-sm me-1"></span>
+                  } @else {
+                    <i class="fa-solid fa-clock-rotate-left me-1"></i>
+                  }
+                  {{ lang.isRTL() ? 'التحقق في سجل الاشتراك' : 'Check Membership History' }}
                 </button>
               </div>
             </div>
@@ -133,21 +143,32 @@
           class="form-select form-select-sm"
           [ngModel]="selectedPlanId()"
           (ngModelChange)="onPlanChange($event)"
-          [disabled]="isFrozen() || loadingPlans || !plans.length"
+          [disabled]="isFrozen() || loadingPlans() || !plans().length || membershipNotFound()"
         >
           <option value="" disabled>
             {{
-              loadingPlans
+              loadingPlans()
                 ? (lang.isRTL() ? 'جاري تحميل الباقات...' : 'Loading plans...')
                 : (lang.isRTL() ? '— اختر باقة الاشتراك —' : '— Select subscription plan —')
             }}
           </option>
-          @for (plan of plans; track plan.id) {
+          @for (plan of plans(); track plan.id) {
             <option [value]="plan.id">
               {{ plan.name }} — {{ formatAmount(plan.price) }} ({{ formatDuration(plan) }})
             </option>
           }
         </select>
+
+        @if (selectedPlanRemoved()) {
+          <div class="alert alert-warning py-1 px-2 mt-2 mb-0 x-small" role="alert">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>
+            {{
+              lang.isRTL()
+                ? 'الباقة المختارة لم تعد متاحة في قائمة الباقات الحالية. يرجى اختيار باقة اشتراك صالحة أخرى.'
+                : 'The previously selected plan is no longer available in the catalog. Please select another valid subscription plan.'
+            }}
+          </div>
+        }
       </div>
 
       <!-- Selected Plan Quote & Indicative Dates -->
@@ -155,7 +176,13 @@
         <div class="quote-card mb-3">
           <div class="quote-row">
             <span>{{ lang.isRTL() ? 'رسوم الاشتراك' : 'Subscription Fee' }}</span>
-            <strong class="fs-6 text-primary mono" dir="ltr">{{ formatAmount(plan.price) }}</strong>
+            <strong class="fs-6 text-primary mono" dir="ltr">
+              {{
+                isOutcomeUnknown() && frozenPayload
+                  ? formatAmount(frozenPayload.expectedAmount)
+                  : formatAmount(plan.price)
+              }}
+            </strong>
           </div>
           <div class="quote-row">
             <span>{{ lang.isRTL() ? 'مدة الاشتراك' : 'Subscription Duration' }}</span>
@@ -192,13 +219,13 @@
           <label
             class="payment-confirm-box"
             [class.payment-confirm-box--checked]="paymentConfirmed()"
-            [class.payment-confirm-box--disabled]="isFrozen()"
+            [class.payment-confirm-box--disabled]="isFrozen() || loadingPlans()"
           >
             <input
               type="checkbox"
               class="form-check-input mt-0"
               [checked]="paymentConfirmed()"
-              [disabled]="isFrozen()"
+              [disabled]="isFrozen() || loadingPlans()"
               (change)="onPaymentConfirmToggle($any($event.target).checked)"
             />
             <span>
@@ -229,7 +256,7 @@
         [disabled]="isSubmitting()"
         (click)="onCancel()"
       >
-        {{ lang.isRTL() ? 'إلغاء' : 'Cancel' }}
+        {{ isOutcomeUnknown() ? (lang.isRTL() ? 'إغلاق مؤقت' : 'Close') : (lang.isRTL() ? 'إلغاء' : 'Cancel') }}
       </button>
       <button
         type="button"

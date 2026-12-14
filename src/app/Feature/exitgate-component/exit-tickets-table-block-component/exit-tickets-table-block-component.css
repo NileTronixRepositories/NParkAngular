@@ -788,3 +788,139 @@
 :host .footer-stat-total strong {
   color: #047857 !important;
 }
+
+/* === Supervisor Exit Workspace Enhancements (NPark Theme) === */
+:host-context(.supervisor-exit-workspace) .card.glass {
+  min-height: 460px;
+  box-shadow: 0 2px 10px rgba(16, 36, 59, 0.05) !important;
+}
+
+:host-context(.supervisor-exit-workspace) .card-header {
+  background: linear-gradient(135deg, #f8fafc 0%, #eef2f7 100%) !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding: 0.48rem 0.7rem !important;
+}
+
+:host-context(.supervisor-exit-workspace) .card-header h5 {
+  font-size: 0.84rem;
+  color: #10243b;
+}
+
+:host-context(.supervisor-exit-workspace) .card-header-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+
+:host-context(.supervisor-exit-workspace) .table {
+  font-size: 0.76rem;
+}
+
+:host-context(.supervisor-exit-workspace) .table-head th {
+  padding: 0.42rem 0.65rem;
+  font-size: 0.7rem;
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 800;
+}
+
+:host-context(.supervisor-exit-workspace) tbody tr td {
+  padding: 0.42rem 0.65rem;
+}
+
+:host-context(.supervisor-exit-workspace) .ticket-name-text {
+  font-size: 0.82rem;
+  color: #10243b;
+}
+
+:host-context(.supervisor-exit-workspace) .time-chip {
+  padding: 0.22rem 0.55rem;
+  font-size: 0.72rem;
+}
+
+:host-context(.supervisor-exit-workspace) .fee-value {
+  font-size: 0.84rem;
+}
+
+:host-context(.supervisor-exit-workspace) .col-time {
+  width: 120px;
+}
+
+:host-context(.supervisor-exit-workspace) .col-fees {
+  width: 135px;
+}
+
+:host-context(.supervisor-exit-workspace) tbody tr td.py-4 {
+  padding-block: 2.5rem !important;
+}
+
+:host-context(.supervisor-exit-workspace) .exit-collect-slot .btn-collect-today {
+  display: none !important;
+}
+
+:host-context(.supervisor-exit-workspace)
+  .exit-collect-slot:not(:has(.summary-container-inline)) {
+  display: none !important;
+}
+
+:host-context(.supervisor-exit-workspace) .exit-collect-slot {
+  padding: 0.55rem !important;
+  background: #f8fafc;
+}
+
+:host-context(.supervisor-exit-workspace) .exit-table-footer {
+  padding: 0.45rem 0.7rem;
+  background: #fafcff;
+}
+
+:host-context(.supervisor-exit-workspace) .footer-label {
+  font-size: 0.72rem;
+}
+
+:host-context(.supervisor-exit-workspace) .footer-stat-total strong {
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+:host-context(.supervisor-exit-workspace) .footer-pager {
+  grid-template-columns: 28px minmax(52px, auto) 28px;
+}
+
+:host-context(.supervisor-exit-workspace) .footer-page-btn {
+  width: 28px;
+  height: 28px;
+}
+
+:host-context(.supervisor-exit-workspace) .footer-page-count {
+  min-width: 52px;
+  font-size: 0.68rem;
+}
+
+/* === Inline Collection Receipt Polish (NPark Theme) === */
+:host .summary-container-inline {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-top: 3px solid #059669;
+  border-radius: 10px;
+  padding: 0.55rem 0.65rem;
+  box-shadow: 0 4px 14px rgba(16, 36, 59, 0.06);
+}
+
+:host .summary-stats-inline {
+  background: linear-gradient(135deg, #ecfdf5 0%, #f8fafc 100%);
+  border: 1px solid #a7f3d0;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+:host .collect-summary-table-inline {
+  max-height: 220px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+:host .receipt-sub-time {
+  font-size: 0.64rem;
+  font-variant-numeric: tabular-nums;
+  width: fit-content;
+}

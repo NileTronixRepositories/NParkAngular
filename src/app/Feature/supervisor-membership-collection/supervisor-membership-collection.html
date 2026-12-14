@@ -2,143 +2,254 @@
   class="settlement-page container-fluid px-2 px-sm-3 py-2"
   [attr.dir]="lang.dir()"
   [class.page-rtl]="lang.isRTL()"
+  [class.page-ltr]="!lang.isRTL()"
 >
-  <!-- Page Header -->
-  <header class="settlement-header mb-3">
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-      <div class="d-flex align-items-center gap-3 min-w-0">
-        <div class="header-icon-box" aria-hidden="true">
-          <i class="fa-solid fa-hand-holding-dollar"></i>
+  <!-- Global NPark Page Header Contract -->
+  <header class="page-header settlement-header mb-3 fade-in-down">
+    <div
+      class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-2"
+    >
+      <div class="d-flex align-items-center gap-2 gap-sm-3 min-w-0">
+        <div class="header-icon-wrapper d-flex align-items-center justify-content-center" aria-hidden="true">
+          <i class="fa-solid fa-hand-holding-dollar header-icon"></i>
         </div>
         <div class="min-w-0">
-          <h1 class="settlement-title mb-0">{{ 'pageTitle' | t }}</h1>
-          <p class="settlement-subtitle mb-0">{{ 'pageSubtitle' | t }}</p>
+          <h1 class="page-title mb-0 fw-bold">{{ 'pageTitle' | t }}</h1>
+          <p class="page-subtitle mb-0 text-truncate">{{ 'pageSubtitle' | t }}</p>
         </div>
       </div>
 
-      <a
-        routerLink="/supervisor/workspace-selection"
-        class="btn btn-outline-light btn-sm rounded-pill fw-semibold"
-      >
-        <i class="fa-solid fa-layer-group me-1"></i>
-        {{ 'backToWorkspaces' | t }}
-      </a>
+      <div class="d-flex align-items-center gap-2 header-actions-wrap">
+        <a
+          routerLink="/supervisor/workspace-selection"
+          class="btn btn-workspace-pill"
+        >
+          <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+          <span>{{ 'backToWorkspaces' | t }}</span>
+        </a>
+      </div>
     </div>
   </header>
 
-  <!-- Terminology Clarity Banner -->
-  <div class="terminology-strip mb-3">
-    <i class="fa-solid fa-circle-info"></i>
-    <span>{{ 'terminologyNote' | t }}</span>
-  </div>
-
-  <!-- Unknown Settlement Recovery Banner -->
+  <!-- Unknown Settlement Recovery Banner (NO unsafe dismissal) -->
   @if (isSettlementUnknown() && pendingSettlementRequest(); as pending) {
-    <div class="alert alert-warning recovery-banner mb-3" role="alert">
-      <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-        <div class="d-flex align-items-start gap-2">
-          <i class="fa-solid fa-triangle-exclamation fs-5 mt-1"></i>
-          <div>
-            <div class="fw-bold">{{ 'unknownOutcomeTitle' | t }}</div>
-            <div class="small">{{ settlementError() || ('unknownOutcomeMessage' | t) }}</div>
-            <div class="x-small mono text-muted mt-1" dir="ltr">
-              Request ID: {{ pending.requestId }} · {{ pending.transactionIds.length }} tx ·
-              {{ formatAmount(pending.expectedTotalAmount) }}
-            </div>
+    <div class="sc-recovery-banner mb-3" role="alert">
+      <div class="sc-recovery-banner__content">
+        <span class="sc-recovery-banner__icon" aria-hidden="true">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+        </span>
+        <div class="min-w-0">
+          <div class="sc-recovery-banner__title">{{ 'unknownOutcomeTitle' | t }}</div>
+          <p class="sc-recovery-banner__msg mb-1">
+            {{ settlementError() || ('unknownOutcomeMessage' | t) }}
+          </p>
+          <div class="sc-recovery-banner__meta mono" dir="ltr">
+            Request ID: {{ pending.requestId }} · {{ pending.transactionIds.length }} tx ·
+            {{ formatAmount(pending.expectedTotalAmount) }}
           </div>
+          @if (settlementVerificationNote()) {
+            <div class="sc-recovery-banner__note mt-1">
+              {{ settlementVerificationNote() }}
+            </div>
+          }
         </div>
-        <div class="d-flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="btn btn-warning btn-sm fw-bold"
-            [disabled]="isSubmittingSettlement()"
-            (click)="replayPendingSettlement()"
-          >
-            <i class="fa-solid fa-rotate-right me-1"></i>
-            {{ 'replaySettlementBtn' | t }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-outline-secondary btn-sm"
-            [disabled]="isSubmittingSettlement()"
-            (click)="dismissUnknownSettlementAndRefresh()"
-          >
-            {{ 'dismissAndRefreshBtn' | t }}
-          </button>
-        </div>
+      </div>
+
+      <div class="sc-recovery-banner__actions">
+        <button
+          type="button"
+          class="btn btn-sc-warning"
+          [disabled]="isSubmittingSettlement()"
+          (click)="replayPendingSettlement()"
+        >
+          <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+          <span>{{ 'replaySettlementBtn' | t }}</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-sc-outline"
+          [disabled]="isSubmittingSettlement() || verifyingSettlementHistory()"
+          (click)="verifyPendingSettlementInHistory()"
+        >
+          @if (verifyingSettlementHistory()) {
+            <span class="spinner-border spinner-border-sm"></span>
+            <span>{{ 'verifyingSettlement' | t }}</span>
+          } @else {
+            <i class="fa-solid fa-receipt" aria-hidden="true"></i>
+            <span>{{ 'verifySettlementHistoryBtn' | t }}</span>
+          }
+        </button>
       </div>
     </div>
   }
 
-  <!-- Workspace Tabs -->
-  <div class="settlement-tabs mb-3" role="tablist">
-    <button
-      type="button"
-      role="tab"
-      class="settlement-tab"
-      [class.is-active]="activeTab() === 'unsettled'"
-      [attr.aria-selected]="activeTab() === 'unsettled'"
-      (click)="switchTab('unsettled')"
-    >
-      <i class="fa-solid fa-clock"></i>
-      <span>{{ 'tabUnsettled' | t }}</span>
-      <span class="tab-badge mono">{{ unsettledTotalItems() }}</span>
-    </button>
+  <!-- Workspace Mode Switcher + Contextual Terminology Note -->
+  <div class="sc-toolbar-row mb-3">
+    <div class="segmented-tabs" role="tablist" [attr.aria-label]="'pageTitle' | t">
+      <button
+        type="button"
+        role="tab"
+        class="seg-tab"
+        [class.is-active]="activeTab() === 'unsettled'"
+        [attr.aria-selected]="activeTab() === 'unsettled'"
+        (click)="switchTab('unsettled')"
+      >
+        <i class="fa-solid fa-clock" aria-hidden="true"></i>
+        <span>{{ 'tabUnsettled' | t }}</span>
+        @if (unsettledTotalItems() !== null) {
+          <span class="seg-count mono" dir="ltr">{{ unsettledTotalItems() }}</span>
+        }
+      </button>
 
-    <button
-      type="button"
-      role="tab"
-      class="settlement-tab"
-      [class.is-active]="activeTab() === 'history'"
-      [attr.aria-selected]="activeTab() === 'history'"
-      (click)="switchTab('history')"
-    >
-      <i class="fa-solid fa-receipt"></i>
-      <span>{{ 'tabHistory' | t }}</span>
-    </button>
+      <button
+        type="button"
+        role="tab"
+        class="seg-tab"
+        [class.is-active]="activeTab() === 'history'"
+        [attr.aria-selected]="activeTab() === 'history'"
+        (click)="switchTab('history')"
+      >
+        <i class="fa-solid fa-receipt" aria-hidden="true"></i>
+        <span>{{ 'tabHistory' | t }}</span>
+      </button>
+    </div>
+
+    <div class="terminology-hint" role="note">
+      <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+      <span>{{ 'terminologyNote' | t }}</span>
+    </div>
   </div>
 
   <!-- ==================== TAB 1: UNSETTLED TRANSACTIONS ==================== -->
   @if (activeTab() === 'unsettled') {
-    <!-- Summary Strip -->
-    <section class="summary-grid mb-3">
-      <article class="summary-card summary-card--amber">
-        <span class="summary-label">{{ 'totalUnsettledCount' | t }}</span>
-        <strong class="summary-value mono" dir="ltr">{{ unsettledTotalItems() }}</strong>
-      </article>
-
-      <article class="summary-card summary-card--navy">
-        <span class="summary-label">{{ 'visibleUnsettledRevenue' | t }}</span>
-        <strong class="summary-value mono" dir="ltr">
-          {{ formatAmount(visiblePageUnsettledTotal()) }}
-        </strong>
-      </article>
-
-      <article class="summary-card summary-card--emerald">
-        <span class="summary-label">
-          {{ 'selectedBatchTitle' | t }}
-          @if (selectedEmployeeName()) {
-            · <strong>{{ selectedEmployeeName() }}</strong>
-          }
-        </span>
-        <div class="d-flex align-items-baseline justify-content-between gap-2">
-          <strong class="summary-value mono text-success" dir="ltr">
-            {{ formatAmount(selectedClientSubtotal()) }}
+    <!-- NPark Unified KPI Strip (FE-03 Authoritative Totals) -->
+    <section class="kpi-strip mb-3" aria-label="Unsettled Revenue Summary">
+      <!-- 1. Total Unsettled Revenue (Server Authoritative) -->
+      <article class="kpi-cell">
+        <div class="kpi-cell__head">
+          <span class="kpi-cell__label">{{ 'totalUnsettledRevenue' | t }}</span>
+          <span class="kpi-icon kpi-icon--navy" aria-hidden="true">
+            <i class="fa-solid fa-vault"></i>
+          </span>
+        </div>
+        <div class="kpi-cell__value-row">
+          <strong
+            class="kpi-cell__value kpi-cell__value--navy"
+            [class.kpi-cell__value--muted]="!!unsettledLoadError()"
+          >
+            @if (unsettledLoadError()) {
+              {{ 'unavailableTotal' | t }}
+            } @else if (authoritativeUnsettledRevenue() !== null) {
+              <span class="num-isolate" dir="ltr">
+                {{ formatAmount(authoritativeUnsettledRevenue()) }}
+              </span>
+            } @else {
+              —
+            }
           </strong>
-          <span class="x-small fw-bold text-secondary mono" dir="ltr">
+        </div>
+      </article>
+
+      <!-- 2. Unsettled Transactions Count (Server totalItems) -->
+      <article class="kpi-cell">
+        <div class="kpi-cell__head">
+          <span class="kpi-cell__label">{{ 'totalUnsettledCount' | t }}</span>
+          <span class="kpi-icon kpi-icon--amber" aria-hidden="true">
+            <i class="fa-solid fa-layer-group"></i>
+          </span>
+        </div>
+        <div class="kpi-cell__value-row">
+          <strong class="kpi-cell__value">
+            <span class="num-isolate" dir="ltr">
+              {{ unsettledLoadError() ? '—' : (unsettledTotalItems() ?? '—') }}
+            </span>
+          </strong>
+        </div>
+      </article>
+
+      <!-- 3. Visible Page Subtotal (Client Page Sum) -->
+      <article class="kpi-cell">
+        <div class="kpi-cell__head">
+          <span class="kpi-cell__label">{{ 'visibleUnsettledRevenue' | t }}</span>
+          <span class="kpi-icon kpi-icon--blue" aria-hidden="true">
+            <i class="fa-solid fa-file-invoice-dollar"></i>
+          </span>
+        </div>
+        <div class="kpi-cell__value-row">
+          <strong class="kpi-cell__value">
+            @if (unsettledLoadError()) {
+              —
+            } @else {
+              <span class="num-isolate" dir="ltr">
+                {{ formatAmount(visiblePageUnsettledTotal()) }}
+              </span>
+            }
+          </strong>
+        </div>
+      </article>
+
+      <!-- 4. Selected Batch Subtotal (Client Preview) -->
+      <article class="kpi-cell" [class.kpi-cell--active-batch]="selectedCount() > 0">
+        <div class="kpi-cell__head">
+          <span class="kpi-cell__label text-truncate">
+            {{ 'selectedBatchTitle' | t }}
+            @if (selectedEmployeeName()) {
+              <span class="kpi-emp-tag">· {{ selectedEmployeeName() }}</span>
+            }
+          </span>
+          <span class="kpi-icon kpi-icon--green" aria-hidden="true">
+            <i class="fa-solid fa-circle-check"></i>
+          </span>
+        </div>
+        <div class="kpi-cell__value-row kpi-cell__value-row--split">
+          <strong class="kpi-cell__value kpi-cell__value--emerald">
+            <span class="num-isolate" dir="ltr">
+              {{ formatAmount(selectedClientSubtotal()) }}
+            </span>
+          </strong>
+          <span class="batch-quota-pill mono" dir="ltr">
             {{ selectedCount() }} / {{ maxBatchSize }}
           </span>
         </div>
       </article>
     </section>
 
-    <!-- Filters Card -->
-    <div class="card sc-card mb-3">
+    <!-- Load Error Alert (Never hides behind false zero) -->
+    @if (unsettledLoadError()) {
+      <div class="sc-error-banner mb-3" role="alert">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <i class="fa-solid fa-circle-exclamation flex-shrink-0" aria-hidden="true"></i>
+          <span>{{ unsettledLoadError() }}</span>
+        </div>
+        <button type="button" class="btn btn-sc-danger-outline" (click)="loadUnsettled()">
+          <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+          <span>{{ 'retry' | t }}</span>
+        </button>
+      </div>
+    }
+
+    <!-- Filters Card (Matches Reports Theme) -->
+    <div class="card sc-card sc-filters-card mb-3">
+      <div class="card-header d-flex align-items-center justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2">
+          <span class="panel-icon panel-icon--indigo" aria-hidden="true">
+            <i class="fa-solid fa-sliders"></i>
+          </span>
+          <h6 class="mb-0 fw-bold">{{ 'filtersTitle' | t }}</h6>
+        </div>
+      </div>
+
       <div class="card-body">
         <div class="filters-grid">
           <div>
-            <label class="form-label field-label mb-1">{{ 'receivingEmployee' | t }}</label>
-            <select class="form-select form-select-sm" [(ngModel)]="filterEmployeeId">
+            <label class="form-label field-label mb-1" for="unsettledEmpFilter">
+              {{ 'receivingEmployee' | t }}
+            </label>
+            <select
+              id="unsettledEmpFilter"
+              class="form-select sc-input"
+              [(ngModel)]="filterEmployeeId"
+            >
               <option value="">{{ 'allEmployees' | t }}</option>
               @for (emp of discoveredEmployees(); track emp.id) {
                 <option [value]="emp.id">{{ emp.name }}</option>
@@ -147,8 +258,14 @@
           </div>
 
           <div>
-            <label class="form-label field-label mb-1">{{ 'transactionType' | t }}</label>
-            <select class="form-select form-select-sm" [(ngModel)]="filterTransactionType">
+            <label class="form-label field-label mb-1" for="unsettledTypeFilter">
+              {{ 'transactionType' | t }}
+            </label>
+            <select
+              id="unsettledTypeFilter"
+              class="form-select sc-input"
+              [(ngModel)]="filterTransactionType"
+            >
               <option [ngValue]="''">{{ 'allTypes' | t }}</option>
               <option [ngValue]="1">{{ 'creation' | t }}</option>
               <option [ngValue]="2">{{ 'renewal' | t }}</option>
@@ -156,113 +273,151 @@
           </div>
 
           <div>
-            <label class="form-label field-label mb-1">{{ 'fromDate' | t }}</label>
-            <input type="date" class="form-control form-control-sm" [(ngModel)]="filterFrom" />
+            <label class="form-label field-label mb-1" for="unsettledFromFilter">
+              {{ 'fromDate' | t }}
+            </label>
+            <input
+              id="unsettledFromFilter"
+              type="date"
+              class="form-control sc-input"
+              dir="ltr"
+              [(ngModel)]="filterFrom"
+            />
           </div>
 
           <div>
-            <label class="form-label field-label mb-1">{{ 'toDate' | t }}</label>
-            <input type="date" class="form-control form-control-sm" [(ngModel)]="filterTo" />
+            <label class="form-label field-label mb-1" for="unsettledToFilter">
+              {{ 'toDate' | t }}
+            </label>
+            <input
+              id="unsettledToFilter"
+              type="date"
+              class="form-control sc-input"
+              dir="ltr"
+              [(ngModel)]="filterTo"
+            />
           </div>
 
-          <div class="d-flex align-items-end gap-2">
+          <div class="filter-action-btns">
             <button
               type="button"
-              class="btn btn-primary btn-sm fw-bold flex-grow-1"
+              class="btn btn-sc-primary flex-grow-1"
               [disabled]="unsettledLoading()"
               (click)="applyUnsettledFilters()"
             >
-              <i class="fa-solid fa-filter me-1"></i>{{ 'applyFilters' | t }}
+              @if (unsettledLoading()) {
+                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+              } @else {
+                <i class="fa-solid fa-filter" aria-hidden="true"></i>
+              }
+              <span>{{ 'applyFilters' | t }}</span>
             </button>
             <button
               type="button"
-              class="btn btn-outline-secondary btn-sm"
+              class="btn btn-sc-clear"
               [disabled]="unsettledLoading()"
               (click)="clearUnsettledFilters()"
+              [title]="'clearFilters' | t"
+              [attr.aria-label]="'clearFilters' | t"
             >
-              {{ 'clearFilters' | t }}
+              <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
             </button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Batch Selection Action Bar -->
-    <div class="batch-bar mb-3">
-      <div class="d-flex flex-wrap align-items-center gap-2">
-        <button
-          type="button"
-          class="btn btn-outline-primary btn-sm fw-semibold"
-          [disabled]="unsettledLoading() || !unsettledRows().length || isSettlementUnknown()"
-          (click)="selectVisiblePage()"
-        >
-          <i class="fa-regular fa-square-check me-1"></i>
-          {{ 'selectVisiblePage' | t }}
-        </button>
+    <!-- Unsettled Table Card (Integrated Header + Batch Actions) -->
+    <div class="card sc-card sc-table-card overflow-hidden">
+      <div class="card-header sc-table-header">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <span class="panel-icon panel-icon--emerald" aria-hidden="true">
+            <i class="fa-solid fa-table-list"></i>
+          </span>
+          <h6 class="mb-0 fw-bold text-truncate">{{ 'unsettledListTitle' | t }}</h6>
+          <span class="count-pill count-pill--indigo mono" dir="ltr">
+            {{ unsettledTotalItems() ?? 0 }}
+          </span>
+        </div>
 
-        <button
-          type="button"
-          class="btn btn-outline-secondary btn-sm"
-          [disabled]="selectedCount() === 0 || isSubmittingSettlement()"
-          (click)="clearSelection()"
-        >
-          <i class="fa-solid fa-xmark me-1"></i>
-          {{ 'clearSelection' | t }} ({{ selectedCount() }})
-        </button>
+        <div class="sc-batch-actions">
+          <button
+            type="button"
+            class="btn btn-sc-soft"
+            [disabled]="unsettledLoading() || !unsettledRows().length || isSettlementUnknown()"
+            (click)="selectVisiblePage()"
+          >
+            <i class="fa-regular fa-square-check" aria-hidden="true"></i>
+            <span>{{ 'selectVisiblePage' | t }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-sc-outline"
+            [disabled]="selectedCount() === 0 || isSubmittingSettlement()"
+            (click)="clearSelection()"
+          >
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            <span>{{ 'clearSelection' | t }} ({{ selectedCount() }})</span>
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-sc-emerald"
+            [disabled]="selectedCount() === 0 || previewLoading() || isSettlementUnknown()"
+            (click)="requestPreview()"
+          >
+            @if (previewLoading()) {
+              <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+            } @else {
+              <i class="fa-solid fa-calculator" aria-hidden="true"></i>
+            }
+            <span>{{ 'previewSettlement' | t }} ({{ selectedCount() }})</span>
+          </button>
+        </div>
       </div>
 
-      <button
-        type="button"
-        class="btn btn-success btn-sm px-4 fw-bold"
-        [disabled]="selectedCount() === 0 || previewLoading() || isSettlementUnknown()"
-        (click)="requestPreview()"
-      >
-        @if (previewLoading()) {
-          <span class="spinner-border spinner-border-sm me-1"></span>
-        } @else {
-          <i class="fa-solid fa-calculator me-1"></i>
-        }
-        {{ 'previewSettlement' | t }} ({{ selectedCount() }})
-      </button>
-    </div>
-
-    <!-- Unsettled Table -->
-    <div class="card sc-card overflow-hidden">
       <div class="card-body p-0">
         @if (unsettledLoading()) {
-          <div class="text-center py-5">
-            <div class="spinner-border spinner-border-sm text-primary"></div>
+          <div class="sc-loading-state">
+            <div class="spinner-border text-primary spinner-border-sm" role="status">
+              <span class="visually-hidden">Loading...</span>
+            </div>
           </div>
         } @else if (unsettledRows().length === 0) {
-          <div class="empty-state py-5 text-center text-muted">
-            <i class="fa-solid fa-inbox fs-2 mb-2 opacity-50 d-block"></i>
-            <span class="small fw-semibold">{{ 'noUnsettled' | t }}</span>
+          <div class="sc-empty-state">
+            <span class="sc-empty-icon" aria-hidden="true">
+              <i class="fa-solid fa-inbox"></i>
+            </span>
+            <p class="mb-0">{{ 'noUnsettled' | t }}</p>
           </div>
         } @else {
-          <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle mb-0 sc-table">
+          <!-- Desktop / Tablet Table (>= 768px) -->
+          <div class="table-responsive d-none d-md-block">
+            <table class="table table-hover align-middle mb-0 sc-table">
               <thead>
                 <tr>
-                  <th style="width: 44px" class="text-center">#</th>
+                  <th style="width: 48px" class="text-center">#</th>
                   <th>{{ 'colMember' | t }}</th>
                   <th>{{ 'colOperation' | t }}</th>
                   <th>{{ 'colPlan' | t }}</th>
                   <th class="text-end">{{ 'colAmount' | t }}</th>
                   <th>{{ 'colEmployee' | t }}</th>
                   <th>{{ 'colPaymentDate' | t }}</th>
-                  <th>{{ 'colStatus' | t }}</th>
+                  <th class="pe-3">{{ 'colStatus' | t }}</th>
                 </tr>
               </thead>
               <tbody>
                 @for (row of unsettledRows(); track row.transactionId) {
                   <tr
+                    class="sc-tx-row"
                     [class.row-selected]="isSelected(row.transactionId)"
                     [class.row-dimmed]="isRowBlockedByDifferentEmployee(row)"
                   >
                     <td class="text-center">
                       <input
                         type="checkbox"
-                        class="form-check-input"
+                        class="form-check-input sc-checkbox"
                         [checked]="isSelected(row.transactionId)"
                         [disabled]="
                           isSettlementUnknown() ||
@@ -270,6 +425,7 @@
                           (!isSelected(row.transactionId) && isRowBlockedByDifferentEmployee(row))
                         "
                         (change)="toggleRowSelection(row)"
+                        [attr.aria-label]="row.memberName"
                       />
                     </td>
                     <td class="fw-bold text-dark">{{ row.memberName }}</td>
@@ -283,21 +439,30 @@
                         {{ operationLabel(row.transactionType) }}
                       </span>
                     </td>
-                    <td class="small">
-                      <div>{{ row.pricingSchemeName }}</div>
+                    <td>
+                      <div class="fw-semibold text-dark">{{ row.pricingSchemeName }}</div>
                       <div class="x-small text-muted">
                         {{ formatDuration(row.durationType, row.durationValue) }}
                       </div>
                     </td>
-                    <td class="text-end mono fw-bold" dir="ltr">
-                      {{ formatAmount(row.amount) }}
-                    </td>
-                    <td class="small fw-semibold">{{ row.receivedByName }}</td>
-                    <td class="mono x-small" dir="ltr">
-                      <div>{{ formatDate(row.businessDate) }}</div>
-                      <div class="text-muted">{{ formatUtc(row.paymentConfirmedAtUtc) }}</div>
+                    <td class="text-end">
+                      <span class="amount-pill mono" dir="ltr">
+                        {{ formatAmount(row.amount) }}
+                      </span>
                     </td>
                     <td>
+                      <div class="d-flex align-items-center gap-2">
+                        <span class="avatar-sm" aria-hidden="true">
+                          <i class="fa-regular fa-user"></i>
+                        </span>
+                        <span class="fw-semibold">{{ row.receivedByName }}</span>
+                      </div>
+                    </td>
+                    <td class="mono x-small" dir="ltr">
+                      <div class="fw-semibold text-dark">{{ formatDate(row.businessDate) }}</div>
+                      <div class="text-muted">{{ formatUtc(row.paymentConfirmedAtUtc) }}</div>
+                    </td>
+                    <td class="pe-3">
                       <span class="sc-pill sc-pill--amber">{{ 'statusUnsettled' | t }}</span>
                     </td>
                   </tr>
@@ -305,43 +470,116 @@
               </tbody>
             </table>
           </div>
+
+          <!-- Mobile Selectable Cards (< 768px) -->
+          <div class="mobile-tx-list d-md-none p-2">
+            @for (row of unsettledRows(); track row.transactionId) {
+              <div
+                class="mobile-tx-card"
+                [class.mobile-tx-card--selected]="isSelected(row.transactionId)"
+                [class.row-dimmed]="isRowBlockedByDifferentEmployee(row)"
+              >
+                <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                  <label class="d-flex align-items-center gap-2 min-w-0 cursor-pointer mb-0">
+                    <input
+                      type="checkbox"
+                      class="form-check-input sc-checkbox mt-0"
+                      [checked]="isSelected(row.transactionId)"
+                      [disabled]="
+                        isSettlementUnknown() ||
+                        isSubmittingSettlement() ||
+                        (!isSelected(row.transactionId) && isRowBlockedByDifferentEmployee(row))
+                      "
+                      (change)="toggleRowSelection(row)"
+                    />
+                    <span class="fw-bold text-dark text-truncate">{{ row.memberName }}</span>
+                  </label>
+                  <span class="amount-pill mono flex-shrink-0" dir="ltr">
+                    {{ formatAmount(row.amount) }}
+                  </span>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                  <span
+                    class="sc-pill"
+                    [ngClass]="
+                      row.transactionType === 2 ? 'sc-pill--indigo' : 'sc-pill--emerald'
+                    "
+                  >
+                    {{ operationLabel(row.transactionType) }}
+                  </span>
+                  <span class="sc-pill sc-pill--amber">{{ 'statusUnsettled' | t }}</span>
+                </div>
+
+                <div class="mobile-tx-meta">
+                  <div>
+                    <span class="meta-k">{{ 'colPlan' | t }}</span>
+                    <strong>{{ row.pricingSchemeName }}</strong>
+                  </div>
+                  <div>
+                    <span class="meta-k">{{ 'colEmployee' | t }}</span>
+                    <strong>{{ row.receivedByName }}</strong>
+                  </div>
+                  <div>
+                    <span class="meta-k">{{ 'colPaymentDate' | t }}</span>
+                    <strong class="mono" dir="ltr">{{ formatDate(row.businessDate) }}</strong>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
         }
       </div>
 
-      <!-- Pagination -->
-      <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <!-- Pagination Footer (Matches NPark Pager) -->
+      <div class="card-footer sc-card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="x-small text-muted fw-semibold">
-          {{ 'total' | t }}: <b class="text-dark mono">{{ unsettledTotalItems() }}</b> —
+          {{ 'total' | t }}: <b class="text-dark mono">{{ unsettledTotalItems() ?? 0 }}</b> —
           {{ 'page' | t }} <b class="text-dark mono">{{ unsettledPage() }}</b> {{ 'of' | t }}
           <b class="text-dark mono">{{ unsettledTotalPages() }}</b>
         </div>
-        <div class="d-flex align-items-center gap-2">
-          <select
-            class="form-select form-select-sm w-auto"
-            [ngModel]="unsettledPageSize()"
-            (ngModelChange)="changeUnsettledPageSize($event)"
-          >
-            <option [ngValue]="10">10</option>
-            <option [ngValue]="25">25</option>
-            <option [ngValue]="50">50</option>
-            <option [ngValue]="100">100</option>
-          </select>
-          <button
-            type="button"
-            class="btn btn-outline-secondary btn-sm"
-            [disabled]="unsettledPage() <= 1 || unsettledLoading()"
-            (click)="prevUnsettledPage()"
-          >
-            {{ 'prev' | t }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-outline-secondary btn-sm"
-            [disabled]="unsettledPage() >= unsettledTotalPages() || unsettledLoading()"
-            (click)="nextUnsettledPage()"
-          >
-            {{ 'next' | t }}
-          </button>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="d-flex align-items-center gap-1">
+            <label class="m-0 x-small text-muted fw-semibold" for="unsettledPageSize">
+              {{ 'rowsPerPage' | t }}
+            </label>
+            <select
+              id="unsettledPageSize"
+              class="form-select form-select-sm w-auto sc-page-size-select"
+              [ngModel]="unsettledPageSize()"
+              (ngModelChange)="changeUnsettledPageSize($event)"
+            >
+              <option [ngValue]="10">10</option>
+              <option [ngValue]="25">25</option>
+              <option [ngValue]="50">50</option>
+              <option [ngValue]="100">100</option>
+            </select>
+          </div>
+
+          <nav class="sc-pager" aria-label="Unsettled transactions pagination">
+            <button
+              type="button"
+              class="sc-page-btn"
+              [disabled]="unsettledPage() <= 1 || unsettledLoading()"
+              (click)="prevUnsettledPage()"
+            >
+              <i class="fa-solid fa-chevron-right rtl-aware-icon" aria-hidden="true"></i>
+              <span>{{ 'prev' | t }}</span>
+            </button>
+            <span class="sc-page-indicator mono" dir="ltr">
+              {{ unsettledPage() }} / {{ unsettledTotalPages() }}
+            </span>
+            <button
+              type="button"
+              class="sc-page-btn"
+              [disabled]="unsettledPage() >= unsettledTotalPages() || unsettledLoading()"
+              (click)="nextUnsettledPage()"
+            >
+              <span>{{ 'next' | t }}</span>
+              <i class="fa-solid fa-chevron-left rtl-aware-icon" aria-hidden="true"></i>
+            </button>
+          </nav>
         </div>
       </div>
     </div>
@@ -349,94 +587,206 @@
 
   <!-- ==================== TAB 2: SETTLEMENT HISTORY ==================== -->
   @if (activeTab() === 'history') {
-    <div class="card sc-card mb-3">
+    @if (historyReportTotalAmount() !== null && !historyLoadError()) {
+      <section class="kpi-strip kpi-strip--2 mb-3" aria-label="Settlement History Summary">
+        <article class="kpi-cell">
+          <div class="kpi-cell__head">
+            <span class="kpi-cell__label">{{ 'historyTotalSettled' | t }}</span>
+            <span class="kpi-icon kpi-icon--green" aria-hidden="true">
+              <i class="fa-solid fa-money-bill-trend-up"></i>
+            </span>
+          </div>
+          <div class="kpi-cell__value-row">
+            <strong class="kpi-cell__value kpi-cell__value--emerald">
+              <span class="num-isolate" dir="ltr">
+                {{ formatAmount(historyReportTotalAmount()) }}
+              </span>
+            </strong>
+          </div>
+        </article>
+
+        <article class="kpi-cell">
+          <div class="kpi-cell__head">
+            <span class="kpi-cell__label">{{ 'colTxCount' | t }}</span>
+            <span class="kpi-icon kpi-icon--navy" aria-hidden="true">
+              <i class="fa-solid fa-list-check"></i>
+            </span>
+          </div>
+          <div class="kpi-cell__value-row">
+            <strong class="kpi-cell__value">
+              <span class="num-isolate" dir="ltr">
+                {{ historyReportTransactionCount() ?? 0 }}
+              </span>
+            </strong>
+          </div>
+        </article>
+      </section>
+    }
+
+    @if (historyLoadError()) {
+      <div class="sc-error-banner mb-3" role="alert">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <i class="fa-solid fa-circle-exclamation flex-shrink-0" aria-hidden="true"></i>
+          <span>{{ historyLoadError() }}</span>
+        </div>
+        <button type="button" class="btn btn-sc-danger-outline" (click)="loadHistory()">
+          <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+          <span>{{ 'retry' | t }}</span>
+        </button>
+      </div>
+    }
+
+    <!-- History Filters Card -->
+    <div class="card sc-card sc-filters-card mb-3">
+      <div class="card-header d-flex align-items-center gap-2">
+        <span class="panel-icon panel-icon--indigo" aria-hidden="true">
+          <i class="fa-solid fa-sliders"></i>
+        </span>
+        <h6 class="mb-0 fw-bold">{{ 'filtersTitle' | t }}</h6>
+      </div>
+
       <div class="card-body">
-        <div class="filters-grid">
+        <div class="filters-grid filters-grid--4">
           <div>
-            <label class="form-label field-label mb-1">{{ 'settlementFromDate' | t }}</label>
-            <input type="date" class="form-control form-control-sm" [(ngModel)]="historyFrom" />
+            <label class="form-label field-label mb-1" for="historyFromFilter">
+              {{ 'settlementFromDate' | t }}
+            </label>
+            <input
+              id="historyFromFilter"
+              type="date"
+              class="form-control sc-input"
+              dir="ltr"
+              [(ngModel)]="historyFrom"
+            />
           </div>
+
           <div>
-            <label class="form-label field-label mb-1">{{ 'settlementToDate' | t }}</label>
-            <input type="date" class="form-control form-control-sm" [(ngModel)]="historyTo" />
+            <label class="form-label field-label mb-1" for="historyToFilter">
+              {{ 'settlementToDate' | t }}
+            </label>
+            <input
+              id="historyToFilter"
+              type="date"
+              class="form-control sc-input"
+              dir="ltr"
+              [(ngModel)]="historyTo"
+            />
           </div>
+
           <div>
-            <label class="form-label field-label mb-1">{{ 'receivingEmployee' | t }}</label>
-            <select class="form-select form-select-sm" [(ngModel)]="historyEmployeeId">
+            <label class="form-label field-label mb-1" for="historyEmpFilter">
+              {{ 'receivingEmployee' | t }}
+            </label>
+            <select
+              id="historyEmpFilter"
+              class="form-select sc-input"
+              [(ngModel)]="historyEmployeeId"
+            >
               <option value="">{{ 'allEmployees' | t }}</option>
               @for (emp of discoveredEmployees(); track emp.id) {
                 <option [value]="emp.id">{{ emp.name }}</option>
               }
             </select>
           </div>
-          <div class="d-flex align-items-end gap-2">
+
+          <div class="filter-action-btns">
             <button
               type="button"
-              class="btn btn-primary btn-sm fw-bold flex-grow-1"
+              class="btn btn-sc-primary flex-grow-1"
               [disabled]="historyLoading()"
               (click)="applyHistoryFilters()"
             >
-              <i class="fa-solid fa-filter me-1"></i>{{ 'applyFilters' | t }}
+              @if (historyLoading()) {
+                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+              } @else {
+                <i class="fa-solid fa-filter" aria-hidden="true"></i>
+              }
+              <span>{{ 'applyFilters' | t }}</span>
             </button>
             <button
               type="button"
-              class="btn btn-outline-secondary btn-sm"
+              class="btn btn-sc-clear"
               [disabled]="historyLoading()"
               (click)="clearHistoryFilters()"
+              [title]="'clearFilters' | t"
+              [attr.aria-label]="'clearFilters' | t"
             >
-              {{ 'clearFilters' | t }}
+              <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
             </button>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="card sc-card overflow-hidden">
+    <!-- History Table Card -->
+    <div class="card sc-card sc-table-card overflow-hidden">
+      <div class="card-header d-flex align-items-center justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2">
+          <span class="panel-icon panel-icon--emerald" aria-hidden="true">
+            <i class="fa-solid fa-receipt"></i>
+          </span>
+          <h6 class="mb-0 fw-bold">{{ 'historyListTitle' | t }}</h6>
+          <span class="count-pill count-pill--indigo mono" dir="ltr">{{ historyTotalItems() }}</span>
+        </div>
+      </div>
+
       <div class="card-body p-0">
         @if (historyLoading()) {
-          <div class="text-center py-5">
-            <div class="spinner-border spinner-border-sm text-primary"></div>
+          <div class="sc-loading-state">
+            <div class="spinner-border text-primary spinner-border-sm" role="status">
+              <span class="visually-hidden">Loading...</span>
+            </div>
           </div>
         } @else if (historyRows().length === 0) {
-          <div class="empty-state py-5 text-center text-muted">
-            <i class="fa-solid fa-receipt fs-2 mb-2 opacity-50 d-block"></i>
-            <span class="small fw-semibold">{{ 'noHistory' | t }}</span>
+          <div class="sc-empty-state">
+            <span class="sc-empty-icon" aria-hidden="true">
+              <i class="fa-solid fa-receipt"></i>
+            </span>
+            <p class="mb-0">{{ 'noHistory' | t }}</p>
           </div>
         } @else {
-          <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle mb-0 sc-table">
+          <!-- Desktop Table -->
+          <div class="table-responsive d-none d-md-block">
+            <table class="table table-hover align-middle mb-0 sc-table">
               <thead>
                 <tr>
-                  <th>{{ 'colSettlementId' | t }}</th>
+                  <th class="ps-3">{{ 'colSettlementId' | t }}</th>
                   <th>{{ 'colSupervisor' | t }}</th>
                   <th>{{ 'colEmployee' | t }}</th>
                   <th>{{ 'colSettlementDate' | t }}</th>
                   <th class="text-center">{{ 'colTxCount' | t }}</th>
                   <th class="text-end">{{ 'colTotalAmount' | t }}</th>
-                  <th class="text-end">{{ 'colActions' | t }}</th>
+                  <th class="text-end pe-3">{{ 'colActions' | t }}</th>
                 </tr>
               </thead>
               <tbody>
                 @for (item of historyRows(); track item.settlementId) {
                   <tr>
-                    <td class="mono x-small" dir="ltr">{{ item.settlementId }}</td>
-                    <td class="small fw-semibold">{{ item.supervisorName }}</td>
-                    <td class="small fw-semibold">{{ item.employeeName }}</td>
+                    <td class="ps-3 mono x-small text-muted" dir="ltr">{{ item.settlementId }}</td>
+                    <td class="fw-semibold text-dark">{{ item.supervisorName }}</td>
+                    <td class="fw-semibold text-dark">{{ item.employeeName }}</td>
                     <td class="mono x-small" dir="ltr">
-                      <div>{{ formatDate(item.businessDate) }}</div>
+                      <div class="fw-semibold text-dark">{{ formatDate(item.businessDate) }}</div>
                       <div class="text-muted">{{ formatUtc(item.settledAtUtc) }}</div>
                     </td>
-                    <td class="text-center mono fw-bold">{{ item.transactionCount }}</td>
-                    <td class="text-end mono fw-bold text-success" dir="ltr">
-                      {{ formatAmount(item.totalAmount) }}
+                    <td class="text-center">
+                      <span class="count-pill count-pill--indigo mono" dir="ltr">
+                        {{ item.transactionCount }}
+                      </span>
                     </td>
                     <td class="text-end">
+                      <span class="amount-pill mono" dir="ltr">
+                        {{ formatAmount(item.totalAmount) }}
+                      </span>
+                    </td>
+                    <td class="text-end pe-3">
                       <button
                         type="button"
-                        class="btn btn-outline-primary btn-sm py-0 px-2"
+                        class="btn btn-sc-soft btn-sc-soft--sm"
                         (click)="openSettlementDetails(item)"
                       >
-                        <i class="fa-solid fa-list me-1"></i>{{ 'viewDetails' | t }}
+                        <i class="fa-solid fa-list" aria-hidden="true"></i>
+                        <span>{{ 'viewDetails' | t }}</span>
                       </button>
                     </td>
                   </tr>
@@ -444,33 +794,75 @@
               </tbody>
             </table>
           </div>
+
+          <!-- Mobile History Cards -->
+          <div class="mobile-tx-list d-md-none p-2">
+            @for (item of historyRows(); track item.settlementId) {
+              <div class="mobile-tx-card">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                  <span class="fw-bold text-dark">{{ item.employeeName }}</span>
+                  <span class="amount-pill mono" dir="ltr">
+                    {{ formatAmount(item.totalAmount) }}
+                  </span>
+                </div>
+                <div class="mobile-tx-meta mb-2">
+                  <div>
+                    <span class="meta-k">{{ 'colSupervisor' | t }}</span>
+                    <strong>{{ item.supervisorName }}</strong>
+                  </div>
+                  <div>
+                    <span class="meta-k">{{ 'colSettlementDate' | t }}</span>
+                    <strong class="mono" dir="ltr">{{ formatDate(item.businessDate) }}</strong>
+                  </div>
+                  <div>
+                    <span class="meta-k">{{ 'colTxCount' | t }}</span>
+                    <strong class="mono">{{ item.transactionCount }}</strong>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sc-soft w-100"
+                  (click)="openSettlementDetails(item)"
+                >
+                  <i class="fa-solid fa-list" aria-hidden="true"></i>
+                  <span>{{ 'viewDetails' | t }}</span>
+                </button>
+              </div>
+            }
+          </div>
         }
       </div>
 
-      <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="card-footer sc-card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="x-small text-muted fw-semibold">
           {{ 'total' | t }}: <b class="text-dark mono">{{ historyTotalItems() }}</b> —
           {{ 'page' | t }} <b class="text-dark mono">{{ historyPage() }}</b> {{ 'of' | t }}
           <b class="text-dark mono">{{ historyTotalPages() }}</b>
         </div>
-        <div class="d-flex gap-2">
+
+        <nav class="sc-pager" aria-label="Settlement history pagination">
           <button
             type="button"
-            class="btn btn-outline-secondary btn-sm"
+            class="sc-page-btn"
             [disabled]="historyPage() <= 1 || historyLoading()"
             (click)="prevHistoryPage()"
           >
-            {{ 'prev' | t }}
+            <i class="fa-solid fa-chevron-right rtl-aware-icon" aria-hidden="true"></i>
+            <span>{{ 'prev' | t }}</span>
           </button>
+          <span class="sc-page-indicator mono" dir="ltr">
+            {{ historyPage() }} / {{ historyTotalPages() }}
+          </span>
           <button
             type="button"
-            class="btn btn-outline-secondary btn-sm"
+            class="sc-page-btn"
             [disabled]="historyPage() >= historyTotalPages() || historyLoading()"
             (click)="nextHistoryPage()"
           >
-            {{ 'next' | t }}
+            <span>{{ 'next' | t }}</span>
+            <i class="fa-solid fa-chevron-left rtl-aware-icon" aria-hidden="true"></i>
           </button>
-        </div>
+        </nav>
       </div>
     </div>
   }
@@ -481,9 +873,14 @@
   <div class="sc-modal-backdrop" role="dialog" aria-modal="true" [attr.dir]="lang.dir()">
     <section class="sc-modal-card sc-modal-card--lg" (click)="$event.stopPropagation()">
       <header class="sc-modal-header">
-        <div>
-          <h5 class="mb-0 fw-bold">{{ 'previewTitle' | t }}</h5>
-          <div class="x-small text-muted">{{ 'previewSubtitle' | t }}</div>
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <span class="panel-icon panel-icon--emerald" aria-hidden="true">
+            <i class="fa-solid fa-calculator"></i>
+          </span>
+          <div class="min-w-0">
+            <h5 class="mb-0 fw-bold">{{ 'previewTitle' | t }}</h5>
+            <div class="x-small text-muted">{{ 'previewSubtitle' | t }}</div>
+          </div>
         </div>
         <button
           type="button"
@@ -508,7 +905,7 @@
           </div>
           <div>
             <div class="x-small text-muted">{{ 'serverCalculatedTotal' | t }}</div>
-            <div class="fs-5 fw-bold text-success mono" dir="ltr">
+            <div class="fs-5 fw-bold text-emerald mono" dir="ltr">
               {{ formatAmount(preview.totalAmount) }}
             </div>
           </div>
@@ -578,7 +975,7 @@
           >
             <input
               type="checkbox"
-              class="form-check-input mt-0"
+              class="form-check-input sc-checkbox mt-0"
               [checked]="supervisorConfirmed()"
               [disabled]="isSubmittingSettlement() || isSettlementUnknown()"
               (change)="supervisorConfirmed.set($any($event.target).checked)"
@@ -591,7 +988,7 @@
       <footer class="sc-modal-footer">
         <button
           type="button"
-          class="btn btn-outline-secondary btn-sm"
+          class="btn btn-sc-outline"
           [disabled]="isSubmittingSettlement()"
           (click)="closePreview()"
         >
@@ -599,16 +996,16 @@
         </button>
         <button
           type="button"
-          class="btn btn-success btn-sm px-4 fw-bold"
+          class="btn btn-sc-emerald px-4"
           [disabled]="!canConfirmSettlement()"
           (click)="confirmSettlement()"
         >
           @if (isSubmittingSettlement()) {
-            <span class="spinner-border spinner-border-sm me-1"></span>
-            {{ 'confirming' | t }}
+            <span class="spinner-border spinner-border-sm"></span>
+            <span>{{ 'confirming' | t }}</span>
           } @else {
-            <i class="fa-solid fa-check-double me-1"></i>
-            {{ 'confirmSettlement' | t }}
+            <i class="fa-solid fa-check-double" aria-hidden="true"></i>
+            <span>{{ 'confirmSettlement' | t }}</span>
           }
         </button>
       </footer>
@@ -621,11 +1018,14 @@
   <div class="sc-modal-backdrop" role="dialog" aria-modal="true" [attr.dir]="lang.dir()">
     <section class="sc-modal-card" (click)="$event.stopPropagation()">
       <header class="sc-modal-header sc-modal-header--success">
-        <div>
-          <h5 class="mb-0 fw-bold text-success">
-            <i class="fa-solid fa-circle-check me-1"></i>{{ 'receiptTitle' | t }}
-          </h5>
-          <div class="x-small text-muted">{{ 'receiptSubtitle' | t }}</div>
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <span class="panel-icon panel-icon--emerald" aria-hidden="true">
+            <i class="fa-solid fa-circle-check"></i>
+          </span>
+          <div class="min-w-0">
+            <h5 class="mb-0 fw-bold text-emerald">{{ 'receiptTitle' | t }}</h5>
+            <div class="x-small text-muted">{{ 'receiptSubtitle' | t }}</div>
+          </div>
         </div>
         <button type="button" class="sc-close-btn" (click)="closeReceipt()">
           <i class="fa-solid fa-xmark"></i>
@@ -655,14 +1055,14 @@
           </div>
           <div>
             <span>{{ 'colTotalAmount' | t }}</span>
-            <strong class="mono text-success fs-5" dir="ltr">
+            <strong class="mono text-emerald fs-5" dir="ltr">
               {{ formatAmount(receipt.totalAmount) }}
             </strong>
           </div>
         </div>
       </div>
       <footer class="sc-modal-footer">
-        <button type="button" class="btn btn-primary btn-sm px-4" (click)="closeReceipt()">
+        <button type="button" class="btn btn-sc-primary px-4" (click)="closeReceipt()">
           {{ 'close' | t }}
         </button>
       </footer>
@@ -672,12 +1072,23 @@
 
 <!-- ==================== SETTLEMENT DETAILS MODAL (READ-ONLY) ==================== -->
 @if (detailsRecord(); as record) {
-  <div class="sc-modal-backdrop" role="dialog" aria-modal="true" [attr.dir]="lang.dir()" (click)="closeDetails()">
+  <div
+    class="sc-modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    [attr.dir]="lang.dir()"
+    (click)="closeDetails()"
+  >
     <section class="sc-modal-card sc-modal-card--lg" (click)="$event.stopPropagation()">
       <header class="sc-modal-header">
-        <div>
-          <h5 class="mb-0 fw-bold">{{ 'detailsTitle' | t }}</h5>
-          <div class="x-small mono text-muted" dir="ltr">{{ record.settlementId }}</div>
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <span class="panel-icon panel-icon--indigo" aria-hidden="true">
+            <i class="fa-solid fa-receipt"></i>
+          </span>
+          <div class="min-w-0">
+            <h5 class="mb-0 fw-bold">{{ 'detailsTitle' | t }}</h5>
+            <div class="x-small mono text-muted" dir="ltr">{{ record.settlementId }}</div>
+          </div>
         </div>
         <button type="button" class="sc-close-btn" (click)="closeDetails()">
           <i class="fa-solid fa-xmark"></i>
@@ -699,14 +1110,14 @@
           </div>
           <div>
             <div class="x-small text-muted">{{ 'colTotalAmount' | t }}</div>
-            <strong class="mono text-success fs-5" dir="ltr">
+            <strong class="mono text-emerald fs-5" dir="ltr">
               {{ formatAmount(record.totalAmount) }}
             </strong>
           </div>
         </div>
 
         @if (detailsLoading()) {
-          <div class="text-center py-4">
+          <div class="sc-loading-state">
             <div class="spinner-border spinner-border-sm text-primary"></div>
           </div>
         } @else {
@@ -737,7 +1148,7 @@
         }
       </div>
       <footer class="sc-modal-footer">
-        <button type="button" class="btn btn-primary btn-sm px-4" (click)="closeDetails()">
+        <button type="button" class="btn btn-sc-primary px-4" (click)="closeDetails()">
           {{ 'close' | t }}
         </button>
       </footer>

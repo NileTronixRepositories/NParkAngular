@@ -43,30 +43,45 @@
     </div>
   </div>
 
-  <!-- Unrecoverable Post-Reload Creation Notice -->
+  <!-- Unrecoverable Post-Reload Creation Notice (NO unsafe dismissal) -->
   @if (unrecoverableCreateRecord(); as pending) {
-    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="alert">
-      <div class="d-flex align-items-start gap-2">
-        <i class="fa-solid fa-triangle-exclamation mt-1"></i>
-        <div>
-          <div class="fw-bold">{{ 'unknownOutcomeTitle' | t }}</div>
-          <div class="small">{{ 'unrecoverableNotice' | t }}</div>
-          <div class="x-small mono text-muted mt-1" dir="ltr">
-            Request ID: {{ pending.requestId }} · {{ formatAmount(pending.amount) }}
+    <div class="alert alert-warning recovery-banner mb-3" role="alert">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div class="d-flex align-items-start gap-2">
+          <i class="fa-solid fa-triangle-exclamation fs-5 mt-1"></i>
+          <div>
+            <div class="fw-bold">{{ 'unknownOutcomeTitle' | t }}</div>
+            <div class="small">{{ 'unrecoverableNotice' | t }}</div>
+            <div class="x-small mono text-muted mt-1" dir="ltr">
+              Request ID: {{ pending.requestId }} · {{ pending.summaryLabel }} ·
+              {{ formatAmount(pending.amount) }}
+            </div>
+            @if (creationVerificationNote()) {
+              <div class="x-small fw-semibold text-danger mt-1">
+                {{ creationVerificationNote() }}
+              </div>
+            }
           </div>
         </div>
+        <button
+          type="button"
+          class="btn btn-warning btn-sm fw-bold"
+          [disabled]="verifyingCreation()"
+          (click)="verifyUnresolvedCreation()"
+        >
+          @if (verifyingCreation()) {
+            <span class="spinner-border spinner-border-sm me-1"></span>
+            {{ 'verifyingHistory' | t }}
+          } @else {
+            <i class="fa-solid fa-magnifying-glass me-1"></i>
+            {{ 'verifyInHistoryBtn' | t }}
+          }
+        </button>
       </div>
-      <button
-        type="button"
-        class="btn btn-warning btn-sm fw-bold"
-        (click)="dismissUnrecoverableNotice()"
-      >
-        {{ 'dismissUnrecoverableBtn' | t }}
-      </button>
     </div>
   }
 
-  <!-- In-Session Creation Unknown Outcome Recovery Banner -->
+  <!-- In-Session Creation Unknown Outcome Recovery Banner (NO unsafe dismissal) -->
   @if (createOpState() === 'OutcomeUnknown' && frozenCreate(); as frozen) {
     <div class="alert alert-warning recovery-banner mb-3" role="alert">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
@@ -79,6 +94,11 @@
               Request ID: {{ frozen.requestId }} · {{ frozen.memberName }} · {{ frozen.planName }} ·
               {{ formatAmount(frozen.expectedAmount) }}
             </div>
+            @if (creationVerificationNote()) {
+              <div class="x-small fw-semibold text-danger mt-1">
+                {{ creationVerificationNote() }}
+              </div>
+            }
           </div>
         </div>
         <div class="d-flex flex-wrap gap-2">
@@ -94,10 +114,11 @@
           <button
             type="button"
             class="btn btn-outline-secondary btn-sm"
-            [disabled]="saving()"
-            (click)="discardUnknownCreationAndRefresh()"
+            [disabled]="saving() || verifyingCreation()"
+            (click)="verifyUnresolvedCreation()"
           >
-            {{ 'reloadAndCheckBtn' | t }}
+            <i class="fa-solid fa-magnifying-glass me-1"></i>
+            {{ verifyingCreation() ? ('verifyingHistory' | t) : ('verifyInHistoryBtn' | t) }}
           </button>
         </div>
       </div>
@@ -698,11 +719,19 @@
                       *ngIf="canRenew"
                       type="button"
                       class="btn row-action-btn row-action-btn--renew"
+                      [class.btn-warning]="hasPendingRenewalFor(r.id)"
                       (click)="openRenewModal(r)"
-                      [title]="'renew' | t"
-                      [attr.aria-label]="'renew' | t"
+                      [title]="(hasPendingRenewalFor(r.id) ? 'pendingRenewalBadge' : 'renew') | t"
+                      [attr.aria-label]="(hasPendingRenewalFor(r.id) ? 'pendingRenewalBadge' : 'renew') | t"
                     >
-                      <i class="fa-solid fa-arrows-rotate"></i>
+                      <i
+                        class="fa-solid"
+                        [ngClass]="
+                          hasPendingRenewalFor(r.id)
+                            ? 'fa-triangle-exclamation'
+                            : 'fa-arrows-rotate'
+                        "
+                      ></i>
                     </button>
 
                     <button

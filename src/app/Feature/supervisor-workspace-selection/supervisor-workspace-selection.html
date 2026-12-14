@@ -1,30 +1,30 @@
 <div
-  class="workspace-page container-fluid px-3 py-4"
+  class="workspace-stage"
   [attr.dir]="dir()"
   [class.page-rtl]="isRTL()"
+  [class.page-ltr]="!isRTL()"
 >
-  <div class="workspace-shell">
-    <!-- Hero Header -->
-    <header class="workspace-header">
-      <div class="workspace-header__left">
-        <div class="workspace-header__icon" aria-hidden="true">
-          <i class="fa-solid fa-layer-group"></i>
-        </div>
-        <div>
-          <h1 class="workspace-title mb-1">{{ 'pageTitle' | t }}</h1>
-          <p class="workspace-subtitle mb-0">{{ 'pageSubtitle' | t }}</p>
-        </div>
+  <div class="workspace-panel">
+    <!-- Centered NPark Panel Header (Matches GateComponent Focus Stage) -->
+    <header class="workspace-panel__header">
+      <span class="workspace-panel__emblem" aria-hidden="true">
+        <i class="fa-solid fa-layer-group"></i>
+      </span>
+
+      <div class="workspace-panel__headings">
+        <h1 class="workspace-panel__title">{{ 'pageTitle' | t }}</h1>
+        <p class="workspace-panel__subtitle">{{ 'pageSubtitle' | t }}</p>
       </div>
 
       <div class="workspace-session-meta">
-        <span class="session-user-pill">
+        <span class="session-pill session-pill--user">
           <i class="fa-solid fa-user-shield" aria-hidden="true"></i>
           <span>{{ supervisorName }}</span>
         </span>
         <span
-          class="session-scope-pill"
-          [class.session-scope-pill--office]="!hasGateScope"
-          [class.session-scope-pill--gate]="hasGateScope"
+          class="session-pill"
+          [class.session-pill--office]="!hasGateScope"
+          [class.session-pill--gate]="hasGateScope"
         >
           <i
             class="fa-solid"
@@ -36,130 +36,138 @@
       </div>
     </header>
 
-    <!-- Gate-scoped Reauthentication Notice -->
-    @if (hasSettlePermission && showReauthNotice && hasGateScope) {
-      <div class="reauth-banner" role="alert">
-        <div class="reauth-banner__icon" aria-hidden="true">
-          <i class="fa-solid fa-triangle-exclamation"></i>
-        </div>
-        <div class="reauth-banner__body">
-          <h2 class="reauth-banner__title">{{ 'reauthBannerTitle' | t }}</h2>
-          <p class="reauth-banner__text mb-0">{{ 'reauthBannerMsg' | t }}</p>
-        </div>
-        <button
-          type="button"
-          class="btn btn-warning btn-sm fw-bold flex-shrink-0"
-          [disabled]="reauthLoading()"
-          (click)="reauthenticateForOffice()"
-        >
-          @if (reauthLoading()) {
-            <span class="spinner-border spinner-border-sm me-1"></span>
-            {{ 'reauthenticating' | t }}
-          } @else {
-            <i class="fa-solid fa-right-from-bracket me-1"></i>
-            {{ 'reauthBtn' | t }}
-          }
-        </button>
-      </div>
-    }
-
-    <!-- Workspace Cards -->
-    <div class="workspace-grid">
-      <!-- Workspace A: Gate Operations -->
-      <article class="workspace-card workspace-card--gate">
-        <div class="workspace-card__top">
-          <span class="workspace-card__icon workspace-card__icon--gate" aria-hidden="true">
-            <i class="fa-solid fa-road-barrier"></i>
-          </span>
-          <span class="workspace-tag workspace-tag--gate">
-            <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
-            {{ 'gateOpsNote' | t }}
-          </span>
-        </div>
-
-        <h2 class="workspace-card__title">{{ 'gateOpsTitle' | t }}</h2>
-        <p class="workspace-card__desc">{{ 'gateOpsDesc' | t }}</p>
-
-        <div class="workspace-card__footer">
+    <div class="workspace-panel__body">
+      <!-- Gate-scoped Reauthentication Notice -->
+      @if (hasSettlePermission && showReauthNotice && hasGateScope) {
+        <div class="reauth-banner" role="alert">
+          <div class="reauth-banner__icon" aria-hidden="true">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+          </div>
+          <div class="reauth-banner__body">
+            <h2 class="reauth-banner__title">{{ 'reauthBannerTitle' | t }}</h2>
+            <p class="reauth-banner__text mb-0">{{ 'reauthBannerMsg' | t }}</p>
+          </div>
           <button
             type="button"
-            class="workspace-btn workspace-btn--gate"
-            (click)="selectGateOperations()"
+            class="workspace-btn-inline workspace-btn-inline--reauth"
+            [disabled]="reauthLoading()"
+            (click)="reauthenticateForOffice()"
           >
-            <span>{{ 'gateOpsCta' | t }}</span>
-            <i
-              class="fa-solid"
-              [ngClass]="isRTL() ? 'fa-arrow-left' : 'fa-arrow-right'"
-              aria-hidden="true"
-            ></i>
-          </button>
-        </div>
-      </article>
-
-      <!-- Workspace B: Membership Revenue Collection -->
-      <article
-        class="workspace-card workspace-card--membership"
-        [class.workspace-card--disabled]="!canEnterMembershipCollection"
-      >
-        <div class="workspace-card__top">
-          <span
-            class="workspace-card__icon workspace-card__icon--membership"
-            aria-hidden="true"
-          >
-            <i class="fa-solid fa-hand-holding-dollar"></i>
-          </span>
-
-          @if (!hasSettlePermission) {
-            <span class="workspace-tag workspace-tag--denied">
-              <i class="fa-solid fa-lock" aria-hidden="true"></i>
-              {{ 'noPermissionBadge' | t }}
-            </span>
-          } @else {
-            <span class="workspace-tag workspace-tag--membership">
-              <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
-              {{ 'membershipColNote' | t }}
-            </span>
-          }
-        </div>
-
-        <h2 class="workspace-card__title">{{ 'membershipColTitle' | t }}</h2>
-        <p class="workspace-card__desc">{{ 'membershipColDesc' | t }}</p>
-
-        @if (!hasSettlePermission) {
-          <div class="workspace-alert workspace-alert--denied" role="status">
-            <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
-            <span>{{ 'noPermissionMsg' | t }}</span>
-          </div>
-        }
-
-        <div class="workspace-card__footer">
-          @if (hasSettlePermission && hasGateScope) {
-            <button
-              type="button"
-              class="workspace-btn workspace-btn--reauth"
-              [disabled]="reauthLoading()"
-              (click)="reauthenticateForOffice()"
-            >
+            @if (reauthLoading()) {
+              <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+              <span>{{ 'reauthenticating' | t }}</span>
+            } @else {
               <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
               <span>{{ 'reauthBtn' | t }}</span>
-            </button>
-          } @else {
+            }
+          </button>
+        </div>
+      }
+
+      <!-- Workspace Cards Grid -->
+      <div class="workspace-grid">
+        <!-- Workspace A: Gate Operations -->
+        <article class="workspace-card workspace-card--gate">
+          <div class="workspace-card__top">
+            <span class="workspace-card__icon workspace-card__icon--gate" aria-hidden="true">
+              <i class="fa-solid fa-road-barrier"></i>
+            </span>
+            <span class="workspace-tag workspace-tag--gate">
+              <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+              <span>{{ 'gateOpsNote' | t }}</span>
+            </span>
+          </div>
+
+          <div class="workspace-card__copy">
+            <h2 class="workspace-card__title">{{ 'gateOpsTitle' | t }}</h2>
+            <p class="workspace-card__desc">{{ 'gateOpsDesc' | t }}</p>
+          </div>
+
+          <div class="workspace-card__footer">
             <button
               type="button"
-              class="workspace-btn workspace-btn--membership"
-              [disabled]="!canEnterMembershipCollection"
-              (click)="selectMembershipCollection()"
+              class="workspace-btn workspace-btn--gate"
+              (click)="selectGateOperations()"
             >
-              <span>{{ 'membershipColCta' | t }}</span>
-              <i
-                class="fa-solid"
-                [ngClass]="isRTL() ? 'fa-arrow-left' : 'fa-arrow-right'"
-                aria-hidden="true"
-              ></i>
+              <span>{{ 'gateOpsCta' | t }}</span>
+              <span class="workspace-btn__arrow" aria-hidden="true">
+                <i
+                  class="fa-solid"
+                  [ngClass]="isRTL() ? 'fa-arrow-left' : 'fa-arrow-right'"
+                ></i>
+              </span>
             </button>
+          </div>
+        </article>
+
+        <!-- Workspace B: Membership Revenue Collection -->
+        <article
+          class="workspace-card workspace-card--membership"
+          [class.workspace-card--disabled]="!canEnterMembershipCollection"
+        >
+          <div class="workspace-card__top">
+            <span
+              class="workspace-card__icon workspace-card__icon--membership"
+              aria-hidden="true"
+            >
+              <i class="fa-solid fa-hand-holding-dollar"></i>
+            </span>
+
+            @if (!hasSettlePermission) {
+              <span class="workspace-tag workspace-tag--denied">
+                <i class="fa-solid fa-lock" aria-hidden="true"></i>
+                <span>{{ 'noPermissionBadge' | t }}</span>
+              </span>
+            } @else {
+              <span class="workspace-tag workspace-tag--membership">
+                <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+                <span>{{ 'membershipColNote' | t }}</span>
+              </span>
+            }
+          </div>
+
+          <div class="workspace-card__copy">
+            <h2 class="workspace-card__title">{{ 'membershipColTitle' | t }}</h2>
+            <p class="workspace-card__desc">{{ 'membershipColDesc' | t }}</p>
+          </div>
+
+          @if (!hasSettlePermission) {
+            <div class="workspace-alert workspace-alert--denied" role="status">
+              <i class="fa-solid fa-shield-halved flex-shrink-0 mt-1" aria-hidden="true"></i>
+              <span>{{ 'noPermissionMsg' | t }}</span>
+            </div>
           }
-        </div>
-      </article>
+
+          <div class="workspace-card__footer">
+            @if (hasSettlePermission && hasGateScope) {
+              <button
+                type="button"
+                class="workspace-btn workspace-btn--reauth"
+                [disabled]="reauthLoading()"
+                (click)="reauthenticateForOffice()"
+              >
+                <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+                <span>{{ 'reauthBtn' | t }}</span>
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="workspace-btn workspace-btn--membership"
+                [disabled]="!canEnterMembershipCollection"
+                (click)="selectMembershipCollection()"
+              >
+                <span>{{ 'membershipColCta' | t }}</span>
+                <span class="workspace-btn__arrow" aria-hidden="true">
+                  <i
+                    class="fa-solid"
+                    [ngClass]="isRTL() ? 'fa-arrow-left' : 'fa-arrow-right'"
+                  ></i>
+                </span>
+              </button>
+            }
+          </div>
+        </article>
+      </div>
     </div>
   </div>
 </div>

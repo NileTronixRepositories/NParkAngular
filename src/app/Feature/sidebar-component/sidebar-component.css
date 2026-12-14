@@ -127,12 +127,49 @@
   font-size: 0.85rem;
 }
 
+.brand-collapsed {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+
+.brand-collapsed:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  transform: translateY(-1px);
+}
+
+.brand-collapsed:focus-visible {
+  outline: 2px solid #d20a24;
+  outline-offset: 2px;
+}
+
+.brand-emblem-collapsed {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  display: block;
+}
+
 .app-sidebar.collapsed .sidebar-toggle {
   margin: 0 auto;
 }
 
 .app-sidebar.collapsed .sidebar-header {
+  flex-direction: column;
   justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem 0.5rem;
 }
 
 /* ===== Navigation ===== */

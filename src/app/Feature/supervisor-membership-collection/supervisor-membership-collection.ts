@@ -8,11 +8,15 @@ import {
   FinancialOperationState,
   MembershipActionType,
   MembershipPaymentLine,
+  MembershipPaymentReport,
   MembershipSettlementPreview,
   MembershipSettlementResult,
 } from '../../Domain/Membership/membership-finance.models';
 import { MembershipFinanceService } from '../../Services/Membership/membership-finance.service';
-import { MembershipRecoveryService } from '../../Services/Membership/membership-recovery.service';
+import {
+  MembershipRecoveryService,
+  isUncertainFinancialOutcome,
+} from '../../Services/Membership/membership-recovery.service';
 import {
   formatBusinessDate,
   formatEgp,
@@ -51,11 +55,21 @@ interface EmployeeOption {
           tabHistory: 'سجل التحصيلات',
           terminologyNote:
             'الإيرادات غير المسلمة تعني دفعات مؤكدة من العميل استلمها الموظف ولم يتم تسليمها للمشرف بعد.',
-          visibleUnsettledRevenue: 'إجمالي الصفحة الحالية غير المسلّم',
-          totalUnsettledCount: 'عدد الدفعات غير المسلمة',
-          selectedBatchTitle: 'الدفعة المحددة للتحصيل',
+          totalUnsettledRevenue: 'إجمالي إيرادات الاشتراكات غير المسلمة',
+          visibleUnsettledRevenue: 'مجموع الصفحة الحالية فقط',
+          totalUnsettledCount: 'إجمالي الدفعات غير المسلمة',
+          selectedBatchTitle: 'الدفعة المحددة (معاينة محلية)',
           selectedBatchCount: 'المعاملات المحددة',
+          loadUnsettledError: 'تعذر تحميل الإيرادات غير المسلمة. يرجى المحاولة مرة أخرى.',
+          loadHistoryError: 'تعذر تحميل سجل التحصيلات. يرجى المحاولة مرة أخرى.',
+          retry: 'إعادة المحاولة',
+          unavailableTotal: 'غير متاح',
+          historyTotalSettled: 'إجمالي المبالغ المحصلة (حسب التصفية)',
           receivingEmployee: 'الموظف المستلم للمبلغ',
+          filtersTitle: 'التصفية والبحث',
+          unsettledListTitle: 'المعاملات غير المسلمة',
+          historyListTitle: 'سجل التحصيلات السابقة',
+          rowsPerPage: 'الصفوف',
           allEmployees: 'جميع الموظفين',
           fromDate: 'من تاريخ الدفع',
           toDate: 'إلى تاريخ الدفع',
@@ -112,9 +126,12 @@ interface EmployeeOption {
           of: 'من',
           unknownOutcomeTitle: 'نتيجة التحصيل غير مؤكدة',
           unknownOutcomeMessage:
-            'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية جديدة.',
+            'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية مالية جديدة.',
           replaySettlementBtn: 'استرجاع / إعادة إرسال التحصيل الأصلي',
-          dismissAndRefreshBtn: 'تحديث القائمة للمراجعة',
+          verifySettlementHistoryBtn: 'التحقق في سجل التحصيلات',
+          verifyingSettlement: 'جاري التحقق...',
+          settlementNotFoundInHistory:
+            'لم يتم العثور على معرّف طلب التحصيل في سجل التحصيلات بعد. عدم وجوده لا يثبت فشله؛ يرجى استخدام استرجاع التحصيل الأصلي.',
         },
         en: {
           pageTitle: 'Membership Revenue Collection',
@@ -124,11 +141,21 @@ interface EmployeeOption {
           tabHistory: 'Settlement History',
           terminologyNote:
             'Unsettled revenue represents confirmed customer payments received by employees that have not yet been handed over to a Supervisor.',
-          visibleUnsettledRevenue: 'Current Page Unsettled Total',
-          totalUnsettledCount: 'Unsettled Transactions',
-          selectedBatchTitle: 'Selected Settlement Batch',
+          totalUnsettledRevenue: 'Total Unsettled Revenue',
+          visibleUnsettledRevenue: 'Visible Page Subtotal',
+          totalUnsettledCount: 'Total Unsettled Transactions',
+          selectedBatchTitle: 'Selected Batch (Client Preview)',
           selectedBatchCount: 'Selected Transactions',
+          loadUnsettledError: 'Failed to load unsettled membership revenue. Please retry.',
+          loadHistoryError: 'Failed to load settlement history. Please retry.',
+          retry: 'Retry',
+          unavailableTotal: 'Unavailable',
+          historyTotalSettled: 'Total Settled Amount (Filtered)',
           receivingEmployee: 'Receiving Employee',
+          filtersTitle: 'Filters',
+          unsettledListTitle: 'Unsettled Transactions',
+          historyListTitle: 'Settlement History',
+          rowsPerPage: 'Rows',
           allEmployees: 'All Employees',
           fromDate: 'Payment From',
           toDate: 'Payment To',
@@ -186,9 +213,12 @@ interface EmployeeOption {
           of: 'of',
           unknownOutcomeTitle: 'Settlement Outcome Unconfirmed',
           unknownOutcomeMessage:
-            'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another request.',
+            'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another financial request.',
           replaySettlementBtn: 'Recover / Replay Original Settlement',
-          dismissAndRefreshBtn: 'Refresh List & Review',
+          verifySettlementHistoryBtn: 'Check Settlement History',
+          verifyingSettlement: 'Checking...',
+          settlementNotFoundInHistory:
+            'Settlement Request ID was not matched in settlement history. Absence does not prove failure; replay the original settlement request to confirm.',
         },
       },
     },
@@ -208,12 +238,17 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
 
   // ===== Unsettled Tab State =====
   unsettledLoading = signal(false);
+  unsettledLoadError = signal<string | null>(null);
   unsettledRows = signal<MembershipPaymentLine[]>([]);
+  unsettledTotals = signal<MembershipPaymentReport['totals'] | null>(null);
   unsettledPage = signal(1);
   unsettledPageSize = signal(25);
-  unsettledTotalItems = signal(0);
+  unsettledTotalItems = signal<number | null>(null);
   unsettledTotalPages = computed(() =>
-    Math.max(1, Math.ceil(this.unsettledTotalItems() / this.unsettledPageSize())),
+    Math.max(1, Math.ceil((this.unsettledTotalItems() ?? 0) / this.unsettledPageSize())),
+  );
+  authoritativeUnsettledRevenue = computed<number | null>(
+    () => this.unsettledTotals()?.unsettledMembershipRevenue ?? null,
   );
 
   // Filters (DO NOT default to today — prior-day unsettled funds must remain discoverable)
@@ -252,6 +287,8 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   settlementError = signal<string | null>(null);
   pendingSettlementRequest = signal<ConfirmMembershipSettlementRequest | null>(null);
   settlementReceipt = signal<MembershipSettlementResult | null>(null);
+  verifyingSettlementHistory = signal(false);
+  settlementVerificationNote = signal<string | null>(null);
 
   isSubmittingSettlement = computed(() => this.settlementOpState() === 'Submitting');
   isSettlementUnknown = computed(() => this.settlementOpState() === 'OutcomeUnknown');
@@ -264,7 +301,10 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
 
   // ===== History Tab State =====
   historyLoading = signal(false);
+  historyLoadError = signal<string | null>(null);
   historyRows = signal<MembershipSettlementResult[]>([]);
+  historyReportTotalAmount = signal<number | null>(null);
+  historyReportTransactionCount = signal<number | null>(null);
   historyPage = signal(1);
   historyPageSize = signal(25);
   historyTotalItems = signal(0);
@@ -319,6 +359,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   loadUnsettled(): void {
     this.unsettledSub?.unsubscribe();
     this.unsettledLoading.set(true);
+    this.unsettledLoadError.set(null);
 
     this.unsettledSub = this.financeSvc
       .getUnsettledTransactions({
@@ -330,14 +371,28 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
         pageSize: this.unsettledPageSize(),
       })
       .subscribe({
-        next: (page) => {
-          this.unsettledRows.set(page.data);
-          this.unsettledTotalItems.set(page.totalItems);
-          this.unsettledPage.set(page.pageNumber);
-          this.mergeDiscoveredEmployees(page.data);
+        next: (report) => {
+          this.unsettledRows.set(report.data);
+          this.unsettledTotalItems.set(report.totalItems);
+          this.unsettledTotals.set(report.totals);
+          this.unsettledPage.set(report.pageNumber);
+          this.unsettledLoadError.set(null);
+          this.mergeDiscoveredEmployees(report.data);
           this.unsettledLoading.set(false);
         },
-        error: () => {
+        error: (err) => {
+          // Never present stale or missing totals as confirmed zero revenue (FIX-028)
+          this.unsettledRows.set([]);
+          this.unsettledTotals.set(null);
+          this.unsettledTotalItems.set(null);
+          this.unsettledLoadError.set(
+            this.errorExtractor.extractErrorMessage(
+              err,
+              this.lang.isRTL()
+                ? 'تعذر تحميل الإيرادات غير المسلمة. يرجى المحاولة مرة أخرى.'
+                : 'Failed to load unsettled membership revenue. Please retry.',
+            ),
+          );
           this.unsettledLoading.set(false);
         },
       });
@@ -603,18 +658,59 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
     this.dispatchSettlement(request, true);
   }
 
-  dismissUnknownSettlementAndRefresh(): void {
+  /**
+   * Authoritatively searches Supervisor settlement history for the exact unresolved requestId.
+   * Only clears recovery state when that exact requestId is confirmed in settlement history.
+   */
+  verifyPendingSettlementInHistory(): void {
     const request = this.pendingSettlementRequest();
-    if (request) {
-      this.recoverySvc.clearPending(request.requestId);
-    }
-    this.pendingSettlementRequest.set(null);
-    this.settlementOpState.set('Idle');
-    this.settlementError.set(null);
-    this.activePreview.set(null);
-    this.supervisorConfirmed.set(false);
-    this.loadUnsettled();
-    this.loadHistory();
+    if (!request || this.verifyingSettlementHistory() || this.isSubmittingSettlement()) return;
+
+    this.verifyingSettlementHistory.set(true);
+    this.settlementVerificationNote.set(null);
+
+    this.financeSvc
+      .getSettlements({
+        employeeUserId: request.employeeUserId,
+        pageNumber: 1,
+        pageSize: 100,
+      })
+      .subscribe({
+        next: (report) => {
+          this.verifyingSettlementHistory.set(false);
+          const matched = report.data.find((item) => item.requestId === request.requestId);
+
+          if (matched) {
+            this.recoverySvc.clearPending(request.requestId);
+            this.pendingSettlementRequest.set(null);
+            this.activePreview.set(null);
+            this.supervisorConfirmed.set(false);
+            this.settlementOpState.set('Succeeded');
+            this.settlementError.set(null);
+            this.settlementVerificationNote.set(null);
+            this.selectedMap.set(new Map());
+            this.settlementReceipt.set(matched);
+            this.loadUnsettled();
+            this.loadHistory();
+            return;
+          }
+
+          // Absence does NOT prove failure — preserve recovery lock!
+          this.settlementVerificationNote.set(
+            this.lang.isRTL()
+              ? 'لم يتم العثور على معرّف طلب التحصيل في سجل التحصيلات بعد. عدم وجوده لا يثبت فشله؛ يرجى استخدام استرجاع التحصيل الأصلي.'
+              : 'Settlement Request ID was not matched in settlement history. Absence does not prove failure; replay the original settlement request to confirm.',
+          );
+        },
+        error: () => {
+          this.verifyingSettlementHistory.set(false);
+          this.settlementVerificationNote.set(
+            this.lang.isRTL()
+              ? 'تعذر التحقق من سجل التحصيلات حالياً. تبقى عملية التحصيل الأصلية محفوظة للاسترجاع.'
+              : 'Could not query settlement history right now. The original settlement remains safely preserved for recovery.',
+          );
+        },
+      });
   }
 
   private dispatchSettlement(
@@ -623,6 +719,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   ): void {
     this.settlementOpState.set('Submitting');
     this.settlementError.set(null);
+    this.settlementVerificationNote.set(null);
 
     this.financeSvc.confirmSettlement(request, true).subscribe({
       next: (result) => {
@@ -646,19 +743,9 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
         this.loadHistory();
       },
       error: (err) => {
-        const status = err?.status ?? 0;
         const codes = this.errorExtractor.extractErrorCodes(err);
 
-        const isUnknownOutcome =
-          status === 0 ||
-          status === 502 ||
-          status === 503 ||
-          status === 504 ||
-          codes.includes('Membership.WriteFailed') ||
-          codes.includes('Membership.ConcurrencyConflict') ||
-          codes.includes('Membership.RequestIdConflict');
-
-        if (isUnknownOutcome) {
+        if (isUncertainFinancialOutcome(err, codes)) {
           this.settlementOpState.set('OutcomeUnknown');
           const mapped = codes.length ? this.toast.getReasonMessage(codes[0], '') : '';
           this.settlementError.set(mapped || this.unknownOutcomeMessage());
@@ -706,6 +793,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   loadHistory(): void {
     this.historySub?.unsubscribe();
     this.historyLoading.set(true);
+    this.historyLoadError.set(null);
 
     this.historySub = this.financeSvc
       .getSettlements({
@@ -716,13 +804,27 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
         pageSize: this.historyPageSize(),
       })
       .subscribe({
-        next: (page) => {
-          this.historyRows.set(page.data);
-          this.historyTotalItems.set(page.totalItems);
-          this.historyPage.set(page.pageNumber);
+        next: (report) => {
+          this.historyRows.set(report.data);
+          this.historyTotalItems.set(report.totalItems);
+          this.historyReportTotalAmount.set(report.totalAmount);
+          this.historyReportTransactionCount.set(report.transactionCount);
+          this.historyPage.set(report.pageNumber);
+          this.historyLoadError.set(null);
           this.historyLoading.set(false);
         },
-        error: () => {
+        error: (err) => {
+          this.historyRows.set([]);
+          this.historyReportTotalAmount.set(null);
+          this.historyReportTransactionCount.set(null);
+          this.historyLoadError.set(
+            this.errorExtractor.extractErrorMessage(
+              err,
+              this.lang.isRTL()
+                ? 'تعذر تحميل سجل التحصيلات. يرجى المحاولة مرة أخرى.'
+                : 'Failed to load settlement history. Please retry.',
+            ),
+          );
           this.historyLoading.set(false);
         },
       });
@@ -804,7 +906,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
 
   unknownOutcomeMessage(): string {
     return this.lang.isRTL()
-      ? 'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية جديدة.'
-      : 'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another request.';
+      ? 'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية مالية جديدة.'
+      : 'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another financial request.';
   }
 }

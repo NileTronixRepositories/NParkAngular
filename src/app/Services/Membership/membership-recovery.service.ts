@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import {
   PendingFinancialOperationKind,
   PendingFinancialOperationRecord,
@@ -8,9 +8,43 @@ import { AuthService } from '../Auth/auth-service';
 const RECOVERY_STORAGE_KEY = 'npark_pending_membership_ops_v1';
 
 /**
+ * Classifies whether an HTTP error represents an uncertain financial outcome
+ * where the backend may have committed or processed the operation (or where
+ * auth/scope/transport prevented learning the authoritative result).
+ *
+ * Only definitive 4xx business rejections (e.g. 400/404/409 domain conflicts/422)
+ * prove that the original request was not accepted.
+ */
+export function isUncertainFinancialOutcome(err: any, codes: string[]): boolean {
+  const status = Number(err?.status ?? 0);
+
+  // Explicit uncertain/retryable backend error codes always require recovery
+  if (
+    codes.includes('Membership.WriteFailed') ||
+    codes.includes('Membership.ConcurrencyConflict') ||
+    codes.includes('Membership.RequestIdConflict')
+  ) {
+    return true;
+  }
+
+  // Network disconnect, timeout, lost response, or any 5xx server/gateway failure
+  if (status === 0 || status >= 500) {
+    return true;
+  }
+
+  // Auth/scope expiration during a recovery attempt does not prove the original op was rejected
+  if (status === 401 || status === 403) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Persists non-sensitive metadata for unresolved financial operations (create, renew, settlement)
- * scoped strictly by authenticated actor and gate scope.
- * Never persists PII (national IDs, phone numbers, member photos, or uploaded files).
+ * scoped strictly by unique authenticated actor identity and gate scope.
+ * Never persists PII (national IDs, phone numbers, member photos, or uploaded files)
+ * and never falls back to role as an actor identity.
  */
 @Injectable({
   providedIn: 'root',
@@ -18,14 +52,22 @@ const RECOVERY_STORAGE_KEY = 'npark_pending_membership_ops_v1';
 export class MembershipRecoveryService {
   private readonly auth = inject(AuthService);
 
+  /** Monotonic signal bumped on every storage mutation so UI computeds react immediately. */
+  private readonly _version = signal(0);
+  readonly version = this._version.asReadonly();
+
   getCurrentActorScope(): { actorKey: string; gateId: string | null } | null {
     if (!this.auth.isLoggedIn()) return null;
-    const actor = this.auth.userId || this.auth.userName || this.auth.role;
-    if (!actor) return null;
+    // Never use role as fallback financial identity when a unique actor identity is absent
+    const actor = this.auth.userId || this.auth.userName;
+    if (!actor || !String(actor).trim()) return null;
+
     const rawGate = this.auth.getGateId();
-    const gateId = rawGate !== null && rawGate !== undefined && String(rawGate).trim() !== ''
-      ? String(rawGate)
-      : null;
+    const gateId =
+      rawGate !== null && rawGate !== undefined && String(rawGate).trim() !== ''
+        ? String(rawGate).trim()
+        : null;
+
     return {
       actorKey: String(actor).trim().toLowerCase(),
       gateId,
@@ -57,6 +99,7 @@ export class MembershipRecoveryService {
     kind?: PendingFinancialOperationKind,
     targetId?: string,
   ): PendingFinancialOperationRecord[] {
+    this._version();
     const scope = this.getCurrentActorScope();
     if (!scope) return [];
 
@@ -67,6 +110,13 @@ export class MembershipRecoveryService {
       if (targetId && item.targetId !== targetId) return false;
       return true;
     });
+  }
+
+  hasPendingForCurrentActor(
+    kind?: PendingFinancialOperationKind,
+    targetId?: string,
+  ): boolean {
+    return this.getPendingForCurrentActor(kind, targetId).length > 0;
   }
 
   clearPending(requestId: string): void {
@@ -119,6 +169,8 @@ export class MembershipRecoveryService {
       }
     } catch {
       // Storage unavailable (private mode/quota); in-memory state still governs active session
+    } finally {
+      this._version.update((v) => v + 1);
     }
   }
 }

@@ -3,14 +3,14 @@ import {
   Component,
   EventEmitter,
   HostListener,
-  Input,
-  OnChanges,
   OnInit,
   Output,
-  SimpleChanges,
   computed,
+  effect,
   inject,
+  input,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -22,7 +22,10 @@ import {
 import { ParkingMembershipDto } from '../../../Domain/registration/registration-model';
 import { LanguageService } from '../../../Services/i18n/language-service';
 import { MembershipFinanceService } from '../../../Services/Membership/membership-finance.service';
-import { MembershipRecoveryService } from '../../../Services/Membership/membership-recovery.service';
+import {
+  MembershipRecoveryService,
+  isUncertainFinancialOutcome,
+} from '../../../Services/Membership/membership-recovery.service';
 import {
   computeIndicativeRenewalPreview,
   formatCairoWallClock,
@@ -41,16 +44,17 @@ import { ToastServices } from '../../../Services/Toster/toast-services';
   templateUrl: './membership-renew-modal.component.html',
   styleUrl: './membership-renew-modal.component.css',
 })
-export class MembershipRenewModalComponent implements OnInit, OnChanges {
+export class MembershipRenewModalComponent implements OnInit {
   public readonly lang = inject(LanguageService);
   private readonly financeSvc = inject(MembershipFinanceService);
   private readonly recoverySvc = inject(MembershipRecoveryService);
   private readonly errorExtractor = inject(ErrorExtractorService);
   private readonly toast = inject(ToastServices);
 
-  @Input({ required: true }) membership!: ParkingMembershipDto;
-  @Input() plans: SubscriptionPlan[] = [];
-  @Input() loadingPlans = false;
+  // Signal Inputs (FE-04) so all derived pricing, duration & expiry computeds stay reactive
+  readonly membership = input.required<ParkingMembershipDto>();
+  readonly plans = input<SubscriptionPlan[]>([]);
+  readonly loadingPlans = input<boolean>(false);
 
   @Output() closed = new EventEmitter<void>();
   @Output() renewed = new EventEmitter<{ receipt: MembershipReceipt; planName: string }>();
@@ -61,19 +65,34 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
   opState = signal<FinancialOperationState>('Reviewing');
   errorMessage = signal<string | null>(null);
   conflictNeedsRefresh = signal<boolean>(false);
+  membershipNotFound = signal<boolean>(false);
+  verifyingHistory = signal<boolean>(false);
+  verificationNote = signal<string | null>(null);
 
-  // Frozen confirmed payload & UUID for idempotent replay
+  // Frozen confirmed payload & UUID for idempotent replay (NEVER overwritten while frozen)
   private activePayload = signal<RenewMembershipRequest | null>(null);
-  private lastKnownEndDate: string | null = null;
-  private lastQuoteKey: string | null = null;
+  private lastQuoteSignature: string | null = null;
+  private initializedDefaultPlan = false;
 
   selectedPlan = computed<SubscriptionPlan | null>(() => {
     const id = this.selectedPlanId();
     if (!id) return null;
-    return this.plans.find((p) => p.id === id) ?? null;
+    return this.plans().find((p) => p.id === id) ?? null;
   });
 
-  isExpired = computed(() => isCairoDateExpired(this.membership?.endDate));
+  selectedPlanRemoved = computed<boolean>(() => {
+    const id = this.selectedPlanId();
+    return !!id && !this.loadingPlans() && !this.selectedPlan() && !this.isFrozen();
+  });
+
+  currentPlanLabel = computed<string>(() => {
+    const member = this.membership();
+    if (member?.pricingSchemeName) return member.pricingSchemeName;
+    const match = this.plans().find((p) => p.id === member?.pricingSchemeId);
+    return match?.name || member?.pricingSchemeId || '—';
+  });
+
+  isExpired = computed(() => isCairoDateExpired(this.membership()?.endDate));
 
   isFreePlan = computed(() => {
     const plan = this.selectedPlan();
@@ -82,9 +101,10 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
 
   indicativePreview = computed(() => {
     const plan = this.selectedPlan();
-    if (!plan || !this.membership) return null;
+    const member = this.membership();
+    if (!plan || !member?.endDate) return null;
     return computeIndicativeRenewalPreview(
-      this.membership.endDate,
+      member.endDate,
       plan.durationType,
       plan.durationValue,
     );
@@ -95,42 +115,54 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
   isFrozen = computed(() => this.isSubmitting() || this.isOutcomeUnknown());
 
   canSubmit = computed(() => {
-    if (this.isFrozen() || this.loadingPlans) return false;
+    if (this.isFrozen() || this.loadingPlans() || this.membershipNotFound()) return false;
     const plan = this.selectedPlan();
-    if (!plan || !this.membership?.endDate) return false;
+    const member = this.membership();
+    if (!plan || !member?.endDate) return false;
     if (plan.price > 0 && !this.paymentConfirmed()) return false;
     return true;
   });
 
+  constructor() {
+    // Reactive quote-change detection (FE-04):
+    // Detects changes to pricingSchemeId, price, durationType, durationValue, plan removal, or endDate.
+    effect(() => {
+      const member = this.membership();
+      const plansList = this.plans();
+      const plan = this.selectedPlan();
+      const frozen = this.isFrozen();
+
+      untracked(() => {
+        // Never overwrite or reset a frozen pending operation during background refresh (FIX-035)
+        if (frozen) return;
+
+        // Initial default plan selection if plans arrive asynchronously
+        if (!this.initializedDefaultPlan && !this.selectedPlanId() && plansList.length > 0) {
+          this.initializedDefaultPlan = true;
+          if (member?.pricingSchemeId) {
+            const match = plansList.find((p) => p.id === member.pricingSchemeId);
+            if (match) {
+              this.selectedPlanId.set(match.id);
+              this.lastQuoteSignature = this.buildQuoteSignature(member, match);
+              return;
+            }
+          }
+        }
+
+        const nextSignature = this.buildQuoteSignature(member, plan);
+        if (this.lastQuoteSignature !== null && this.lastQuoteSignature !== nextSignature) {
+          // Material quote change (price, duration, plan removal, or membership expiry) -> reset confirmation
+          this.paymentConfirmed.set(false);
+          this.activePayload.set(null);
+        }
+        this.lastQuoteSignature = nextSignature;
+      });
+    });
+  }
+
   ngOnInit(): void {
     this.initializeSelection();
     this.restorePendingIfAny();
-  }
-
-  ngOnChanges(changes: SimpleChanges): void {
-    if (changes['membership'] && this.membership) {
-      if (this.lastKnownEndDate && this.lastKnownEndDate !== this.membership.endDate) {
-        // Expiration changed after reload -> require fresh confirmation
-        this.resetConfirmationAndQuote();
-      }
-      this.lastKnownEndDate = this.membership.endDate;
-    }
-
-    if (changes['plans'] && this.plans.length > 0) {
-      const currentSelected = this.selectedPlan();
-      if (!currentSelected && this.membership?.pricingSchemeId) {
-        const match = this.plans.find((p) => p.id === this.membership.pricingSchemeId);
-        if (match && !this.isFrozen()) {
-          this.selectedPlanId.set(match.id);
-        }
-      } else if (currentSelected) {
-        const nextQuoteKey = this.buildQuoteKey(currentSelected);
-        if (this.lastQuoteKey && this.lastQuoteKey !== nextQuoteKey) {
-          this.resetConfirmationAndQuote();
-        }
-        this.lastQuoteKey = nextQuoteKey;
-      }
-    }
   }
 
   @HostListener('document:keydown.escape')
@@ -141,13 +173,14 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
   }
 
   private initializeSelection(): void {
-    this.lastKnownEndDate = this.membership?.endDate ?? null;
-    if (this.membership?.pricingSchemeId) {
-      const exists = this.plans.some((p) => p.id === this.membership.pricingSchemeId);
-      if (exists) {
-        this.selectedPlanId.set(this.membership.pricingSchemeId);
-        const plan = this.plans.find((p) => p.id === this.membership.pricingSchemeId);
-        this.lastQuoteKey = plan ? this.buildQuoteKey(plan) : null;
+    const member = this.membership();
+    const plansList = this.plans();
+    if (member?.pricingSchemeId && plansList.length > 0) {
+      const match = plansList.find((p) => p.id === member.pricingSchemeId) ?? null;
+      if (match) {
+        this.initializedDefaultPlan = true;
+        this.selectedPlanId.set(match.id);
+        this.lastQuoteSignature = this.buildQuoteSignature(member, match);
       }
     }
     this.paymentConfirmed.set(false);
@@ -155,8 +188,9 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
   }
 
   private restorePendingIfAny(): void {
-    if (!this.membership?.id) return;
-    const pendingList = this.recoverySvc.getPendingForCurrentActor('renew', this.membership.id);
+    const memberId = this.membership()?.id;
+    if (!memberId) return;
+    const pendingList = this.recoverySvc.getPendingForCurrentActor('renew', memberId);
     const pending = pendingList[pendingList.length - 1];
     if (pending && pending.canReplayFromStorage && pending.replayPayload) {
       const payload = pending.replayPayload as RenewMembershipRequest;
@@ -172,8 +206,8 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
     if (this.isFrozen()) return;
     this.selectedPlanId.set(planId);
     const plan = this.selectedPlan();
-    this.lastQuoteKey = plan ? this.buildQuoteKey(plan) : null;
-    // Reset confirmation and discard any previous request ID on plan change
+    this.lastQuoteSignature = this.buildQuoteSignature(this.membership(), plan);
+    // Reset confirmation and discard any previous non-frozen payload on plan change
     this.paymentConfirmed.set(false);
     this.activePayload.set(null);
     this.errorMessage.set(null);
@@ -190,7 +224,8 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
   submitRenewal(): void {
     if (!this.canSubmit()) return;
     const plan = this.selectedPlan();
-    if (!plan) return;
+    const member = this.membership();
+    if (!plan || !member) return;
 
     const isFree = Number(plan.price ?? 0) === 0;
     const payload: RenewMembershipRequest = {
@@ -200,7 +235,7 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
       expectedDurationType: plan.durationType,
       expectedDurationValue: plan.durationValue,
       // CRITICAL: Copy raw endDate verbatim without timezone conversion (NEVER toISOString)
-      expectedEndDate: this.membership.endDate,
+      expectedEndDate: member.endDate,
       paymentConfirmed: isFree ? false : this.paymentConfirmed(),
     };
 
@@ -208,8 +243,8 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
     this.recoverySvc.savePending({
       kind: 'renew',
       requestId: payload.requestId,
-      targetId: this.membership.id,
-      summaryLabel: `${this.membership.name} — ${plan.name}`,
+      targetId: member.id,
+      summaryLabel: `${member.name} — ${plan.name}`,
       amount: payload.expectedAmount,
       replayPayload: payload,
       canReplayFromStorage: true,
@@ -224,18 +259,71 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
     this.dispatchRenewal(payload, true);
   }
 
-  dismissUnknownAndReload(): void {
+  /**
+   * Authoritatively searches individual membership history for the exact unresolved requestId.
+   * Only clears recovery state if the backend confirms that exact requestId persisted.
+   */
+  verifyPendingRenewalInHistory(): void {
     const payload = this.activePayload();
-    if (payload) {
-      this.recoverySvc.clearPending(payload.requestId);
-    }
-    this.activePayload.set(null);
-    this.paymentConfirmed.set(false);
-    this.errorMessage.set(null);
-    this.opState.set('Reviewing');
-    this.reloadRequested.emit({ plans: true, memberships: true });
+    const member = this.membership();
+    if (!payload || !member?.id || this.verifyingHistory() || this.isSubmitting()) return;
+
+    this.verifyingHistory.set(true);
+    this.verificationNote.set(null);
+
+    this.financeSvc
+      .getMembershipHistory(member.id, { pageNumber: 1, pageSize: 100 })
+      .subscribe({
+        next: (page) => {
+          this.verifyingHistory.set(false);
+          const matched = page.data.find((item) => item.requestId === payload.requestId);
+
+          if (matched) {
+            this.recoverySvc.clearPending(payload.requestId);
+            this.activePayload.set(null);
+            this.opState.set('Succeeded');
+            this.verificationNote.set(null);
+
+            const receipt: MembershipReceipt = {
+              membershipId: matched.membershipId,
+              historyId: matched.historyId,
+              transactionId: matched.transactionId,
+              requestId: matched.requestId,
+              pricingSchemeId: matched.pricingSchemeId,
+              previousEndDate: matched.previousEndDate,
+              periodStartDate: matched.periodStartDate,
+              newEndDate: matched.newEndDate,
+              amount: matched.pricingSchemePrice,
+              paymentConfirmed: matched.pricingSchemePrice > 0,
+              settlementStatus: matched.transactionId ? 'Unsettled' : 'NotApplicable',
+            };
+
+            this.renewed.emit({ receipt, planName: matched.pricingSchemeName });
+            return;
+          }
+
+          // Absence does NOT prove failure — keep recovery lock active!
+          this.verificationNote.set(
+            this.lang.isRTL()
+              ? 'لم يتم العثور على معرّف الطلب في سجل الاشتراك بعد. يرجى استخدام استرجاع العملية الأصلية بدلاً من بدء تجديد جديد.'
+              : 'Request ID was not matched in membership history. Do not start a new renewal; replay the original request to confirm its authoritative outcome.',
+          );
+        },
+        error: () => {
+          this.verifyingHistory.set(false);
+          this.verificationNote.set(
+            this.lang.isRTL()
+              ? 'تعذر التحقق من سجل الاشتراك حالياً. تبقى العملية الأصلية محفوظة للاسترجاع الآمن.'
+              : 'Could not query membership history right now. The original operation remains safely locked for replay.',
+          );
+        },
+      });
   }
 
+  /**
+   * Closing the modal NEVER clears an unresolved recovery record (FE-02).
+   * Re-opening the modal for this membership restores the exact pending operation.
+   */
   onCancel(): void {
     if (this.isSubmitting()) return;
     this.closed.emit();
@@ -244,16 +332,17 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
   private dispatchRenewal(payload: RenewMembershipRequest, isReplay: boolean): void {
     this.opState.set('Submitting');
     this.errorMessage.set(null);
+    this.verificationNote.set(null);
     this.conflictNeedsRefresh.set(false);
 
-    this.financeSvc.renewMembership(this.membership.id, payload, true).subscribe({
+    this.financeSvc.renewMembership(this.membership().id, payload, true).subscribe({
       next: (receipt) => {
         this.recoverySvc.clearPending(payload.requestId);
         this.activePayload.set(null);
         this.opState.set('Succeeded');
 
         const planName =
-          this.plans.find((p) => p.id === receipt.pricingSchemeId)?.name ??
+          this.plans().find((p) => p.id === receipt.pricingSchemeId)?.name ??
           this.selectedPlan()?.name ??
           '';
 
@@ -274,30 +363,24 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
   }
 
   private handleRenewalError(err: any, payload: RenewMembershipRequest): void {
-    const status = err?.status ?? 0;
     const codes = this.errorExtractor.extractErrorCodes(err);
 
-    // Uncertain transport / transient write / concurrency outcomes -> OutcomeUnknown (retain UUID!)
-    const isUnknownOutcome =
-      status === 0 ||
-      status === 502 ||
-      status === 503 ||
-      status === 504 ||
-      codes.includes('Membership.WriteFailed') ||
-      codes.includes('Membership.ConcurrencyConflict') ||
-      codes.includes('Membership.RequestIdConflict');
-
-    if (isUnknownOutcome) {
+    // Uncertain transport, 5xx, auth/scope error, or retryable conflict -> keep recovery record intact!
+    if (isUncertainFinancialOutcome(err, codes)) {
       this.opState.set('OutcomeUnknown');
       const codeMsg = codes.length ? this.toast.getReasonMessage(codes[0], '') : '';
       this.errorMessage.set(codeMsg || this.unknownOutcomeMessage());
       return;
     }
 
-    // Definitive business rejection -> clear pending recovery record and require fresh confirmation
+    // Definitive business rejection -> clear pending recovery record and allow fresh confirmation
     this.recoverySvc.clearPending(payload.requestId);
     this.activePayload.set(null);
     this.opState.set('DefinitivelyRejected');
+
+    if (codes.includes('Membership.NotFound')) {
+      this.membershipNotFound.set(true);
+    }
 
     const stalePlanConflict =
       codes.includes('Membership.PriceMismatch') ||
@@ -329,20 +412,15 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
     this.toast.error(localized);
   }
 
-  private resetConfirmationAndQuote(): void {
-    if (this.isFrozen()) return;
-    this.paymentConfirmed.set(false);
-    this.activePayload.set(null);
-  }
-
-  private buildQuoteKey(plan: SubscriptionPlan): string {
-    return `${plan.id}|${plan.price}|${plan.durationType}|${plan.durationValue}`;
-  }
-
-  currentPlanLabel(): string {
-    if (this.membership?.pricingSchemeName) return this.membership.pricingSchemeName;
-    const match = this.plans.find((p) => p.id === this.membership?.pricingSchemeId);
-    return match?.name || this.membership?.pricingSchemeId || '—';
+  private buildQuoteSignature(
+    member: ParkingMembershipDto | undefined,
+    plan: SubscriptionPlan | null,
+  ): string {
+    const memberPart = `${member?.id ?? ''}|${member?.endDate ?? ''}`;
+    const planPart = plan
+      ? `${plan.id}|${plan.price}|${plan.durationType}|${plan.durationValue}`
+      : 'NONE';
+    return `${memberPart}::${planPart}`;
   }
 
   formatDate(raw: string | null | undefined): string {
@@ -359,11 +437,15 @@ export class MembershipRenewModalComponent implements OnInit, OnChanges {
 
   unknownOutcomeMessage(): string {
     return this.lang.isRTL()
-      ? 'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية جديدة.'
-      : 'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another request.';
+      ? 'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية مالية جديدة.'
+      : 'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another financial request.';
   }
 
   get activeRequestId(): string | null {
     return this.activePayload()?.requestId ?? null;
+  }
+
+  get frozenPayload(): RenewMembershipRequest | null {
+    return this.activePayload();
   }
 }

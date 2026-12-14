@@ -503,3 +503,63 @@
 :host hr {
   margin-block: 0.65rem !important;
 }
+
+/* === Supervisor Exit Workspace Enhancements (NPark Theme) === */
+:host-context(.supervisor-exit-workspace) .card.glass {
+  box-shadow: 0 2px 10px rgba(16, 36, 59, 0.05) !important;
+}
+
+:host-context(.supervisor-exit-workspace) .card-header {
+  background: linear-gradient(135deg, #fffafa 0%, #f8fafc 100%) !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding: 0.48rem 0.7rem !important;
+}
+
+:host-context(.supervisor-exit-workspace) .card-header h6 {
+  font-size: 0.84rem;
+  color: #10243b;
+}
+
+:host-context(.supervisor-exit-workspace) .card-header-icon-red {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+
+:host-context(.supervisor-exit-workspace) .card-body {
+  padding: 0.55rem !important;
+}
+
+:host-context(.supervisor-exit-workspace) .search-results {
+  max-height: 250px !important;
+  border-color: #e2e8f0;
+}
+
+:host-context(.supervisor-exit-workspace) .ticket-result {
+  padding: 0.42rem 0.55rem !important;
+}
+
+:host-context(.supervisor-exit-workspace) .ticket-code {
+  font-size: 0.8rem;
+  color: #10243b;
+}
+
+:host-context(.supervisor-exit-workspace) .ticket-price {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+:host-context(.supervisor-exit-workspace) .ticket-row-meta {
+  font-size: 0.72rem;
+}
+
+:host-context(.supervisor-exit-workspace) .exceed-preview {
+  padding: 0.6rem 0.8rem !important;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+:host-context(.supervisor-exit-workspace) .btn-np-red {
+  min-height: 40px !important;
+  font-size: 0.82rem !important;
+}

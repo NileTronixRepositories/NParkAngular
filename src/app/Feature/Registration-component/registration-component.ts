@@ -34,7 +34,13 @@ import {
 } from '../../Services/registration/registrationservice';
 import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
 import { AuthService } from '../../Services/Auth/auth-service';
-import { MembershipRecoveryService } from '../../Services/Membership/membership-recovery.service';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { Subscription, map, merge } from 'rxjs';
+import { MembershipFinanceService } from '../../Services/Membership/membership-finance.service';
+import {
+  MembershipRecoveryService,
+  isUncertainFinancialOutcome,
+} from '../../Services/Membership/membership-recovery.service';
 import {
   formatCairoWallClock,
   formatEgp,
@@ -50,7 +56,6 @@ import { RegistrationTourService } from '../../Services/registration/registratio
 import { SafePipe } from '../../Pipes/safe.pipe';
 import { ScanFileMessage, ScanHubService } from '../../Services/Gate/scan-hub.service';
 import { DomSanitizer } from '@angular/platform-browser';
-import { Subscription } from 'rxjs';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { environment } from '../../Shared/environment/environment';
 import { MembershipReceiptModalComponent } from './components/membership-receipt-modal.component';
@@ -204,12 +209,19 @@ interface FrozenCreateSubmission {
           // ===== recovery =====
           unknownOutcomeTitle: 'نتيجة العملية غير مؤكدة',
           unknownOutcomeMessage:
-            'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية جديدة.',
+            'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية مالية جديدة.',
           replayOriginalBtn: 'استرجاع / إعادة إرسال العملية الأصلية',
-          reloadAndCheckBtn: 'تحديث قائمة الاشتراكات للمراجعة',
+          verifyInHistoryBtn: 'التحقق في السجل المالي',
+          verifyingHistory: 'جاري التحقق...',
           unrecoverableNotice:
-            'توجد عملية إنشاء اشتراك سابقة غير مؤكدة من جلسة قبل إعادة التحميل. لا تقم بتحصيل المبلغ مرة أخرى قبل مراجعة قائمة الاشتراكات للتأكد من عدم إنشاء الاشتراك بالفعل.',
-          dismissUnrecoverableBtn: 'تمت المراجعة — إخفاء التنبيه',
+            'تعذر التأكد من نتيجة العملية السابقة قبل إعادة تحميل الصفحة، ولم تعد المرفقات الأصلية متاحة لإعادة الإرسال التلقائي. لا تقم بتحصيل المبلغ مرة أخرى؛ يرجى التحقق في السجل المالي باستخدام معرّف الطلب أو مراجعة المشرف.',
+          unrecoverableNotFoundMsg:
+            'لم يتم العثور على معرّف الطلب في السجل المالي بعد. عدم وجوده في الصفحة المعروضة لا يثبت فشل العملية؛ تبقى العملية معلقة للمراجعة الآمنة.',
+          unrecoverableNoFinancePermMsg:
+            'لا يمتلك حسابك صلاحية ViewMembershipFinance للبحث في السجل المالي العام. يرجى مراجعة المشرف للتحقق من معرّف الطلب قبل بدء عملية إنشاء جديدة.',
+          unrecoverableVerifiedSuccess:
+            'تم التحقق من نجاح العملية الأصلية في السجل المالي. تم تحديث قائمة الاشتراكات وإغلاق التنبيه بأمان.',
+          pendingRenewalBadge: 'تجديد بانتظار الاسترجاع',
           editUnknownNotice:
             'تعذر تأكيد نتيجة تعديل بيانات المشترك. يرجى إعادة تحميل بيانات الاشتراك الحالية ومراجعة التغييرات قبل إعادة الإرسال.',
           reloadProfileBtn: 'إعادة تحميل بيانات الاشتراك',
@@ -338,12 +350,19 @@ interface FrozenCreateSubmission {
           // ===== recovery =====
           unknownOutcomeTitle: 'Operation Outcome Unconfirmed',
           unknownOutcomeMessage:
-            'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another request.',
+            'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another financial request.',
           replayOriginalBtn: 'Recover / Replay Original Request',
-          reloadAndCheckBtn: 'Refresh Membership List',
+          verifyInHistoryBtn: 'Check Financial History',
+          verifyingHistory: 'Checking...',
           unrecoverableNotice:
-            'An unresolved membership creation was interrupted before reload. Do not charge the customer again before reviewing the membership list to verify whether it already succeeded.',
-          dismissUnrecoverableBtn: 'Reviewed — Dismiss Warning',
+            'An unresolved membership creation was interrupted before browser reload and its original attachments can no longer be reconstructed automatically. Do not collect payment again. Verify the original Request ID in financial history or escalate to a supervisor before starting another creation.',
+          unrecoverableNotFoundMsg:
+            'The Request ID was not matched in the queried financial history. An empty or unmatched search does not prove the original request failed; the recovery lock remains active.',
+          unrecoverableNoFinancePermMsg:
+            'Your session lacks ViewMembershipFinance to search the global financial history. Please verify the Request ID with an authorized administrator before creating a new membership.',
+          unrecoverableVerifiedSuccess:
+            'Original membership creation was authoritatively matched in financial history. The list has been refreshed and recovery is complete.',
+          pendingRenewalBadge: 'Renewal Pending Recovery',
           editUnknownNotice:
             'The profile update outcome could not be confirmed. Reload the current membership profile and attachments before deciding to resubmit.',
           reloadProfileBtn: 'Reload Current Profile',
@@ -374,6 +393,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   private auth = inject(AuthService);
   private errorExtractor = inject(ErrorExtractorService);
   private recoverySvc = inject(MembershipRecoveryService);
+  private financeSvc = inject(MembershipFinanceService);
   private hubSubscriptions = new Subscription();
 
   // ===== Permissions =====
@@ -410,6 +430,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   createOpState = signal<FinancialOperationState>('Idle');
   frozenCreate = signal<FrozenCreateSubmission | null>(null);
   unrecoverableCreateRecord = signal<PendingFinancialOperationRecord | null>(null);
+  verifyingCreation = signal(false);
+  creationVerificationNote = signal<string | null>(null);
   editOutcomeUncertain = signal(false);
   paymentConfirmed = signal(false);
   selectedPlanId = signal<string | null>(null);
@@ -449,39 +471,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   renewTarget = signal<ParkingMembershipDto | null>(null);
   historyTarget = signal<ParkingMembershipDto | null>(null);
 
-  // ===== Selected Plan Computations =====
-  selectedPlan = computed<SubscriptionPlan | null>(() => {
-    const id = this.selectedPlanId();
-    if (!id) return null;
-    return this.schemas().find((s) => s.id === id) ?? null;
-  });
-
-  isFreeSelectedPlan = computed(() => {
-    const plan = this.selectedPlan();
-    return !!plan && Number(plan.price ?? 0) === 0;
-  });
-
-  isCreateFrozen = computed(
-    () => this.createOpState() === 'Submitting' || this.createOpState() === 'OutcomeUnknown',
-  );
-
-  canSubmitCreate = computed(() => {
-    if (this.isEditing() || !this.canCreate) return false;
-    if (this.saving() || this.isCreateFrozen()) return false;
-    if (this.form.invalid) return false;
-    const plan = this.selectedPlan();
-    if (!plan) return false;
-    if (plan.price > 0 && !this.paymentConfirmed()) return false;
-    return true;
-  });
-
-  canSubmitEdit = computed(() => {
-    if (!this.isEditing() || !this.canEdit) return false;
-    if (this.saving() || this.editOutcomeUncertain()) return false;
-    return this.form.valid;
-  });
-
-  // ===== Form & Validators =====
+  // ===== Form & Validators (initialized before reactive validity signals) =====
   form: FormGroup = this.fb.group({
     cardNo: ['', [Validators.required]],
     pricingSchemaId: [null as string | null, [Validators.required]],
@@ -493,6 +483,59 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     phone: ['', [Validators.required, Validators.pattern(/^01\d{9}$/)]],
     nationalId: ['', [Validators.required, Validators.pattern(/^\d{14}$/)]],
   });
+
+  // Reactive bridge between Angular Reactive Forms and Signals (FE-01)
+  private readonly formValidityEvents = toSignal(
+    merge(this.form.statusChanges, this.form.valueChanges).pipe(map(() => this.form.valid)),
+    { initialValue: this.form.valid },
+  );
+  private readonly formValidityRevision = signal(0);
+
+  readonly formValid = computed(() => {
+    this.formValidityEvents();
+    this.formValidityRevision();
+    return this.form.valid;
+  });
+
+  // ===== Selected Plan & Financial Lock Computations =====
+  selectedPlan = computed<SubscriptionPlan | null>(() => {
+    const id = this.selectedPlanId();
+    if (!id) return null;
+    return this.schemas().find((s) => s.id === id) ?? null;
+  });
+
+  isFreeSelectedPlan = computed(() => {
+    const plan = this.selectedPlan();
+    return !!plan && Number(plan.price ?? 0) === 0;
+  });
+
+  hasUnresolvedCreate = computed(
+    () => this.createOpState() === 'OutcomeUnknown' || !!this.unrecoverableCreateRecord(),
+  );
+
+  isCreateFrozen = computed(
+    () => this.createOpState() === 'Submitting' || this.hasUnresolvedCreate(),
+  );
+
+  canSubmitCreate = computed(() => {
+    if (this.isEditing() || !this.canCreate) return false;
+    if (this.saving() || this.isCreateFrozen()) return false;
+    if (!this.formValid()) return false;
+    const plan = this.selectedPlan();
+    if (!plan) return false;
+    if (plan.price > 0 && !this.paymentConfirmed()) return false;
+    return true;
+  });
+
+  canSubmitEdit = computed(() => {
+    if (!this.isEditing() || !this.canEdit) return false;
+    if (this.saving() || this.editOutcomeUncertain()) return false;
+    return this.formValid();
+  });
+
+  syncFormValidity(): void {
+    this.formValidityRevision.update((v) => v + 1);
+  }
 
   ngOnInit(): void {
     this.loadPricingSchemas();
@@ -536,13 +579,62 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     }
   }
 
-  dismissUnrecoverableNotice(): void {
-    const record = this.unrecoverableCreateRecord();
-    if (record) {
-      this.recoverySvc.clearPending(record.requestId);
+  /**
+   * Authoritatively searches backend membership history for the exact unresolved requestId.
+   * Recovery metadata is ONLY cleared when an exact matching requestId is confirmed by the backend.
+   */
+  verifyUnresolvedCreation(): void {
+    if (this.verifyingCreation()) return;
+
+    const pendingRequestId =
+      this.frozenCreate()?.requestId ?? this.unrecoverableCreateRecord()?.requestId ?? null;
+    if (!pendingRequestId) return;
+
+    if (!this.auth.hasPermission('ViewMembershipFinance')) {
+      const msg = this.t('unrecoverableNoFinancePermMsg');
+      this.creationVerificationNote.set(msg);
+      this.toast.warn(msg);
+      return;
     }
-    this.unrecoverableCreateRecord.set(null);
-    this.load();
+
+    this.verifyingCreation.set(true);
+    this.creationVerificationNote.set(null);
+
+    this.financeSvc
+      .getMembershipHistoryReport({ pageNumber: 1, pageSize: 100 })
+      .subscribe({
+        next: (page) => {
+          this.verifyingCreation.set(false);
+          const matched = page.data.find((item) => item.requestId === pendingRequestId);
+
+          if (matched) {
+            this.recoverySvc.clearPending(pendingRequestId);
+            this.frozenCreate.set(null);
+            this.unrecoverableCreateRecord.set(null);
+            this.createOpState.set('Succeeded');
+            this.creationVerificationNote.set(null);
+            this.toast.success(this.t('unrecoverableVerifiedSuccess'));
+            this.reset();
+            this.load();
+            return;
+          }
+
+          // Absence from queried page does NOT prove failure — keep recovery lock active!
+          const msg = this.t('unrecoverableNotFoundMsg');
+          this.creationVerificationNote.set(msg);
+          this.toast.warn(msg);
+        },
+        error: () => {
+          this.verifyingCreation.set(false);
+          const msg = this.t('unrecoverableNotFoundMsg');
+          this.creationVerificationNote.set(msg);
+          this.toast.warn(msg);
+        },
+      });
+  }
+
+  hasPendingRenewalFor(membershipId: string): boolean {
+    return this.recoverySvc.hasPendingForCurrentActor('renew', membershipId);
   }
 
   private onSelectedPlanChanged(planId: string | null): void {
@@ -660,12 +752,12 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.svc.getMemberships(this.pageNumber(), this.pageSize()).subscribe({
       next: (res) => {
         this.result.set(res);
-        // Keep renewTarget synced if open so stale expiry refresh updates it immediately
+        // Keep renewTarget synced with a fresh object reference so signal inputs react (FE-04)
         const activeRenew = this.renewTarget();
         if (activeRenew) {
           const refreshed = (res?.data ?? []).find((m) => m.id === activeRenew.id);
           if (refreshed) {
-            this.renewTarget.set(refreshed);
+            this.renewTarget.set({ ...refreshed });
           }
         }
         // Keep editingMembership synced if reconciling uncertain PUT outcome
@@ -912,18 +1004,6 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.dispatchCreation(submission, true);
   }
 
-  discardUnknownCreationAndRefresh(): void {
-    const submission = this.frozenCreate();
-    if (submission) {
-      this.recoverySvc.clearPending(submission.requestId);
-    }
-    this.frozenCreate.set(null);
-    this.createOpState.set('Idle');
-    this.paymentConfirmed.set(false);
-    this.load();
-    this.loadPricingSchemas();
-  }
-
   private buildCreateFormData(submission: FrozenCreateSubmission): FormData {
     const fd = new FormData();
     fd.append('name', submission.memberName);
@@ -974,19 +1054,9 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.saving.set(false);
-        const status = err?.status ?? 0;
         const codes = this.errorExtractor.extractErrorCodes(err);
 
-        const isUnknownOutcome =
-          status === 0 ||
-          status === 502 ||
-          status === 503 ||
-          status === 504 ||
-          codes.includes('Membership.WriteFailed') ||
-          codes.includes('Membership.ConcurrencyConflict') ||
-          codes.includes('Membership.RequestIdConflict');
-
-        if (isUnknownOutcome) {
+        if (isUncertainFinancialOutcome(err, codes)) {
           this.createOpState.set('OutcomeUnknown');
           this.toast.warn(this.t('unknownOutcomeMessage'));
           return;
@@ -995,6 +1065,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         // Definitive rejection -> clear pending recovery & UUID, require fresh confirmation if quote changed
         this.recoverySvc.clearPending(submission.requestId);
         this.frozenCreate.set(null);
+        this.unrecoverableCreateRecord.set(null);
+        this.creationVerificationNote.set(null);
         this.createOpState.set('DefinitivelyRejected');
 
         if (
@@ -1114,6 +1186,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.removedRemoteIds.set([]);
     this.previewOpen.set(false);
     this.currentPreview.set(null);
+    this.syncFormValidity();
   }
 
   hasErr(ctrlName: string, err?: string) {
@@ -1141,7 +1214,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       return;
     }
 
-    if (this.isCreateFrozen()) {
+    if (this.createOpState() === 'Submitting' || !!this.frozenCreate()) {
       this.toast.warn(this.t('unknownOutcomeMessage'));
       return;
     }
@@ -1189,6 +1262,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     });
 
     this.documents.set(this.mapRemoteDocuments(row));
+    this.syncFormValidity();
   }
 
   openRenewModal(row: ParkingMembershipDto): void {
