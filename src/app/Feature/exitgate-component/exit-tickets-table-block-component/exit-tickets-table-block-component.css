@@ -119,12 +119,31 @@
 }
 
 /* badge "تم تحصيلها" */
-:host .badge.bg-success {
-  background: #ecfdf5;
-  color: #15803d;
+:host .badge.bg-success,
+:host .collected-badge {
+  background-color: #ecfdf5 !important;
+  color: #047857 !important;
   border-radius: 999px;
-  border: 1px solid rgba(22, 163, 74, 0.3);
-  font-size: 0.62rem;
+  border: 1px solid #a7f3d0;
+  padding: 0.16rem 0.5rem;
+  font-size: 0.64rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  line-height: 1.2;
+}
+
+:host .collected-badge i {
+  font-size: 0.58rem;
+}
+
+:host .ticket-fee-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  flex-wrap: nowrap;
 }
 
 /* صف عدم وجود بيانات */
@@ -843,11 +862,11 @@
 }
 
 :host-context(.supervisor-exit-workspace) .col-time {
-  width: 120px;
+  width: 28%;
 }
 
 :host-context(.supervisor-exit-workspace) .col-fees {
-  width: 135px;
+  width: 28%;
 }
 
 :host-context(.supervisor-exit-workspace) tbody tr td.py-4 {

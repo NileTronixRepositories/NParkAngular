@@ -6,13 +6,23 @@ import {
   CollectDailyTicketsResponse,
   ScanTicketResponse,
 } from '../../Domain/tickets/tickets.model';
-import { LocalPrintJobRequest, LocalPrintService } from './local-print.service';
+import {
+  LocalPrintJobRequest,
+  LocalPrintService,
+  PrintJobOutcome,
+  classifyPrintError,
+} from './local-print.service';
 import { generateQrCodePngDataUrl } from './qr-code-png.util';
 
 export interface PrintJobExecutionResult {
   job: LocalPrintJobRequest;
   success: boolean;
+  outcome?: PrintJobOutcome;
   error?: unknown;
+  errorCode?: string | null;
+  phase?: string | null;
+  submittedToPrinter?: boolean | null;
+  outcomeUncertain?: boolean;
 }
 
 const QR_CACHE_STORAGE_KEY = 'npark_issued_qr_cache_v1';
@@ -111,16 +121,33 @@ export class TicketPrintService {
   }
 
   /**
-   * Executes each print job independently and reports per-job boolean success/error
-   * so callers can handle partial failures and retry only failed jobs.
+   * Executes each print job independently and reports per-job outcome (`succeeded` | `failed` | `unknown`)
+   * so callers can distinguish definitive failures from uncertain outcomes and retry only unresolved jobs.
    */
   printHtmlJobsDetailed(jobs: LocalPrintJobRequest[]): Observable<PrintJobExecutionResult[]> {
     if (!jobs.length) return of([]);
     return forkJoin(
       jobs.map((job) =>
         this.localPrint.printHtml(job).pipe(
-          map((ok): PrintJobExecutionResult => ({ job, success: ok === true })),
-          catchError((error) => of<PrintJobExecutionResult>({ job, success: false, error })),
+          map((ok): PrintJobExecutionResult => ({
+            job,
+            success: ok === true,
+            outcome: ok === true ? 'succeeded' : 'failed',
+            outcomeUncertain: false,
+          })),
+          catchError((error) => {
+            const classification = classifyPrintError(error);
+            return of<PrintJobExecutionResult>({
+              job,
+              success: false,
+              outcome: classification.outcome,
+              error,
+              errorCode: classification.code,
+              phase: classification.phase,
+              submittedToPrinter: classification.submittedToPrinter,
+              outcomeUncertain: classification.outcomeUncertain,
+            });
+          }),
         ),
       ),
     );

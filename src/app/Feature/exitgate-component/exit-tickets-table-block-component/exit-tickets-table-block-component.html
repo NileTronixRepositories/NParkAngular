@@ -32,12 +32,15 @@
               <span class="time-chip mono" dir="ltr">{{ t.time | date: 'h:mm a' }}</span>
             </td>
             <td class="ticket-cell-fees">
-              <span class="fee-value mono" dir="ltr">
-                {{ t.price ?? 0 | number: '1.0-2' }}
-              </span>
-              <span *ngIf="t.isCollectedByCashier" class="badge bg-success ms-1">
-                {{ 'cashierCollectedShort' | t }}
-              </span>
+              <div class="ticket-fee-group">
+                <span class="fee-value mono" dir="ltr">
+                  {{ t.price ?? 0 | number: '1.0-2' }}
+                </span>
+                <span *ngIf="t.isCollectedByCashier" class="badge bg-success collected-badge">
+                  <i class="fa-solid fa-check"></i>
+                  <span>{{ 'cashierCollectedShort' | t }}</span>
+                </span>
+              </div>
             </td>
           </tr>
 

@@ -8,6 +8,11 @@ import {
 } from '../../../Domain/tickets/tickets.model';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import {
+  PrintRecoveryRecord,
+  TicketIssuanceUiState,
+  isTicketIssuanceProcessing,
+} from '../../../Services/Print/ticket-issuance-ui.models';
 
 type LprMembershipStatus = 'idle' | 'checking' | 'subscriber' | 'non-subscriber' | 'error';
 
@@ -57,6 +62,10 @@ export class IssueTicketBlockComponent {
   @Input() transportReplayAvailable = false;
   @Input() printRetryAvailable = false;
   @Input() printErrorMessage: string | null = null;
+  @Input() issuanceUiState: TicketIssuanceUiState = 'Idle';
+  @Input() issuanceCompletedWithoutPrint = false;
+  @Input() reprintingActive = false;
+  @Input() previousUnresolvedPrintRecovery: PrintRecoveryRecord | null = null;
   @Input() entryFailureMessage: string | null = null;
 
   // Bug #2, #3, #5 inputs
@@ -79,10 +88,60 @@ export class IssueTicketBlockComponent {
   @Output() retryRecoveryClicked = new EventEmitter<void>();
   @Output() reopenUnresolvedPaidClicked = new EventEmitter<void>();
   @Output() reprintIssuedTicketClicked = new EventEmitter<void>();
+  @Output() retryPreviousUnresolvedPrintClicked = new EventEmitter<void>();
+  @Output() dismissPreviousUnresolvedPrintClicked = new EventEmitter<void>();
   @Output() clearEntryRequestClicked = new EventEmitter<void>();
   @Output() retryAutomaticEntryClicked = new EventEmitter<void>();
   @Output() refreshAutomaticEntryClicked = new EventEmitter<void>();
   @Output() dismissAutomaticEntryClicked = new EventEmitter<void>();
+
+  get isIssuanceProcessing(): boolean {
+    return isTicketIssuanceProcessing(this.issuanceUiState);
+  }
+
+  get isIssuancePrintingStage(): boolean {
+    return (
+      this.issuanceUiState === 'PreparingPrint' ||
+      this.issuanceUiState === 'SubmittingPrint'
+    );
+  }
+
+  get isPrintOutcomeWarning(): boolean {
+    return (
+      this.issuanceUiState === 'PrintFailed' ||
+      this.issuanceUiState === 'PartialPrintFailure' ||
+      this.issuanceUiState === 'PrintOutcomeUnknown'
+    );
+  }
+
+  get showUnifiedIssuanceBanner(): boolean {
+    return this.issuanceUiState !== 'Idle';
+  }
+
+  get unifiedIssuanceStatusMessage(): string {
+    switch (this.issuanceUiState) {
+      case 'CreatingTicket':
+        return this.t('issuance_state_creating');
+      case 'AwaitingEntryConfirmation':
+        return this.t('issuance_state_confirming');
+      case 'PreparingPrint':
+        return this.t('issuance_state_preparing_print');
+      case 'SubmittingPrint':
+        return this.t('issuance_state_submitting_print');
+      case 'Completed':
+        return this.issuanceCompletedWithoutPrint
+          ? this.t('issuance_state_completed_no_print')
+          : this.t('issuance_state_completed');
+      case 'PrintFailed':
+        return this.t('issuance_state_print_failed');
+      case 'PartialPrintFailure':
+        return this.t('issuance_state_partial_print_failed');
+      case 'PrintOutcomeUnknown':
+        return this.t('issuance_state_print_unknown');
+      default:
+        return '';
+    }
+  }
 
   get isEntryInFlight(): boolean {
     return isEntryRequestInFlight(this.activeEntryRequest);

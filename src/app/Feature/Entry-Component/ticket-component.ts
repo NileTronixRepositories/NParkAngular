@@ -15,7 +15,19 @@ import { FormsModule } from '@angular/forms';
 import { Subscription, firstValueFrom, of, timer } from 'rxjs';
 import { catchError, exhaustMap, switchMap, take } from 'rxjs/operators';
 import { Router } from '@angular/router';
-import { LocalPrintJobRequest } from '../../Services/Print/local-print.service';
+import {
+  LocalPrintJobRequest,
+  PrintJobOutcome,
+  classifyPrintError,
+} from '../../Services/Print/local-print.service';
+import {
+  IsolatedTicketPrintContext,
+  PrintDocumentKind,
+  PrintPreparationIssue,
+  PrintRecoveryRecord,
+  TicketIssuanceUiState,
+  isInitialPrintStage,
+} from '../../Services/Print/ticket-issuance-ui.models';
 
 import {
   TicketDto,
@@ -79,7 +91,10 @@ import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal
 import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 import { PricingSchemaDto } from '../../Domain/registration/registration-model';
 import { Registrationservice } from '../../Services/registration/registrationservice';
-import { TicketPrintService } from '../../Services/Print/ticket-print.service';
+import {
+  PrintJobExecutionResult,
+  TicketPrintService,
+} from '../../Services/Print/ticket-print.service';
 import { formatPlateForDisplay } from './plate-display';
 
 type LprMembershipStatus = 'idle' | 'checking' | 'subscriber' | 'non-subscriber' | 'error';
@@ -325,9 +340,16 @@ export class TicketComponent implements OnInit, OnDestroy {
   automaticEntryRequest: EntryRequestResponse | null = null;
   automaticEntryRetrying = false;
 
-  // Async printing recovery state (Bug #4)
+  // Async printing recovery & unified issuance UI state
+  issuanceUiState: TicketIssuanceUiState = 'Idle';
+  issuanceCompletedWithoutPrint = false;
+  reprintingActive = false;
   failedPrintJobs: LocalPrintJobRequest[] = [];
   printErrorMessage: string | null = null;
+  activePrintRecovery: PrintRecoveryRecord | null = null;
+  previousUnresolvedPrintRecovery: PrintRecoveryRecord | null = null;
+  private activeIssuanceContextId: string | null = null;
+  private activePrintContext: IsolatedTicketPrintContext | null = null;
 
   private pendingClientRequestId: string | null = null;
   private pendingAttemptRequestId: string | null = null;
@@ -360,10 +382,15 @@ export class TicketComponent implements OnInit, OnDestroy {
     return isEntryRequestInFlight(this.activeEntryRequest);
   }
 
+  get isInitialPrintInProgress(): boolean {
+    return isInitialPrintStage(this.issuanceUiState);
+  }
+
   get entrySubmissionBlocked(): boolean {
     return (
       this.adding ||
       this.entryRequestInFlight ||
+      this.isInitialPrintInProgress ||
       this.submissionGuardState === 'SubmissionOutcomeUnknown'
     );
   }
@@ -648,6 +675,27 @@ export class TicketComponent implements OnInit, OnDestroy {
       entry_auto_card_only: 'كارت فقط (بدون رقم لوحة)',
       entry_auto_retry: 'إعادة محاولة الدخول التلقائي',
       entry_print_partial_failed: 'تعذرت طباعة بعض المستندات. يمكنك إعادة طباعة المستندات الفاشلة فقط.',
+      issuance_state_creating: 'جاري إصدار التذكرة...',
+      issuance_state_confirming: 'جاري تأكيد دخول المركبة...',
+      issuance_state_preparing_print: 'جاري تجهيز التذكرة للطباعة...',
+      issuance_state_submitting_print: 'جاري إرسال التذكرة للطابعة...',
+      issuance_state_completed: 'تم إصدار التذكرة وإرسالها للطباعة بنجاح.',
+      issuance_state_completed_no_print: 'تم إصدار التذكرة بنجاح.',
+      issuance_state_print_failed: 'تم إصدار التذكرة بنجاح، ولكن تعذرت الطباعة.',
+      issuance_state_partial_print_failed: 'تم إصدار التذكرة، ولكن تعذرت طباعة بعض المستندات.',
+      issuance_state_print_unknown: 'تم إصدار التذكرة، ولكن تعذر التأكد من نتيجة الطباعة.',
+      issuance_toast_print_failed:
+        'تم إصدار التذكرة بنجاح، ولكن تعذرت الطباعة. يمكنك إعادة الطباعة فقط.',
+      issuance_toast_print_unknown:
+        'تم إصدار التذكرة بنجاح، ولكن تعذر التأكد من نتيجة الطباعة. يرجى التحقق من الطابعة قبل إعادة المحاولة.',
+      issuance_print_config_missing:
+        'تم إصدار التذكرة، ولكن إعدادات الطابعة المطلوبة غير مكتملة. تحقق من إعدادات طابعات البوابة قبل إعادة المحاولة.',
+      issuance_print_qr_invalid:
+        'تم إصدار التذكرة، ولكن بيانات رمز QR المطلوبة غير صالحة أو غير متوفرة. تعذر إتمام الطباعة.',
+      issuance_print_retry_in_progress: 'جاري إعادة الطباعة...',
+      issuance_previous_print_recovery_title: 'طباعة غير مكتملة لتذكرة سابقة',
+      issuance_print_check_printer_hint:
+        'تحقق من الطابعة قبل إعادة المحاولة لتجنب الطباعة المكررة.',
     },
     en: {
       issue_ticket: 'Issue Ticket',
@@ -833,6 +881,28 @@ export class TicketComponent implements OnInit, OnDestroy {
       entry_auto_card_only: 'Card-only entry (no plate)',
       entry_auto_retry: 'Retry Automatic Entry',
       entry_print_partial_failed: 'Some print jobs failed. Retry only the failed print jobs.',
+      issuance_state_creating: 'Issuing ticket...',
+      issuance_state_confirming: 'Confirming vehicle entry...',
+      issuance_state_preparing_print: 'Preparing ticket documents...',
+      issuance_state_submitting_print: 'Sending ticket to printer...',
+      issuance_state_completed: 'Ticket issued and sent to the printer successfully.',
+      issuance_state_completed_no_print: 'Ticket issued successfully.',
+      issuance_state_print_failed: 'Ticket issued successfully, but printing failed.',
+      issuance_state_partial_print_failed: 'Ticket issued, but some documents failed to print.',
+      issuance_state_print_unknown:
+        'Ticket issued, but printing outcome could not be confirmed.',
+      issuance_toast_print_failed:
+        'The ticket was issued successfully, but printing failed. Retry printing only.',
+      issuance_toast_print_unknown:
+        'The ticket was issued successfully, but the printing outcome could not be confirmed. Check the printer before retrying.',
+      issuance_print_config_missing:
+        'Ticket issued, but required printer configuration is missing. Check gate printer settings before retrying.',
+      issuance_print_qr_invalid:
+        'Ticket issued, but required QR data is invalid or unavailable. Printing could not be completed.',
+      issuance_print_retry_in_progress: 'Retrying print...',
+      issuance_previous_print_recovery_title: 'Unresolved printing for previous ticket',
+      issuance_print_check_printer_hint:
+        'Check the printer before retrying to avoid duplicate prints.',
     },
   };
 
@@ -1446,7 +1516,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   createSubscriberTicket(): void {
-    if (this.adding) return;
+    if (this.entrySubmissionBlocked) return;
     if (!this.ensureGateConnectionReady()) return;
 
     const card = this.cardNumber?.trim();
@@ -1836,6 +1906,8 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.pendingClientRequestId = clientRequestId;
     this.lastSubmittedEntryPayload = lockedPayload;
     this.submissionGuardState = 'Submitting';
+    this.issuanceUiState = 'CreatingTicket';
+    this.issuanceCompletedWithoutPrint = false;
     this.printRetryAvailable = false;
     this.failedPrintJobs = [];
     this.printErrorMessage = null;
@@ -1888,6 +1960,7 @@ export class TicketComponent implements OnInit, OnDestroy {
 
         if (this.isUncertainHttpOutcome(e)) {
           this.submissionGuardState = 'SubmissionOutcomeUnknown';
+          this.issuanceUiState = 'Idle';
           this.adding = false;
           this.openGateLoading = false;
           this.openGateError = this.t('entry_submission_outcome_unknown');
@@ -2062,6 +2135,15 @@ export class TicketComponent implements OnInit, OnDestroy {
 
   private prepareNewTicketState(): void {
     this.stopEntryRequestPolling();
+    // Preserve any unresolved print recovery from the previous ticket in an isolated slot
+    if (this.activePrintRecovery) {
+      this.previousUnresolvedPrintRecovery = this.activePrintRecovery;
+      this.activePrintRecovery = null;
+    }
+    this.activeIssuanceContextId = generateGateRequestId();
+    this.activePrintContext = null;
+    this.issuanceUiState = 'CreatingTicket';
+    this.issuanceCompletedWithoutPrint = false;
     this.adding = true;
     this.showMissingLprVehicleHint = false;
     this.currentIssuedQr = null;
@@ -2077,6 +2159,8 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.activeEntryRequest = null;
     this.entryRequestRetrying = false;
     this.printRetryAvailable = false;
+    this.failedPrintJobs = [];
+    this.printErrorMessage = null;
     this.pendingAttemptRequestId = null;
   }
 
@@ -2139,6 +2223,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.persistActiveEntryRequest(res);
       this.openGateLoading = true;
       this.openGateError = null;
+      this.issuanceUiState = 'AwaitingEntryConfirmation';
       // Separate response processing from polling initialization (Bug #1):
       // Only ensure a single polling lifecycle when not already polling this entryRequestId.
       if (allowStartPolling && res.entryRequestId) {
@@ -2151,6 +2236,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (isEntryRequestFailed(res)) {
       this.stopEntryRequestPolling();
       this.openGateLoading = false;
+      this.issuanceUiState = 'Idle';
       if (res.retryAllowed || res.paymentConfirmed) {
         this.persistActiveEntryRequest(res);
       } else {
@@ -2245,12 +2331,13 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.markTicketAsCashierCollected(this.lastIssuedTicketId);
     }
 
-    this.toast.success(this.t('create_ticket'));
+    // Build an immutable print context isolated to this issued ticket
+    const contextId = generateGateRequestId();
+    this.activeIssuanceContextId = contextId;
+    const printContext = this.createIsolatedPrintContext(issued, contextId);
+    this.activePrintContext = printContext;
 
-    // Async printing (Bug #4): never wrap Observable in sync try/catch; never call Gate/open or AddTicket
-    if (!issued.isSubscriber || this.printReceiptEnabled) {
-      this.printTicketDocuments();
-    }
+    this.startCoordinatedPostIssuancePrinting(printContext);
 
     this.loadEntryTicketsForCurrentMode();
   }
@@ -2344,13 +2431,42 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   reprintIssuedTicket(): void {
+    if (this.reprintingActive) return;
+
+    if (this.activePrintRecovery) {
+      this.executePrintRecoveryRetry(this.activePrintRecovery, false);
+      return;
+    }
+
     if (!this.lastIssuedTicketId) return;
     // Bug #4: Retry only failed print jobs if present; never call AddTicket/Attempts/Gate/open
     if (this.failedPrintJobs.length > 0) {
-      this.printTicketDocuments(this.failedPrintJobs);
+      this.printTicketDocuments(this.failedPrintJobs, {
+        context: this.activePrintContext ?? this.buildFallbackPrintContextFromCurrentTicket(),
+        isRetry: true,
+        isPreviousRecovery: false,
+      });
       return;
     }
-    this.printTicketDocuments();
+    this.printTicketDocuments(undefined, {
+      context: this.activePrintContext ?? this.buildFallbackPrintContextFromCurrentTicket(),
+      isRetry: true,
+      isPreviousRecovery: false,
+    });
+  }
+
+  retryPreviousUnresolvedPrint(): void {
+    if (this.reprintingActive || !this.previousUnresolvedPrintRecovery) return;
+    this.executePrintRecoveryRetry(this.previousUnresolvedPrintRecovery, true);
+  }
+
+  dismissPreviousUnresolvedPrint(): void {
+    if (this.reprintingActive) return;
+    this.previousUnresolvedPrintRecovery = null;
+    if (!this.activePrintRecovery) {
+      this.clearPrintRecoveryState();
+    }
+    this.cdr.markForCheck();
   }
 
   /**
@@ -2822,16 +2938,38 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
-  private persistPrintRecoveryState(failedJobs: LocalPrintJobRequest[]): void {
-    if (typeof sessionStorage === 'undefined' || !this.lastIssuedTicketId) return;
+  private persistPrintRecoveryState(
+    context: IsolatedTicketPrintContext,
+    opts: {
+      inProgress: boolean;
+      outcomeState: 'PrintFailed' | 'PartialPrintFailure' | 'PrintOutcomeUnknown';
+      pendingDocumentKinds: PrintDocumentKind[];
+      failedJobNames: string[];
+      preparationIssues: PrintPreparationIssue[];
+      message: string;
+    },
+  ): void {
+    if (typeof sessionStorage === 'undefined' || !context.ticketId) return;
     try {
       const ref = {
-        ticketId: this.lastIssuedTicketId,
-        ticketInfo: this.lastIssuedTicketInfo,
-        vehicleNumber: this.lastIssuedVehicleNumber,
-        price: this.lastIssuedPrice,
-        createdAt: this.lastIssuedCreatedAt,
-        failedJobNames: failedJobs.map((j) => j.jobName),
+        ticketId: context.ticketId,
+        ticketInfo: context.ticketInfo,
+        vehicleNumber: context.vehicleNumber,
+        price: context.price,
+        createdAt: context.createdAt,
+        isSubscriber: context.isSubscriber,
+        gateNumber: context.gateNumber,
+        isExitGate: context.isExitGate,
+        qrPrinterName: context.qrPrinterName,
+        receiptPrinterName: context.receiptPrinterName,
+        printQrRequired: context.printQrRequired,
+        printReceiptRequired: context.printReceiptRequired,
+        inProgress: opts.inProgress,
+        outcomeState: opts.outcomeState,
+        pendingDocumentKinds: opts.pendingDocumentKinds,
+        failedJobNames: opts.failedJobNames,
+        preparationIssues: opts.preparationIssues,
+        message: opts.message,
         gateId: String(this.auth.getGateId() ?? ''),
         userId: String(this.auth.userName ?? ''),
       };
@@ -2876,8 +3014,74 @@ export class TicketComponent implements OnInit, OnDestroy {
         this.currentIssuedQr = cachedQr;
         this.currentIssuedQrType = 'image';
       }
+
+      const pendingKinds: PrintDocumentKind[] = Array.isArray(parsed.pendingDocumentKinds)
+        ? parsed.pendingDocumentKinds.filter(
+            (k: unknown): k is PrintDocumentKind => k === 'qr' || k === 'receipt',
+          )
+        : [];
+      const prepIssues: PrintPreparationIssue[] = Array.isArray(parsed.preparationIssues)
+        ? parsed.preparationIssues
+        : [];
+
+      // Refresh during in-flight printing is classified conservatively as PrintOutcomeUnknown
+      const recoveredState: 'PrintFailed' | 'PartialPrintFailure' | 'PrintOutcomeUnknown' =
+        parsed.inProgress === true || parsed.outcomeState === 'PrintOutcomeUnknown'
+          ? 'PrintOutcomeUnknown'
+          : parsed.outcomeState === 'PartialPrintFailure'
+            ? 'PartialPrintFailure'
+            : 'PrintFailed';
+
+      const recoveredMessage =
+        recoveredState === 'PrintOutcomeUnknown'
+          ? this.t('issuance_toast_print_unknown')
+          : recoveredState === 'PartialPrintFailure'
+            ? this.t('issuance_state_partial_print_failed')
+            : typeof parsed.message === 'string' && parsed.message.trim()
+              ? parsed.message
+              : this.t('issuance_toast_print_failed');
+
+      const contextId = generateGateRequestId();
+      this.activeIssuanceContextId = contextId;
+      const recoveredContext: IsolatedTicketPrintContext = {
+        contextId,
+        entryRequestId: null,
+        ticketId: parsed.ticketId,
+        ticketInfo: parsed.ticketInfo ?? null,
+        vehicleNumber: parsed.vehicleNumber ?? null,
+        price: parsed.price ?? null,
+        createdAt: parsed.createdAt ?? null,
+        isSubscriber: !!parsed.isSubscriber,
+        qrData: cachedQr ?? null,
+        qrType: cachedQr ? 'image' : null,
+        gateNumber: parsed.gateNumber ?? this.gatePeripheral?.gateNumber ?? '---',
+        isExitGate: !!parsed.isExitGate,
+        qrPrinterName: parsed.qrPrinterName ?? this.gateConnectionInfo?.qrPrinterName?.trim() ?? null,
+        receiptPrinterName:
+          parsed.receiptPrinterName ?? this.gateConnectionInfo?.receiptPrinterName?.trim() ?? null,
+        printQrRequired:
+          typeof parsed.printQrRequired === 'boolean'
+            ? parsed.printQrRequired
+            : pendingKinds.includes('qr'),
+        printReceiptRequired:
+          typeof parsed.printReceiptRequired === 'boolean'
+            ? parsed.printReceiptRequired
+            : pendingKinds.includes('receipt'),
+      };
+
+      this.activePrintContext = recoveredContext;
+      this.activePrintRecovery = {
+        context: recoveredContext,
+        retryJobs: [],
+        pendingDocumentKinds: pendingKinds,
+        succeededJobNames: [],
+        outcomeState: recoveredState,
+        message: recoveredMessage,
+        preparationIssues: prepIssues,
+      };
+      this.issuanceUiState = recoveredState;
       this.printRetryAvailable = true;
-      this.printErrorMessage = this.t('entry_print_failed_keep_ticket');
+      this.printErrorMessage = recoveredMessage;
       this.cdr.markForCheck();
     } catch {
       this.clearPrintRecoveryState();
@@ -2949,6 +3153,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.lastOpenGateResponse = null;
     this.openGateError = message;
     this.adding = false;
+    this.issuanceUiState = 'Idle';
 
     if (vehicleNumber) {
       this.autoCreatedLprVehicleNumbers.delete(this.vehicleIdentityKey(vehicleNumber));
@@ -3160,74 +3365,455 @@ export class TicketComponent implements OnInit, OnDestroy {
   // =======================
   // Printing
   // =======================
-  printTicketDocuments(jobsOverride?: LocalPrintJobRequest[]): void {
+  private createIsolatedPrintContext(
+    issued: EntryRequestResponse,
+    contextId: string,
+  ): IsolatedTicketPrintContext {
+    const isSubscriber = !!issued.isSubscriber;
+    return {
+      contextId,
+      entryRequestId: issued.entryRequestId ?? null,
+      ticketId: this.lastIssuedTicketId ?? issued.ticketId ?? 'unknown',
+      ticketInfo: this.lastIssuedTicketInfo,
+      vehicleNumber: this.lastIssuedVehicleNumber,
+      price: this.lastIssuedPrice,
+      createdAt: this.lastIssuedCreatedAt,
+      isSubscriber,
+      qrData: this.currentIssuedQr,
+      qrType: this.currentIssuedQrType,
+      gateNumber: this.gatePeripheral?.gateNumber ?? '---',
+      isExitGate: this.gatePeripheral?.gateType === GateType.Exit,
+      qrPrinterName: this.gateConnectionInfo?.qrPrinterName?.trim() || null,
+      receiptPrinterName: this.gateConnectionInfo?.receiptPrinterName?.trim() || null,
+      printQrRequired: !isSubscriber && this.printQrEnabled,
+      printReceiptRequired: this.printReceiptEnabled,
+    };
+  }
+
+  private buildFallbackPrintContextFromCurrentTicket(): IsolatedTicketPrintContext {
+    const contextId = this.activeIssuanceContextId ?? generateGateRequestId();
+    const isSubscriber = !!this.activeEntryRequest?.isSubscriber;
+    return {
+      contextId,
+      entryRequestId: this.activeEntryRequest?.entryRequestId ?? null,
+      ticketId: this.lastIssuedTicketId ?? 'unknown',
+      ticketInfo: this.lastIssuedTicketInfo,
+      vehicleNumber: this.lastIssuedVehicleNumber,
+      price: this.lastIssuedPrice,
+      createdAt: this.lastIssuedCreatedAt,
+      isSubscriber,
+      qrData: this.currentIssuedQr,
+      qrType: this.currentIssuedQrType,
+      gateNumber: this.gatePeripheral?.gateNumber ?? '---',
+      isExitGate: this.gatePeripheral?.gateType === GateType.Exit,
+      qrPrinterName: this.gateConnectionInfo?.qrPrinterName?.trim() || null,
+      receiptPrinterName: this.gateConnectionInfo?.receiptPrinterName?.trim() || null,
+      printQrRequired: !isSubscriber && this.printQrEnabled,
+      printReceiptRequired: this.printReceiptEnabled,
+    };
+  }
+
+  private evaluatePreparationIssues(
+    context: IsolatedTicketPrintContext,
+    kindsFilter?: PrintDocumentKind[],
+  ): PrintPreparationIssue[] {
+    const issues: PrintPreparationIssue[] = [];
+    const checkQr = context.printQrRequired && (!kindsFilter || kindsFilter.includes('qr'));
+    const checkReceipt =
+      context.printReceiptRequired && (!kindsFilter || kindsFilter.includes('receipt'));
+
+    if (checkQr) {
+      if (!context.qrPrinterName) {
+        issues.push('missing_qr_printer');
+      } else if (!context.qrData || context.qrType !== 'image') {
+        issues.push('invalid_qr_data');
+      }
+    }
+
+    if (checkReceipt && !context.receiptPrinterName) {
+      issues.push('missing_receipt_printer');
+    }
+
+    return issues;
+  }
+
+  private formatPreparationIssueMessage(issues: PrintPreparationIssue[]): string {
+    if (issues.includes('invalid_qr_data')) {
+      return this.t('issuance_print_qr_invalid');
+    }
+    if (issues.includes('missing_qr_printer') || issues.includes('missing_receipt_printer')) {
+      return this.t('issuance_print_config_missing');
+    }
+    return this.t('issuance_toast_print_failed');
+  }
+
+  private inferJobKind(job: LocalPrintJobRequest): PrintDocumentKind {
+    return /^QR-/i.test(job.jobName || '') ? 'qr' : 'receipt';
+  }
+
+  private resolveJobOutcome(result: PrintJobExecutionResult): PrintJobOutcome {
+    if (result.success) return 'succeeded';
+    if (result.outcome === 'unknown' || result.outcome === 'failed') {
+      return result.outcome;
+    }
+    if (result.outcomeUncertain === true) {
+      return 'unknown';
+    }
+    if (result.error !== undefined && result.error !== null) {
+      return classifyPrintError(result.error).outcome;
+    }
+    return 'failed';
+  }
+
+  private buildJobsFromContext(
+    context: IsolatedTicketPrintContext,
+    kindsFilter?: PrintDocumentKind[],
+  ): LocalPrintJobRequest[] {
+    const printQrEnabled =
+      context.printQrRequired && (!kindsFilter || kindsFilter.includes('qr'));
+    const printReceiptEnabled =
+      context.printReceiptRequired && (!kindsFilter || kindsFilter.includes('receipt'));
+
+    return this.ticketPrint.buildEntryIssuedTicketJobs({
+      printQrEnabled,
+      printReceiptEnabled,
+      currentIssuedQr: context.qrData,
+      currentIssuedQrType: context.qrType,
+      lastIssuedTicketId: context.ticketId,
+      lastIssuedTicketInfo: context.ticketInfo,
+      lastIssuedVehicleNumber: context.vehicleNumber,
+      lastIssuedPrice: context.price,
+      lastIssuedCreatedAt: context.createdAt,
+      gateNumber: context.gateNumber,
+      isExitGate: context.isExitGate,
+      qrPrinterName: context.qrPrinterName,
+      receiptPrinterName: context.receiptPrinterName,
+    });
+  }
+
+  private startCoordinatedPostIssuancePrinting(context: IsolatedTicketPrintContext): void {
+    const anyPrintingRequired = context.printQrRequired || context.printReceiptRequired;
+
+    // 6.4: Printing intentionally disabled or subscriber without required documents -> immediate success
+    if (!anyPrintingRequired) {
+      this.issuanceUiState = 'Completed';
+      this.issuanceCompletedWithoutPrint = true;
+      this.failedPrintJobs = [];
+      this.printRetryAvailable = false;
+      this.printErrorMessage = null;
+      this.activePrintRecovery = null;
+      this.clearPrintRecoveryState();
+      this.toast.success(this.t('issuance_state_completed_no_print'));
+      this.cdr.markForCheck();
+      return;
+    }
+
+    // Transition immediately to PreparingPrint (no artificial delay)
+    this.issuanceUiState = 'PreparingPrint';
+    this.issuanceCompletedWithoutPrint = false;
+    this.cdr.markForCheck();
+
+    const prepIssues = this.evaluatePreparationIssues(context);
+    const jobs = this.buildJobsFromContext(context);
+
+    // Required printing cannot be constructed (missing printer config or invalid required QR data)
+    if (!jobs.length) {
+      const warningMessage = this.formatPreparationIssueMessage(prepIssues);
+      const pendingKinds: PrintDocumentKind[] = [];
+      if (context.printQrRequired) pendingKinds.push('qr');
+      if (context.printReceiptRequired) pendingKinds.push('receipt');
+
+      const recovery: PrintRecoveryRecord = {
+        context,
+        retryJobs: [],
+        pendingDocumentKinds: pendingKinds,
+        succeededJobNames: [],
+        outcomeState: 'PrintFailed',
+        message: warningMessage,
+        preparationIssues: prepIssues,
+      };
+      this.activePrintRecovery = recovery;
+      this.failedPrintJobs = [];
+      this.printRetryAvailable = true;
+      this.printErrorMessage = warningMessage;
+      this.issuanceUiState = 'PrintFailed';
+      this.persistPrintRecoveryState(context, {
+        inProgress: false,
+        outcomeState: 'PrintFailed',
+        pendingDocumentKinds: pendingKinds,
+        failedJobNames: [],
+        preparationIssues: prepIssues,
+        message: warningMessage,
+      });
+      this.toast.warn(warningMessage);
+      this.cdr.markForCheck();
+      return;
+    }
+
+    this.printTicketDocuments(jobs, {
+      context,
+      isRetry: false,
+      isPreviousRecovery: false,
+      preparationIssues: prepIssues,
+    });
+  }
+
+  private executePrintRecoveryRetry(
+    record: PrintRecoveryRecord,
+    isPreviousRecovery: boolean,
+  ): void {
+    // Refresh only printer names from current gateConnectionInfo if originally missing;
+    // never alter original ticketId, ticketInfo, QR data, price, or createdAt.
+    const refreshedContext: IsolatedTicketPrintContext = {
+      ...record.context,
+      qrPrinterName:
+        record.context.qrPrinterName ?? this.gateConnectionInfo?.qrPrinterName?.trim() ?? null,
+      receiptPrinterName:
+        record.context.receiptPrinterName ??
+        this.gateConnectionInfo?.receiptPrinterName?.trim() ??
+        null,
+    };
+
+    const kindsFilter =
+      record.pendingDocumentKinds.length > 0 ? record.pendingDocumentKinds : undefined;
+
+    let jobsToSubmit = record.retryJobs;
+    let prepIssues: PrintPreparationIssue[] = [];
+
+    if (!jobsToSubmit.length) {
+      prepIssues = this.evaluatePreparationIssues(refreshedContext, kindsFilter);
+      jobsToSubmit = this.buildJobsFromContext(refreshedContext, kindsFilter);
+    }
+
+    if (!jobsToSubmit.length) {
+      const warningMessage = this.formatPreparationIssueMessage(
+        prepIssues.length ? prepIssues : record.preparationIssues,
+      );
+      this.toast.warn(warningMessage);
+      if (!isPreviousRecovery) {
+        this.printErrorMessage = warningMessage;
+        this.issuanceUiState = 'PrintFailed';
+      }
+      this.cdr.markForCheck();
+      return;
+    }
+
+    this.printTicketDocuments(jobsToSubmit, {
+      context: refreshedContext,
+      isRetry: true,
+      isPreviousRecovery,
+      preparationIssues: prepIssues,
+      previouslySucceededJobNames: record.succeededJobNames,
+    });
+  }
+
+  printTicketDocuments(
+    jobsOverride?: LocalPrintJobRequest[],
+    options?: {
+      context?: IsolatedTicketPrintContext;
+      isRetry?: boolean;
+      isPreviousRecovery?: boolean;
+      preparationIssues?: PrintPreparationIssue[];
+      previouslySucceededJobNames?: string[];
+    },
+  ): void {
+    const context = options?.context ?? this.buildFallbackPrintContextFromCurrentTicket();
+    const isRetry = options?.isRetry ?? false;
+    const isPreviousRecovery = options?.isPreviousRecovery ?? false;
+    const prepIssues = options?.preparationIssues ?? [];
+    const previouslySucceededJobNames = options?.previouslySucceededJobNames ?? [];
+
     if (!jobsOverride && !this.printQrEnabled && !this.printReceiptEnabled) {
       this.toast.warn(this.t('select_print_option'));
       return;
     }
 
-    const jobs =
-      jobsOverride ??
-      this.ticketPrint.buildEntryIssuedTicketJobs({
-        printQrEnabled: this.printQrEnabled,
-        printReceiptEnabled: this.printReceiptEnabled,
-        currentIssuedQr: this.currentIssuedQr,
-        currentIssuedQrType: this.currentIssuedQrType,
-        lastIssuedTicketId: this.lastIssuedTicketId,
-        lastIssuedTicketInfo: this.lastIssuedTicketInfo,
-        lastIssuedVehicleNumber: this.lastIssuedVehicleNumber,
-        lastIssuedPrice: this.lastIssuedPrice,
-        lastIssuedCreatedAt: this.lastIssuedCreatedAt,
-        gateNumber: this.gatePeripheral?.gateNumber ?? '---',
-        isExitGate: this.gatePeripheral?.gateType === GateType.Exit,
-        qrPrinterName: this.gateConnectionInfo?.qrPrinterName,
-        receiptPrinterName: this.gateConnectionInfo?.receiptPrinterName,
-      });
+    const jobs = jobsOverride ?? this.buildJobsFromContext(context);
 
     if (!jobs.length) {
       this.toast.warn(this.t('select_print_option'));
       return;
     }
 
-    const contextKey = this.currentAuthContextKey();
+    const authContextKey = this.currentAuthContextKey();
+    const isActiveContext = !isPreviousRecovery && context.contextId === this.activeIssuanceContextId;
+
+    if (isRetry) {
+      this.reprintingActive = true;
+    } else if (isActiveContext) {
+      this.issuanceUiState = 'SubmittingPrint';
+    }
+
+    const pendingKinds = Array.from(new Set(jobs.map((j) => this.inferJobKind(j))));
+    if (isActiveContext) {
+      this.persistPrintRecoveryState(context, {
+        inProgress: true,
+        outcomeState: 'PrintOutcomeUnknown',
+        pendingDocumentKinds: pendingKinds,
+        failedJobNames: jobs.map((j) => j.jobName),
+        preparationIssues: prepIssues,
+        message: this.t('issuance_toast_print_unknown'),
+      });
+    }
+    this.cdr.markForCheck();
+
     this.ticketPrint.printHtmlJobsDetailed(jobs).subscribe({
       next: (results) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        const failed = results.filter((r) => !r.success).map((r) => r.job);
-        const succeededCount = results.length - failed.length;
-
-        if (failed.length === 0) {
-          this.failedPrintJobs = [];
-          this.printRetryAvailable = false;
-          this.printErrorMessage = null;
-          this.clearPrintRecoveryState();
-          this.toast.success(this.t('printing_sent'));
-          this.cdr.markForCheck();
-          return;
+        if (!this.isSameAuthContext(authContextKey)) return;
+        if (isRetry) {
+          this.reprintingActive = false;
         }
-
-        // Bug #4: Handle partial or total async print failure without re-issuing or opening gate
-        this.failedPrintJobs = failed;
-        this.printRetryAvailable = true;
-        this.printErrorMessage =
-          succeededCount > 0
-            ? this.t('entry_print_partial_failed')
-            : this.t('entry_print_failed_keep_ticket');
-        this.persistPrintRecoveryState(failed);
-        this.toast.error(this.printErrorMessage);
-        this.cdr.markForCheck();
+        this.applyPrintExecutionResults(results, {
+          context,
+          isRetry,
+          isPreviousRecovery,
+          preparationIssues: prepIssues,
+          previouslySucceededJobNames,
+        });
       },
       error: (err) => {
-        if (!this.isSameAuthContext(contextKey)) return;
+        if (!this.isSameAuthContext(authContextKey)) return;
+        if (isRetry) {
+          this.reprintingActive = false;
+        }
         console.error('[printEntryIssuedTicket] Print jobs failed', err);
-        this.failedPrintJobs = jobs;
-        this.printRetryAvailable = true;
-        this.printErrorMessage = this.t('entry_print_failed_keep_ticket');
-        this.persistPrintRecoveryState(jobs);
-        this.toast.error(this.printErrorMessage);
-        this.cdr.markForCheck();
+        const classification = classifyPrintError(err);
+        const syntheticResults: PrintJobExecutionResult[] = jobs.map((job) => ({
+          job,
+          success: false,
+          outcome: classification.outcome,
+          error: err,
+          errorCode: classification.code,
+          phase: classification.phase,
+          submittedToPrinter: classification.submittedToPrinter,
+          outcomeUncertain: classification.outcomeUncertain,
+        }));
+        this.applyPrintExecutionResults(syntheticResults, {
+          context,
+          isRetry,
+          isPreviousRecovery,
+          preparationIssues: prepIssues,
+          previouslySucceededJobNames,
+        });
       },
     });
+  }
+
+  private applyPrintExecutionResults(
+    results: PrintJobExecutionResult[],
+    opts: {
+      context: IsolatedTicketPrintContext;
+      isRetry: boolean;
+      isPreviousRecovery: boolean;
+      preparationIssues: PrintPreparationIssue[];
+      previouslySucceededJobNames: string[];
+    },
+  ): void {
+    const { context, isRetry, isPreviousRecovery, preparationIssues, previouslySucceededJobNames } =
+      opts;
+
+    const succeededResults = results.filter((r) => this.resolveJobOutcome(r) === 'succeeded');
+    const unknownResults = results.filter((r) => this.resolveJobOutcome(r) === 'unknown');
+    const failedResults = results.filter((r) => this.resolveJobOutcome(r) === 'failed');
+
+    const retryJobs = [...failedResults.map((r) => r.job), ...unknownResults.map((r) => r.job)];
+    const allSucceededNames = Array.from(
+      new Set([...previouslySucceededJobNames, ...succeededResults.map((r) => r.job.jobName)]),
+    );
+    const hasPrepFailure = preparationIssues.length > 0;
+    const isStillActiveTicket =
+      !isPreviousRecovery && context.contextId === this.activeIssuanceContextId;
+
+    // 1. All required documents succeeded
+    if (retryJobs.length === 0 && !hasPrepFailure) {
+      if (isStillActiveTicket) {
+        this.issuanceUiState = 'Completed';
+        this.issuanceCompletedWithoutPrint = false;
+        this.failedPrintJobs = [];
+        this.printRetryAvailable = false;
+        this.printErrorMessage = null;
+        this.activePrintRecovery = null;
+        if (!this.previousUnresolvedPrintRecovery) {
+          this.clearPrintRecoveryState();
+        }
+        this.toast.success(
+          isRetry ? this.t('printing_sent') : this.t('issuance_state_completed'),
+        );
+      } else if (
+        this.previousUnresolvedPrintRecovery?.context.contextId === context.contextId
+      ) {
+        this.previousUnresolvedPrintRecovery = null;
+        if (!this.activePrintRecovery) {
+          this.clearPrintRecoveryState();
+        }
+        this.toast.success(this.t('printing_sent'));
+      }
+      this.cdr.markForCheck();
+      return;
+    }
+
+    // 2. Determine failure vs partial failure vs unknown outcome
+    let outcomeState: 'PrintFailed' | 'PartialPrintFailure' | 'PrintOutcomeUnknown';
+    let message: string;
+
+    if (unknownResults.length > 0) {
+      outcomeState = 'PrintOutcomeUnknown';
+      message = this.t('issuance_toast_print_unknown');
+    } else if (allSucceededNames.length > 0) {
+      outcomeState = 'PartialPrintFailure';
+      message =
+        retryJobs.length === 0 && hasPrepFailure
+          ? this.formatPreparationIssueMessage(preparationIssues)
+          : this.t('issuance_state_partial_print_failed');
+    } else {
+      outcomeState = 'PrintFailed';
+      message =
+        retryJobs.length === 0 && hasPrepFailure
+          ? this.formatPreparationIssueMessage(preparationIssues)
+          : this.t('issuance_toast_print_failed');
+    }
+
+    const pendingKinds = Array.from(new Set(retryJobs.map((j) => this.inferJobKind(j))));
+    if (preparationIssues.includes('missing_qr_printer') || preparationIssues.includes('invalid_qr_data')) {
+      if (!pendingKinds.includes('qr')) pendingKinds.push('qr');
+    }
+    if (preparationIssues.includes('missing_receipt_printer')) {
+      if (!pendingKinds.includes('receipt')) pendingKinds.push('receipt');
+    }
+
+    const recoveryRecord: PrintRecoveryRecord = {
+      context,
+      retryJobs,
+      pendingDocumentKinds: pendingKinds,
+      succeededJobNames: allSucceededNames,
+      outcomeState,
+      message,
+      preparationIssues,
+    };
+
+    this.persistPrintRecoveryState(context, {
+      inProgress: false,
+      outcomeState,
+      pendingDocumentKinds: pendingKinds,
+      failedJobNames: retryJobs.map((j) => j.jobName),
+      preparationIssues,
+      message,
+    });
+
+    if (isStillActiveTicket) {
+      this.issuanceUiState = outcomeState;
+      this.failedPrintJobs = retryJobs;
+      this.printRetryAvailable = true;
+      this.printErrorMessage = message;
+      this.activePrintRecovery = recoveryRecord;
+      this.toast.warn(message);
+    } else {
+      // Isolated update: delayed response for an earlier ticket must NOT overwrite the current ticket
+      this.previousUnresolvedPrintRecovery = recoveryRecord;
+      this.toast.warn(message);
+    }
+
+    this.cdr.markForCheck();
   }
 
   private printCollectSummaryReceipt(summary: CollectDailyTicketsResponse): void {

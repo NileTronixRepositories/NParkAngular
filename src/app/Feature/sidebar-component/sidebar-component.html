@@ -10,24 +10,23 @@
 >
   <!-- Sidebar Header -->
   <div class="sidebar-header">
-    <a class="brand" routerLink="/" *ngIf="!collapsed || isMobile" dir="ltr">
+    <div class="brand" *ngIf="!collapsed || isMobile" dir="ltr">
       <img src="/assets/image/niletronix-icon.png" alt="Niletronix" class="brand-emblem" />
       <span class="brand-sep" aria-hidden="true"></span>
       <span class="brand-wordmark">
         <span class="brand-n">N</span><span class="brand-park">Park</span>
       </span>
-    </a>
+    </div>
 
-    <a
+    <div
       class="brand-collapsed"
-      routerLink="/"
       *ngIf="collapsed && !isMobile"
       dir="ltr"
       title="NPark"
       aria-label="NPark"
     >
       <img src="/assets/image/niletronix-icon.png" alt="NPark" class="brand-emblem-collapsed" />
-    </a>
+    </div>
 
     <!-- Toggle Button (Admin on desktop, or close button on mobile drawer) -->
     <button

@@ -327,6 +327,110 @@
   font-size: 0.7rem;
 }
 
+/* Unified Ticket Issuance & Printing Status Banner */
+.issuance-status-banner {
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.issuance-status-banner--processing {
+  border-color: #93c5fd;
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+  color: #10243b;
+}
+
+.issuance-status-banner--completed {
+  border-color: #6ee7b7;
+  background: linear-gradient(135deg, #ecfdf5 0%, #f8fafc 100%);
+  color: #065f46;
+}
+
+.issuance-status-banner--warning {
+  border-color: #fcd34d;
+  background: linear-gradient(135deg, #fffbeb 0%, #ffffff 100%);
+  color: #92400e;
+}
+
+.issuance-spinner {
+  color: #1d4ed8;
+}
+
+.issuance-icon-success {
+  color: #059669;
+  font-size: 0.9rem;
+}
+
+.issuance-icon-warning {
+  color: #d97706;
+  font-size: 0.9rem;
+}
+
+.issuance-status-text {
+  line-height: 1.35;
+}
+
+.issuance-stage-pill {
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(16, 36, 59, 0.08);
+  color: #10243b;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.issuance-indeterminate-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(29, 78, 216, 0.14);
+  overflow: hidden;
+  position: relative;
+}
+
+.issuance-indeterminate-bar {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1d4ed8 0%, #0284c7 100%);
+  animation: issuanceIndeterminateSlide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes issuanceIndeterminateSlide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .issuance-indeterminate-bar {
+    animation: none;
+    width: 100%;
+    opacity: 0.45;
+  }
+}
+
+.issuance-hint-text {
+  color: #92400e;
+  line-height: 1.35;
+}
+
+.previous-print-recovery-card {
+  border-color: #fcd34d !important;
+  background: #fffbeb;
+}
+
 @media (max-width: 575.98px) {
   .pricing-schema-grid {
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
