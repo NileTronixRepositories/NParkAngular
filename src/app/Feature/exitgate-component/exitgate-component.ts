@@ -70,8 +70,14 @@ import {
   CollectExceedTransactionsResponse,
   CreateTicketExceedTransactionResponse,
 } from '../../Domain/TicketExceedTransaction/ticket-exceed-transaction.models';
-import { of, Subscription, timer } from 'rxjs';
-import { map, switchMap } from 'rxjs/operators';
+import {
+  ExitGateSettlementResult,
+  SettlementPartOutcome,
+  buildExitGateSettlementResult,
+  isNoneToCollectError,
+} from '../../Domain/tickets/exit-settlement.models';
+import { forkJoin, Observable, of, Subscription, timer } from 'rxjs';
+import { catchError, map, switchMap } from 'rxjs/operators';
 import { SupervisorModalBlockComponent } from '../Shared/supervisor-modal-block-component/supervisor-modal-block-component';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
@@ -80,7 +86,7 @@ import { LocalPrintService } from '../../Services/Print/local-print.service';
 import { TicketPrintService } from '../../Services/Print/ticket-print.service';
 import { environment } from '../../Shared/environment/environment';
 
-type ExitToastLevel = 'success' | 'warn' | 'error';
+type ExitToastLevel = 'success' | 'warn' | 'error' | 'info';
 type ExitFeedbackTarget = 'validation' | 'openGate' | 'supervisor';
 
 @Component({
@@ -216,6 +222,14 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       this.toast.success(message);
       return;
     }
+    if (level === 'info') {
+      if (typeof this.toast.info === 'function') {
+        this.toast.info(message);
+      } else {
+        this.toast.warn(message);
+      }
+      return;
+    }
     if (level === 'warn') {
       this.toast.warn(message);
       return;
@@ -304,6 +318,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   collectLoading = false;
   collectSummary: CollectDailyTicketsResponse | null = null;
   exceedCollectSummary: CollectExceedTransactionsResponse | null = null;
+  settlementResult: ExitGateSettlementResult | null = null;
+  private settlementInFlight = false;
 
   supervisorUsername = '';
   supervisorPassword = '';
@@ -2954,47 +2970,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   // ========= Daily collect / supervisor =========
 
   collectDailyForGate(): void {
-    if (this.collectLoading) return;
-
-    this.collectLoading = true;
-    this.collectSummary = null;
-    this.exceedCollectSummary = null;
-
-    this.svc
-      .collectDailyTickets()
-      .pipe(
-        switchMap((ticketSummary: CollectDailyTicketsResponse) =>
-          this.ticketExceedTransactionSvc.collectExceedTransactions().pipe(
-            map((exceedSummary) => ({
-              ticketSummary,
-              exceedSummary,
-            })),
-          ),
-        ),
-      )
-      .subscribe({
-        next: ({ ticketSummary, exceedSummary }) => {
-          this.collectSummary = ticketSummary;
-          this.exceedCollectSummary = exceedSummary;
-          this.notify('success', 'collectDailyOk');
-          if (exceedSummary.totalTransactionsCollected > 0) {
-            this.notify('success', 'collectExceedOk');
-          }
-          this.reloadList();
-        },
-        error: (err) => {
-          this.handleError('collectDailyForGate', err);
-          this.collectLoading = false;
-          this.collectSummary = null;
-          this.exceedCollectSummary = null;
-        },
-        complete: () => {
-          this.collectLoading = false;
-        },
-      });
+    if (this.collectLoading || this.supervisorCollectLoading || this.settlementInFlight) return;
+    this.executeExitGateSettlement({ mode: 'direct' });
   }
 
   submitSupervisorCollect(): void {
+    if (this.supervisorCollectLoading || this.settlementInFlight) return;
     const user = this.supervisorUsername.trim();
     const pwd = this.supervisorPassword;
     const gateData = this.gatePeripheral ?? this.auth.getGateData();
@@ -3015,6 +2996,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.supervisorCollectLoading = true;
     this.collectSummary = null;
     this.exceedCollectSummary = null;
+    this.settlementResult = null;
+    this.supervisorExceedCollectToken = null;
 
     this.ticketExceedTransactionSvc
       .startExceedCollectAsSupervisor({
@@ -3026,6 +3009,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (token) => {
           this.supervisorExceedCollectToken = token;
+          this.cdr.markForCheck();
         },
         error: (err) => {
           if (err?.status === 403) {
@@ -3040,45 +3024,212 @@ export class ExitgateComponent implements OnInit, OnDestroy {
             );
           }
           this.supervisorCollectLoading = false;
+          this.cdr.markForCheck();
         },
         complete: () => {
           this.supervisorCollectLoading = false;
+          this.cdr.markForCheck();
         },
       });
   }
 
   confirmSupervisorExceedCollection(): void {
-    if (!this.supervisorExceedCollectToken || this.supervisorCollectLoading) return;
+    if (
+      !this.supervisorExceedCollectToken ||
+      this.supervisorCollectLoading ||
+      this.collectLoading ||
+      this.settlementInFlight ||
+      this.settlementResult
+    ) {
+      return;
+    }
 
+    const token = this.supervisorExceedCollectToken;
+    this.executeExitGateSettlement({ mode: 'modal', token });
+  }
+
+  private executeExitGateSettlement(
+    opts: { mode: 'direct' } | { mode: 'modal'; token: string },
+  ): void {
+    const authContext = this.getExitAuthContext();
+    this.settlementInFlight = true;
     this.supervisorCollectError = null;
-    this.supervisorCollectLoading = true;
+    this.collectSummary = null;
+    this.exceedCollectSummary = null;
+    this.settlementResult = null;
 
-    this.ticketExceedTransactionSvc
-      .collectExceedTransactionsWithToken(this.supervisorExceedCollectToken)
-      .subscribe({
-        next: (exceedSummary) => {
-          this.exceedCollectSummary = exceedSummary;
-          this.notify('success', 'collectExceedOk');
-          this.exitTicketAdded = true;
-          this.scannedFile = null;
+    if (opts.mode === 'direct') {
+      this.collectLoading = true;
+    } else {
+      this.supervisorCollectLoading = true;
+    }
+
+    const baseRequest$: Observable<CollectDailyTicketsResponse> =
+      opts.mode === 'direct'
+        ? this.svc.collectDailyTickets()
+        : this.svc.collectDailyTicketsWithToken(opts.token);
+
+    const exceedRequest$: Observable<CollectExceedTransactionsResponse> =
+      opts.mode === 'direct'
+        ? this.ticketExceedTransactionSvc.collectExceedTransactions()
+        : this.ticketExceedTransactionSvc.collectExceedTransactionsWithToken(opts.token);
+
+    const settleBase$: Observable<SettlementPartOutcome<CollectDailyTicketsResponse>> =
+      baseRequest$.pipe(
+        map((res): SettlementPartOutcome<CollectDailyTicketsResponse> => {
+          const hasConfirmedItems =
+            Number(res?.totalTicketsCollected ?? 0) > 0 ||
+            (res?.ticketCollectDetails?.length ?? 0) > 0 ||
+            Number(res?.totalPriceCollected ?? 0) > 0;
+          return {
+            status: hasConfirmedItems ? 'collected' : 'empty',
+            data: hasConfirmedItems ? res : null,
+            error: null,
+            errorCode: hasConfirmedItems ? null : 'Tickets.NoneToCollect',
+            errorMessage: null,
+            isUncertainNetworkError: false,
+          };
+        }),
+        catchError((err) => of(this.classifySettlementError<CollectDailyTicketsResponse>(err))),
+      );
+
+    const settleExceed$: Observable<SettlementPartOutcome<CollectExceedTransactionsResponse>> =
+      exceedRequest$.pipe(
+        map((res): SettlementPartOutcome<CollectExceedTransactionsResponse> => {
+          const hasConfirmedItems =
+            Number(res?.totalTransactionsCollected ?? 0) > 0 ||
+            (res?.ticketExceedCollectDetails?.length ?? 0) > 0 ||
+            Number(res?.totalExceedAmountCollected ?? 0) > 0;
+          return {
+            status: hasConfirmedItems ? 'collected' : 'empty',
+            data: hasConfirmedItems ? res : null,
+            error: null,
+            errorCode: hasConfirmedItems ? null : 'Tickets.NoneToCollect',
+            errorMessage: null,
+            isUncertainNetworkError: false,
+          };
+        }),
+        catchError((err) => of(this.classifySettlementError<CollectExceedTransactionsResponse>(err))),
+      );
+
+    forkJoin({ base: settleBase$, exceed: settleExceed$ }).subscribe({
+      next: ({ base, exceed }) => {
+        if (!this.isSameExitAuthContext(authContext)) return;
+
+        const result = buildExitGateSettlementResult(base, exceed);
+        this.settlementResult = result;
+        this.collectSummary = result.base.status === 'collected' ? result.base.data : null;
+        this.exceedCollectSummary =
+          result.exceed.status === 'collected' ? result.exceed.data : null;
+
+        // Consume one-shot modal token after executing settlement to prevent duplicate submissions
+        if (opts.mode === 'modal') {
+          this.supervisorExceedCollectToken = null;
+        }
+
+        this.presentExitSettlementOutcome(result, opts.mode);
+
+        if (result.status === 'collected' || result.status === 'partial') {
+          if (opts.mode === 'modal') {
+            this.exitTicketAdded = true;
+            this.scannedFile = null;
+          }
+          this.sanctionsTicketsRefreshNonce += 1;
           this.reloadList();
-          this.supervisorCollectLoading = false;
-        },
-        error: (err) => {
-          this.handleError('collectExceedTransactionsWithToken', err);
-          this.supervisorCollectError = this.errorExtractor.extractErrorMessage(
-            err,
-            this.t('printing_failed'),
-          );
-          this.supervisorCollectLoading = false;
-        },
-        complete: () => {
-          this.supervisorCollectLoading = false;
-        },
-      });
+        }
+
+        this.settlementInFlight = false;
+        this.collectLoading = false;
+        this.supervisorCollectLoading = false;
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.settlementInFlight = false;
+        this.collectLoading = false;
+        this.supervisorCollectLoading = false;
+        this.handleError('executeExitGateSettlement', err);
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  private classifySettlementError<T>(err: unknown): SettlementPartOutcome<T> {
+    const codes = this.errorExtractor.extractErrorCodes(err);
+    if (isNoneToCollectError(err, codes)) {
+      return {
+        status: 'empty',
+        data: null,
+        error: null,
+        errorCode: 'Tickets.NoneToCollect',
+        errorMessage: null,
+        isUncertainNetworkError: false,
+      };
+    }
+
+    const isUncertain = isUncertainHttpOutcome(err);
+    const extracted = this.errorExtractor.extractErrorMessage(
+      err,
+      isUncertain ? this.t('exit_collect_uncertain_network') : this.t('exit_collect_failed'),
+    );
+
+    return {
+      status: 'failed',
+      data: null,
+      error: err,
+      errorCode: codes[0] ?? null,
+      errorMessage: extracted || this.t('exit_collect_failed'),
+      isUncertainNetworkError: isUncertain,
+    };
+  }
+
+  private presentExitSettlementOutcome(
+    result: ExitGateSettlementResult,
+    mode: 'direct' | 'modal',
+  ): void {
+    const failedParts = [result.base, result.exceed].filter((p) => p.status === 'failed');
+    const hasUncertainFailure = failedParts.some((p) => p.isUncertainNetworkError);
+    const combinedErrorMessage = failedParts
+      .map((p) => p.errorMessage)
+      .filter((m): m is string => !!m && m.trim().length > 0)
+      .join(' | ');
+
+    if (result.status === 'collected') {
+      this.supervisorCollectError = null;
+      if (result.base.status === 'collected' && result.exceed.status === 'collected') {
+        this.notify('success', 'exit_collect_both_ok');
+      } else if (result.base.status === 'collected') {
+        this.notify('success', 'collectDailyOk');
+      } else {
+        this.notify('success', 'collectExceedOk');
+      }
+      return;
+    }
+
+    if (result.status === 'empty') {
+      this.supervisorCollectError = null;
+      this.notify('info', 'exit_collect_empty');
+      return;
+    }
+
+    if (result.status === 'partial') {
+      const msg = hasUncertainFailure
+        ? `${this.t('exit_collect_partial_warn')} ${this.t('exit_collect_uncertain_network')}`
+        : combinedErrorMessage || this.t('exit_collect_partial_warn');
+      this.supervisorCollectError = mode === 'modal' ? msg : null;
+      this.showToast('warn', msg);
+      return;
+    }
+
+    // status === 'failed' (zero collected, at least one genuine failure)
+    const errorMsg = hasUncertainFailure
+      ? this.t('exit_collect_uncertain_network')
+      : combinedErrorMessage || this.t('exit_collect_failed');
+    this.supervisorCollectError = mode === 'modal' ? errorMsg : null;
+    this.showToast('error', errorMsg);
   }
 
   onCollectClick(): void {
+    if (this.collectLoading || this.supervisorCollectLoading || this.settlementInFlight) return;
     if (this.isSupervisor) {
       this.collectDailyForGate();
       return;
@@ -3092,12 +3243,13 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.supervisorCollectError = null;
     this.collectSummary = null;
     this.exceedCollectSummary = null;
+    this.settlementResult = null;
     this.supervisorExceedCollectToken = null;
     this.showSupervisorCollectModal = true;
   }
 
   closeSupervisorCollectModal(): void {
-    if (this.supervisorCollectLoading) return;
+    if (this.supervisorCollectLoading || this.settlementInFlight) return;
 
     this.showSupervisorCollectModal = false;
     this.supervisorUsername = '';
@@ -3105,13 +3257,16 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.supervisorCollectError = null;
     this.collectSummary = null;
     this.exceedCollectSummary = null;
+    this.settlementResult = null;
     this.supervisorExceedCollectToken = null;
   }
 
   clearCollectSummaries(): void {
     this.collectSummary = null;
     this.exceedCollectSummary = null;
+    this.settlementResult = null;
     this.supervisorExceedCollectToken = null;
+    this.supervisorCollectError = null;
   }
 
   finishSupervisorCollect(): void {

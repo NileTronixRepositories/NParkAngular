@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { LanguageService } from '../../../Services/i18n/language-service';
 import { CollectDailyTicketsResponse } from '../../../Domain/tickets/tickets.model';
 import { CollectExceedTransactionsResponse } from '../../../Domain/TicketExceedTransaction/ticket-exceed-transaction.models';
+import { ExitGateSettlementResult } from '../../../Domain/tickets/exit-settlement.models';
 
 @Component({
   selector: 'app-supervisor-modal-block-component',
@@ -22,6 +23,7 @@ export class SupervisorModalBlockComponent {
   @Input() password = '';
   @Input() summary: CollectDailyTicketsResponse | null = null;
   @Input() exceedSummary: CollectExceedTransactionsResponse | null = null;
+  @Input() settlementResult: ExitGateSettlementResult | null = null;
   @Input() readyToCollect = false;
   @Input() gateNumber: string | number | null = null;
   @Input() gateType: string | number | null = null;
@@ -84,6 +86,19 @@ export class SupervisorModalBlockComponent {
       entry_status: 'حالة الدخول',
       payment_received_no_ticket: 'تم استلام المبلغ — لم تصدر تذكرة بعد',
       currency: 'ج.م',
+      confirmed_total: 'إجمالي المحصّل المؤكّد',
+      base_settlement: 'المدفوعات الأساسية للتذاكر',
+      exceed_settlement: 'مدفوعات الغرامات / التجاوز',
+      transaction_id: 'معرّف المعاملة',
+      status_collected: 'تم التحصيل',
+      status_partial: 'تحصيل جزئي',
+      status_empty: 'لا توجد مبالغ للتحصيل',
+      status_failed: 'فشل التحصيل',
+      empty_settlement_info: 'لا توجد مدفوعات أساسية أو غرامات متاحة للتحصيل لهذه البوابة.',
+      base_empty_info: 'لا توجد تذاكر أساسية متاحة للتحصيل',
+      exceed_empty_info: 'لا توجد معاملات غرامات متاحة للتحصيل',
+      uncertain_network_hint:
+        'تعذر تأكيد نتيجة جزء من التحصيل بسبب انقطاع الاتصال. راجع التقارير قبل إعادة المحاولة.',
     },
     en: {
       supervisor_login: 'Supervisor Login',
@@ -130,11 +145,29 @@ export class SupervisorModalBlockComponent {
       entry_status: 'Entry status',
       payment_received_no_ticket: 'Payment received — ticket not yet issued',
       currency: 'EGP',
+      confirmed_total: 'Total confirmed collected',
+      base_settlement: 'Base parking payments',
+      exceed_settlement: 'Sanction / exceed payments',
+      transaction_id: 'Transaction ID',
+      status_collected: 'Collected',
+      status_partial: 'Partially Collected',
+      status_empty: 'Nothing to Collect',
+      status_failed: 'Collection Failed',
+      empty_settlement_info:
+        'There are no base payments or exceed transactions available to collect for this gate.',
+      base_empty_info: 'No base parking payments to collect',
+      exceed_empty_info: 'No exceed transactions to collect',
+      uncertain_network_hint:
+        'A settlement outcome could not be confirmed due to a network interruption. Verify reports before retrying.',
     },
   };
 
   t(key: string): string {
     return this.i18n.translate(this.dict as any, key);
+  }
+
+  get isSummaryMode(): boolean {
+    return !!(this.summary || this.exceedSummary || this.readyToCollect || this.settlementResult);
   }
 
   get showGateContext(): boolean {

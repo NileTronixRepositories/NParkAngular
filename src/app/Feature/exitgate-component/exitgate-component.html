@@ -163,7 +163,10 @@
       </div>
     </div>
 
-    <div class="supervisor-bar-action" *ngIf="!collectSummary && !exceedCollectSummary">
+    <div
+      class="supervisor-bar-action"
+      *ngIf="!collectSummary && !exceedCollectSummary && !settlementResult"
+    >
       <button
         class="btn supervisor-collect-cta"
         type="button"
@@ -272,6 +275,7 @@
         [totalPriceToday]="totalPriceToday"
         [collectSummary]="collectSummary"
         [exceedCollectSummary]="exceedCollectSummary"
+        [settlementResult]="settlementResult"
         [gateNumber]="gatePeripheral?.gateNumber ?? null"
         [gateType]="2"
         [collectLoading]="collectLoading"
@@ -298,8 +302,10 @@
     [show]="showSupervisorCollectModal"
     [loading]="supervisorCollectLoading"
     [error]="supervisorCollectError"
+    [summary]="collectSummary"
     [exceedSummary]="exceedCollectSummary"
-    [readyToCollect]="!!supervisorExceedCollectToken && !exceedCollectSummary"
+    [settlementResult]="settlementResult"
+    [readyToCollect]="!!supervisorExceedCollectToken && !settlementResult"
     [gateNumber]="gatePeripheral?.gateNumber ?? null"
     [gateType]="2"
     [(username)]="supervisorUsername"

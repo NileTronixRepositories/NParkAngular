@@ -213,6 +213,23 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
           collected_at: 'وقت التحصيل',
           last_collection_time: 'وقت آخر تحصيل',
           collectDailyOk: 'تم تحصيل إيرادات اليوم بنجاح',
+          exit_collect_both_ok: 'تم تحصيل تذاكر البوابة ومعاملات الغرامات بنجاح',
+          exit_collect_partial_warn:
+            'تم تحصيل جزء من الإيرادات وتعذر تحصيل الجزء الآخر. راجع التفاصيل أدناه.',
+          exit_collect_empty: 'لا توجد مدفوعات أساسية أو غرامات متاحة للتحصيل لهذه البوابة.',
+          exit_collect_failed: 'تعذر إتمام التحصيل لهذه البوابة.',
+          exit_collect_uncertain_network:
+            'تعذر تأكيد نتيجة جزء من التحصيل بسبب انقطاع الاتصال. يرجى مراجعة التقارير قبل إعادة المحاولة.',
+          exit_collect_confirmed_total: 'إجمالي المحصّل المؤكّد',
+          exit_collect_base_section: 'المدفوعات الأساسية للتذاكر',
+          exit_collect_exceed_section: 'مدفوعات الغرامات / التجاوز',
+          exit_collect_base_empty: 'لا توجد تذاكر أساسية متاحة للتحصيل',
+          exit_collect_exceed_empty: 'لا توجد معاملات غرامات متاحة للتحصيل',
+          exit_collect_tx_id: 'معرّف معاملة التحصيل',
+          exit_collect_status_collected: 'تم التحصيل',
+          exit_collect_status_partial: 'تحصيل جزئي',
+          exit_collect_status_empty: 'لا توجد مبالغ للتحصيل',
+          exit_collect_status_failed: 'فشل التحصيل',
 
           // Supervisor / cashier modal
           cashier_status: 'حالة التحصيل',
@@ -494,6 +511,25 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
           collected_at: 'Collected at',
           last_collection_time: 'Last collection time',
           collectDailyOk: "Today's revenue has been collected successfully",
+          exit_collect_both_ok:
+            'Base parking payments and exceed transactions have been collected successfully',
+          exit_collect_partial_warn:
+            'Partial collection completed: one settlement succeeded while the other failed. Review the details below.',
+          exit_collect_empty:
+            'There are no base payments or exceed transactions available to collect for this gate.',
+          exit_collect_failed: 'Failed to complete financial collection for this gate.',
+          exit_collect_uncertain_network:
+            'One settlement outcome could not be confirmed due to a network/server interruption. Verify settlement reports before retrying.',
+          exit_collect_confirmed_total: 'Total confirmed collected',
+          exit_collect_base_section: 'Base parking payments',
+          exit_collect_exceed_section: 'Sanction / exceed payments',
+          exit_collect_base_empty: 'No base parking payments to collect',
+          exit_collect_exceed_empty: 'No exceed transactions to collect',
+          exit_collect_tx_id: 'Transaction ID',
+          exit_collect_status_collected: 'Collected',
+          exit_collect_status_partial: 'Partially Collected',
+          exit_collect_status_empty: 'Nothing to Collect',
+          exit_collect_status_failed: 'Collection Failed',
 
           // Supervisor / cashier modal
           cashier_status: 'Cashier status',

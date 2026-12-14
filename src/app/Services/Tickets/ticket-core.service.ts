@@ -449,7 +449,38 @@ export class TicketCoreService {
   // ========= Daily Collect (normal user / gate) =========
 
   collectDailyTickets(body: any = {}): Observable<CollectDailyTicketsResponse> {
-    return this.http.post<CollectDailyTicketsResponse>(this.endpoint('CollectDailyTickets'), body);
+    return this.http
+      .post<any>(this.endpoint('CollectDailyTickets'), body)
+      .pipe(map((res) => this.normalizeCollectDailyResponse(res)));
+  }
+
+  normalizeCollectDailyResponse(res: any): CollectDailyTicketsResponse {
+    const details = res?.ticketCollectDetails ?? res?.TicketCollectDetails ?? [];
+    const totalPriceCollected = Number(
+      res?.totalPriceCollected ?? res?.TotalPriceCollected ?? res?.totalAmount ?? 0,
+    );
+    return {
+      transactionId: res?.transactionId ?? res?.TransactionId ?? null,
+      gateId: res?.gateId ?? res?.GateId ?? '',
+      gateName: res?.gateName ?? res?.GateName ?? null,
+      collectedBy: res?.collectedBy ?? res?.CollectedBy ?? null,
+      collectedName: res?.collectedName ?? res?.CollectedName ?? null,
+      date: res?.date ?? res?.Date ?? res?.collectedAt ?? res?.CollectedAt ?? '',
+      totalAmount: totalPriceCollected,
+      totalPriceCollected,
+      totalTicketsCollected: Number(
+        res?.totalTicketsCollected ?? res?.TotalTicketsCollected ?? details.length,
+      ),
+      ticketCollectDetails: Array.isArray(details)
+        ? details.map((d: any) => ({
+            collectedAt: String(d?.collectedAt ?? d?.CollectedAt ?? ''),
+            ticketNumber: String(d?.ticketNumber ?? d?.TicketNumber ?? ''),
+            price: Number(d?.price ?? d?.Price ?? 0),
+            responsibleUserId: d?.responsibleUserId ?? d?.ResponsibleUserId ?? null,
+            responsibleUserName: d?.responsibleUserName ?? d?.ResponsibleUserName ?? null,
+          }))
+        : [],
+    };
   }
 
   collectEnterTickets(): Observable<CollectDailyTicketsResponse> {

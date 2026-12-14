@@ -1,14 +1,14 @@
 <div class="modal d-block modal-backdrop-custom" tabindex="-1" *ngIf="show">
   <div
     class="modal-dialog modal-dialog-centered supervisor-dialog"
-    [class.summary-dialog]="summary || exceedSummary || readyToCollect"
+    [class.summary-dialog]="isSummaryMode"
     role="document"
   >
     <div class="modal-content supervisor-modal-content">
       <!-- Centered Auth Emblem Header (Login State) -->
       <div
         class="auth-emblem-header"
-        *ngIf="!summary && !exceedSummary && !readyToCollect"
+        *ngIf="!isSummaryMode"
       >
         <button
           type="button"
@@ -30,7 +30,7 @@
       <!-- Clean Light Header (Summary State) -->
       <div
         class="modal-header summary-light-header"
-        *ngIf="summary || exceedSummary || readyToCollect"
+        *ngIf="isSummaryMode"
       >
         <div class="d-flex align-items-center gap-2 min-w-0">
           <span class="summary-header-icon">
@@ -43,7 +43,7 @@
       </div>
 
       <!-- Login Body -->
-      <div class="modal-body supervisor-login-body" *ngIf="!summary && !exceedSummary && !readyToCollect">
+      <div class="modal-body supervisor-login-body" *ngIf="!isSummaryMode">
         <form (ngSubmit)="onSubmit()" class="supervisor-form">
           <div class="gate-context-grid mb-3" *ngIf="showGateContext">
             <div class="gate-context-item gate-context-num">
@@ -149,9 +149,9 @@
       </div>
 
       <!-- Summary Body -->
-      <div class="modal-body modal-body-summary" *ngIf="summary || exceedSummary || readyToCollect">
+      <div class="modal-body modal-body-summary" *ngIf="isSummaryMode">
         <div class="supervisor-summary" dir="auto">
-          <div class="summary-stats-grid" *ngIf="readyToCollect && !summary && !exceedSummary">
+          <div class="summary-stats-grid" *ngIf="readyToCollect && !summary && !exceedSummary && !settlementResult">
             <div class="summary-stat summary-stat-main">
               <span>{{ t('ready_to_collect') }}</span>
               <strong>{{ t('collect_now') }}</strong>
@@ -161,6 +161,59 @@
               <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
               <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
             </div>
+          </div>
+
+          <!-- Unified Exit Settlement Outcome Banner (when settlementResult is present) -->
+          <div class="summary-stats-grid" *ngIf="settlementResult as sr">
+            <div class="summary-stat summary-stat-main">
+              <span>{{ t('confirmed_total') }}</span>
+              <strong class="mono">{{ sr.totalConfirmedAmount | number: '1.0-2' }} {{ t('currency') }}</strong>
+            </div>
+
+            <div class="summary-stat">
+              <span>{{ t('collection_summary') }}</span>
+              <strong>
+                {{
+                  sr.status === 'collected'
+                    ? t('status_collected')
+                    : sr.status === 'partial'
+                      ? t('status_partial')
+                      : sr.status === 'empty'
+                        ? t('status_empty')
+                        : t('status_failed')
+                }}
+              </strong>
+            </div>
+
+            <div class="summary-stat" *ngIf="showGateContext">
+              <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
+              <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
+            </div>
+          </div>
+
+          <div class="summary-empty" *ngIf="settlementResult?.status === 'empty'">
+            <i class="fa-solid fa-circle-info"></i>
+            <span>{{ t('empty_settlement_info') }}</span>
+          </div>
+
+          <div
+            *ngIf="settlementResult?.base?.status === 'failed'"
+            class="alert alert-danger-custom d-flex flex-column gap-1 mt-2"
+          >
+            <div class="x-small fw-bold">
+              <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ t('base_settlement') }}
+            </div>
+            <div class="x-small">{{ settlementResult?.base?.errorMessage }}</div>
+            <div *ngIf="settlementResult?.base?.isUncertainNetworkError" class="x-small fw-semibold">
+              {{ t('uncertain_network_hint') }}
+            </div>
+          </div>
+
+          <div
+            *ngIf="settlementResult && settlementResult.status !== 'empty' && settlementResult.base.status === 'empty'"
+            class="x-small text-muted mt-1"
+          >
+            <i class="fa-solid fa-circle-info me-1"></i>{{ t('base_empty_info') }}
           </div>
 
           <div class="summary-stats-grid" *ngIf="summary">
@@ -179,7 +232,12 @@
               <strong class="mono">{{ summary.totalPaymentCount }}</strong>
             </div>
 
-            <div class="summary-stat" *ngIf="showGateContext">
+            <div class="summary-stat" *ngIf="summary.transactionId">
+              <span>{{ t('transaction_id') }}</span>
+              <strong class="mono text-truncate">{{ summary.transactionId }}</strong>
+            </div>
+
+            <div class="summary-stat" *ngIf="showGateContext && !settlementResult">
               <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
               <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
             </div>
@@ -263,10 +321,35 @@
               <strong class="mono">{{ exceedSummary.totalTransactionsCollected }}</strong>
             </div>
 
-            <div class="summary-stat" *ngIf="showGateContext">
+            <div class="summary-stat" *ngIf="exceedSummary.collectionTransactionId">
+              <span>{{ t('transaction_id') }}</span>
+              <strong class="mono text-truncate">{{ exceedSummary.collectionTransactionId }}</strong>
+            </div>
+
+            <div class="summary-stat" *ngIf="showGateContext && !settlementResult">
               <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
               <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
             </div>
+          </div>
+
+          <div
+            *ngIf="settlementResult?.exceed?.status === 'failed'"
+            class="alert alert-danger-custom d-flex flex-column gap-1 mt-2"
+          >
+            <div class="x-small fw-bold">
+              <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ t('exceed_settlement') }}
+            </div>
+            <div class="x-small">{{ settlementResult?.exceed?.errorMessage }}</div>
+            <div *ngIf="settlementResult?.exceed?.isUncertainNetworkError" class="x-small fw-semibold">
+              {{ t('uncertain_network_hint') }}
+            </div>
+          </div>
+
+          <div
+            *ngIf="settlementResult && settlementResult.status !== 'empty' && settlementResult.exceed.status === 'empty'"
+            class="x-small text-muted mt-1"
+          >
+            <i class="fa-solid fa-circle-info me-1"></i>{{ t('exceed_empty_info') }}
           </div>
 
           <div class="summary-ticket-list" *ngIf="exceedSummary?.ticketExceedCollectDetails?.length">
@@ -337,7 +420,7 @@
             </div>
           </div>
 
-          <div *ngIf="error" class="alert alert-danger-custom d-flex align-items-center gap-2 mt-2">
+          <div *ngIf="error && !settlementResult" class="alert alert-danger-custom d-flex align-items-center gap-2 mt-2">
             <i class="fa-solid fa-triangle-exclamation"></i>
             <span class="x-small">{{ error }}</span>
           </div>
@@ -348,7 +431,7 @@
               class="btn btn-collect-confirm"
               (click)="onCollect()"
               [disabled]="loading"
-              *ngIf="readyToCollect && !summary && !exceedSummary"
+              *ngIf="readyToCollect && !summary && !exceedSummary && !settlementResult"
             >
               <span *ngIf="!loading" class="d-inline-flex align-items-center justify-content-center gap-2">
                 <i class="fa-solid fa-sack-dollar"></i>
@@ -362,7 +445,7 @@
               class="btn btn-collect-confirm"
               (click)="onCollect()"
               [disabled]="loading || !summary.totalTicketsCollected"
-              *ngIf="summary"
+              *ngIf="summary && !settlementResult"
             >
               <span *ngIf="!loading" class="d-inline-flex align-items-center justify-content-center gap-2">
                 <i class="fa-solid fa-sack-dollar"></i>

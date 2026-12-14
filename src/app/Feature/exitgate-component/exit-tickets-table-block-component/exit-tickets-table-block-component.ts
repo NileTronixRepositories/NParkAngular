@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { TicketDto, CollectDailyTicketsResponse } from '../../../Domain/tickets/tickets.model';
 import { CollectExceedTransactionsResponse } from '../../../Domain/TicketExceedTransaction/ticket-exceed-transaction.models';
+import { ExitGateSettlementResult } from '../../../Domain/tickets/exit-settlement.models';
 import { TranslatePipePipe } from '../../../Services/i18n/translate-pipe-pipe';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -24,6 +25,7 @@ export class ExitTicketsTableBlockComponent {
 
   @Input() collectSummary: CollectDailyTicketsResponse | null = null;
   @Input() exceedCollectSummary: CollectExceedTransactionsResponse | null = null;
+  @Input() settlementResult: ExitGateSettlementResult | null = null;
   @Input() gateNumber: string | number | null = null;
   @Input() gateType: string | number | null = null;
   @Input() collectLoading = false;
@@ -69,7 +71,7 @@ export class ExitTicketsTableBlockComponent {
   }
 
   get hasCollectSummary(): boolean {
-    return !!this.collectSummary || !!this.exceedCollectSummary;
+    return !!this.collectSummary || !!this.exceedCollectSummary || !!this.settlementResult;
   }
 
   get showGateContext(): boolean {

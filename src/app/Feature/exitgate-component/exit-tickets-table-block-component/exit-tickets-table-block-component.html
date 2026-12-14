@@ -107,22 +107,91 @@
           </span>
         </div>
 
-        <div class="summary-stats-inline p-2 mb-2" *ngIf="collectSummary">
+        <!-- Unified Exit Settlement Status & Confirmed Total -->
+        <div class="summary-stats-inline p-2 mb-2" *ngIf="settlementResult as sr">
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <span class="text-muted small">{{ 'total_collected_amount' | t }}</span>
+            <span class="text-muted small">{{ 'exit_collect_confirmed_total' | t }}</span>
             <span class="fw-bold text-navy mono">
-              {{ collectSummary.totalPriceCollected | number: '1.0-2' }}
+              {{ sr.totalConfirmedAmount | number: '1.0-2' }} {{ 'egp' | t }}
             </span>
           </div>
 
           <div class="d-flex justify-content-between align-items-center">
+            <span
+              class="badge rounded-pill"
+              [ngClass]="{
+                'bg-success': sr.status === 'collected',
+                'bg-warning text-dark': sr.status === 'partial',
+                'bg-info text-dark': sr.status === 'empty',
+                'bg-danger': sr.status === 'failed'
+              }"
+            >
+              {{
+                sr.status === 'collected'
+                  ? ('exit_collect_status_collected' | t)
+                  : sr.status === 'partial'
+                    ? ('exit_collect_status_partial' | t)
+                    : sr.status === 'empty'
+                      ? ('exit_collect_status_empty' | t)
+                      : ('exit_collect_status_failed' | t)
+              }}
+            </span>
+          </div>
+
+          <div *ngIf="sr.status === 'empty'" class="x-small text-muted mt-2">
+            <i class="fa-solid fa-circle-info me-1"></i>{{ 'exit_collect_empty' | t }}
+          </div>
+        </div>
+
+        <!-- Base Parking Settlement Section -->
+        <div class="summary-stats-inline p-2 mb-2" *ngIf="collectSummary">
+          <div class="x-small fw-bold text-success mb-2">
+            {{ 'exit_collect_base_section' | t }}
+          </div>
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="text-muted small">{{ 'total_collected_amount' | t }}</span>
+            <span class="fw-bold text-navy mono">
+              {{ collectSummary.totalPriceCollected | number: '1.0-2' }} {{ 'egp' | t }}
+            </span>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mb-1">
             <span class="text-muted small">{{ 'total_collected_tickets' | t }}</span>
             <span class="fw-bold mono">
               {{ collectSummary.totalTicketsCollected }}
             </span>
           </div>
+
+          <div
+            class="d-flex justify-content-between align-items-center x-small"
+            *ngIf="collectSummary.transactionId"
+          >
+            <span class="text-muted">{{ 'exit_collect_tx_id' | t }}</span>
+            <span class="mono text-truncate" dir="ltr">{{ collectSummary.transactionId }}</span>
+          </div>
         </div>
 
+        <div
+          class="alert alert-danger py-1 px-2 mb-2 x-small"
+          *ngIf="settlementResult?.base?.status === 'failed'"
+        >
+          <div class="fw-bold mb-1">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ 'exit_collect_base_section' | t }}
+          </div>
+          <div>{{ settlementResult?.base?.errorMessage }}</div>
+          <div *ngIf="settlementResult?.base?.isUncertainNetworkError" class="mt-1 fw-semibold">
+            {{ 'exit_collect_uncertain_network' | t }}
+          </div>
+        </div>
+
+        <div
+          class="x-small text-muted px-2 mb-2"
+          *ngIf="settlementResult && settlementResult.status !== 'empty' && settlementResult.base.status === 'empty'"
+        >
+          <i class="fa-solid fa-circle-info me-1"></i>{{ 'exit_collect_base_empty' | t }}
+        </div>
+
+        <!-- Exceed / Sanctions Settlement Section -->
         <div class="summary-stats-inline p-2 mb-2" *ngIf="exceedCollectSummary">
           <div class="x-small fw-bold text-success mb-2">
             {{ 'exceed_collect_summary' | t }}
@@ -131,16 +200,46 @@
           <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="text-muted small">{{ 'total_exceed_collected_amount' | t }}</span>
             <span class="fw-bold text-navy mono">
-              {{ exceedCollectSummary.totalExceedAmountCollected | number: '1.0-2' }}
+              {{ exceedCollectSummary.totalExceedAmountCollected | number: '1.0-2' }} {{ 'egp' | t }}
             </span>
           </div>
 
-          <div class="d-flex justify-content-between align-items-center">
+          <div class="d-flex justify-content-between align-items-center mb-1">
             <span class="text-muted small">{{ 'total_exceed_collected_transactions' | t }}</span>
             <span class="fw-bold mono">
               {{ exceedCollectSummary.totalTransactionsCollected }}
             </span>
           </div>
+
+          <div
+            class="d-flex justify-content-between align-items-center x-small"
+            *ngIf="exceedCollectSummary.collectionTransactionId"
+          >
+            <span class="text-muted">{{ 'exit_collect_tx_id' | t }}</span>
+            <span class="mono text-truncate" dir="ltr">
+              {{ exceedCollectSummary.collectionTransactionId }}
+            </span>
+          </div>
+        </div>
+
+        <div
+          class="alert alert-danger py-1 px-2 mb-2 x-small"
+          *ngIf="settlementResult?.exceed?.status === 'failed'"
+        >
+          <div class="fw-bold mb-1">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ 'exit_collect_exceed_section' | t }}
+          </div>
+          <div>{{ settlementResult?.exceed?.errorMessage }}</div>
+          <div *ngIf="settlementResult?.exceed?.isUncertainNetworkError" class="mt-1 fw-semibold">
+            {{ 'exit_collect_uncertain_network' | t }}
+          </div>
+        </div>
+
+        <div
+          class="x-small text-muted px-2 mb-2"
+          *ngIf="settlementResult && settlementResult.status !== 'empty' && settlementResult.exceed.status === 'empty'"
+        >
+          <i class="fa-solid fa-circle-info me-1"></i>{{ 'exit_collect_exceed_empty' | t }}
         </div>
 
         <div

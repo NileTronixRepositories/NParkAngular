@@ -221,6 +221,10 @@ export class TicketsServices {
     return this.supervisor.collectEnterTicketsWithSupervisorToken(token);
   }
 
+  collectDailyTicketsWithToken(token: string): Observable<CollectDailyTicketsResponse> {
+    return this.supervisor.collectDailyTicketsWithToken(token);
+  }
+
   collectDailyTicketsAsSupervisor(credentials: {
     userName: string;
     password: string;
