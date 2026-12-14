@@ -239,7 +239,75 @@
           </div>
         </div>
 
-        <div class="result-reason result-reason--valid" *ngIf="isValid && !awaitingCollection && !activeOperation">
+        <!-- Uncertain HTTP Exit Submission Recovery Box -->
+        <div
+          class="result-op-box result-op-box--uncertain"
+          *ngIf="!activeOperation && exitSubmissionUncertain && pendingExitRequest"
+          data-scanner-focus-stop="true"
+        >
+          <div class="d-flex align-items-center justify-content-between gap-2">
+            <span class="d-inline-flex align-items-center gap-2 fw-bold x-small">
+              <i class="fa-solid fa-triangle-exclamation text-warning"></i>
+              <span>{{ 'exit_submission_uncertain_title' | t }}</span>
+            </span>
+          </div>
+          <div class="x-small text-muted mt-1">
+            {{ validationError || ('exit_submission_uncertain' | t) }}
+          </div>
+          <div class="d-flex flex-wrap gap-1 mt-2">
+            <button
+              type="button"
+              class="btn btn-warning btn-sm flex-grow-1"
+              (click)="onReplayPendingExit()"
+              [disabled]="openGateLoading || !gateConnectionReady"
+            >
+              <i class="fa-solid fa-rotate-right me-1"></i>{{ 'replay_exit_request' | t }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm flex-grow-1"
+              (click)="onCheckPendingExitStatus()"
+              [disabled]="openGateLoading"
+            >
+              <i class="fa-solid fa-rotate me-1"></i>{{ 'check_exit_status' | t }}
+            </button>
+          </div>
+        </div>
+
+        <!-- GateRequestIdConflict Warning Box -->
+        <div
+          class="result-op-box result-op-box--failed"
+          *ngIf="!activeOperation && exitRequestConflict"
+          data-scanner-focus-stop="true"
+        >
+          <div class="d-flex align-items-center justify-content-between gap-2">
+            <span class="d-inline-flex align-items-center gap-2 fw-bold x-small text-danger">
+              <i class="fa-solid fa-circle-exclamation"></i>
+              <span>{{ 'exit_request_id_conflict' | t }}</span>
+            </span>
+          </div>
+          <div class="d-flex flex-wrap gap-1 mt-2">
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm flex-grow-1"
+              (click)="onCheckPendingExitStatus()"
+              [disabled]="openGateLoading"
+            >
+              <i class="fa-solid fa-rotate me-1"></i>{{ 'check_exit_status' | t }}
+            </button>
+          </div>
+        </div>
+
+        <div
+          class="result-reason result-reason--valid"
+          *ngIf="
+            isValid &&
+            !awaitingCollection &&
+            !activeOperation &&
+            !exitSubmissionUncertain &&
+            !exitRequestConflict
+          "
+        >
           <span *ngIf="openGateLoading" class="d-inline-flex align-items-center gap-2">
             <span class="spinner-border spinner-border-sm"></span>
             <span>{{ 'opening_gate' | t }}</span>
@@ -264,6 +332,65 @@
             <span>{{ validationError || ('no_matching_ticket' | t) }}</span>
           </ng-template>
         </div>
+      </div>
+    </div>
+
+    <!-- Standalone Uncertain HTTP Exit Submission Recovery Box (visible after browser refresh) -->
+    <div
+      class="result-op-box result-op-box--uncertain animate-fade-in"
+      *ngIf="!hasResult && !activeOperation && exitSubmissionUncertain && pendingExitRequest"
+      data-scanner-focus-stop="true"
+    >
+      <div class="d-flex align-items-center justify-content-between gap-2">
+        <span class="d-inline-flex align-items-center gap-2 fw-bold x-small">
+          <i class="fa-solid fa-triangle-exclamation text-warning"></i>
+          <span>{{ 'exit_submission_uncertain_title' | t }}</span>
+        </span>
+      </div>
+      <div class="x-small text-muted mt-1">
+        {{ validationError || ('exit_submission_restored_uncertain' | t) }}
+      </div>
+      <div class="d-flex flex-wrap gap-1 mt-2">
+        <button
+          type="button"
+          class="btn btn-warning btn-sm flex-grow-1"
+          (click)="onReplayPendingExit()"
+          [disabled]="openGateLoading || !gateConnectionReady"
+        >
+          <i class="fa-solid fa-rotate-right me-1"></i>{{ 'replay_exit_request' | t }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline-secondary btn-sm flex-grow-1"
+          (click)="onCheckPendingExitStatus()"
+          [disabled]="openGateLoading"
+        >
+          <i class="fa-solid fa-rotate me-1"></i>{{ 'check_exit_status' | t }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Standalone GateRequestIdConflict Warning Box -->
+    <div
+      class="result-op-box result-op-box--failed animate-fade-in"
+      *ngIf="!hasResult && !activeOperation && exitRequestConflict"
+      data-scanner-focus-stop="true"
+    >
+      <div class="d-flex align-items-center justify-content-between gap-2">
+        <span class="d-inline-flex align-items-center gap-2 fw-bold x-small text-danger">
+          <i class="fa-solid fa-circle-exclamation"></i>
+          <span>{{ 'exit_request_id_conflict' | t }}</span>
+        </span>
+      </div>
+      <div class="d-flex flex-wrap gap-1 mt-2">
+        <button
+          type="button"
+          class="btn btn-outline-secondary btn-sm flex-grow-1"
+          (click)="onCheckPendingExitStatus()"
+          [disabled]="openGateLoading"
+        >
+          <i class="fa-solid fa-rotate me-1"></i>{{ 'check_exit_status' | t }}
+        </button>
       </div>
     </div>
 

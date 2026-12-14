@@ -17,6 +17,7 @@ import {
 } from '../../Domain/tickets/tickets.model';
 import {
   GateOperationResponse,
+  PendingExitRequest,
   generateGateRequestId,
   isCompletedExitOperation,
   isFailedGateOperationStatus,
@@ -24,6 +25,7 @@ import {
   isSoftwareCompletionMode,
   isTerminalGateOperationStatus,
   isUncertainGateOutcome,
+  isUncertainHttpOutcome,
   isUnresolvedGateOperationStatus,
 } from '../../Domain/Gate/gate-operation.models';
 import { GateOperationService } from '../../Services/Gate/gate-operation.service';
@@ -254,6 +256,9 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.currentExitEligibility = null;
     this.salarySummary = null;
     this.activeExitGateOperation = null;
+    this.pendingExitRequest = null;
+    this.exitSubmissionUncertain = false;
+    this.exitRequestConflict = false;
   }
 
   // ====== Gate devices / state ======
@@ -363,6 +368,10 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   validationCollectingAndExiting = false;
   currentExitEligibility: ExitEligibility | null = null;
   activeExitGateOperation: GateOperationResponse | null = null;
+  pendingExitRequest: PendingExitRequest | null = null;
+  exitSubmissionUncertain = false;
+  exitRequestConflict = false;
+  private lastSubmittedExitRequestId: string | null = null;
   exceedTransactions: CreateTicketExceedTransactionResponse[] = [];
   private readonly printedExceedTransactionIds = new Set<string>();
   private readonly completedExitOperationIds = new Set<string>();
@@ -469,10 +478,14 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         if (op.operationType !== 'Exit') return;
         const matchesActive =
           this.activeExitGateOperation?.operationId === op.operationId ||
-          (this.textValidationResult?.ticketId &&
-            op.ticketId &&
-            String(this.textValidationResult.ticketId).toLowerCase() ===
-              String(op.ticketId).toLowerCase());
+          this.sameId(this.textValidationResult?.ticketId, op.ticketId) ||
+          this.sameId(this.vehicleValidationResult?.ticketId, op.ticketId) ||
+          this.sameId(this.selectedTicketForExceed?.id, op.ticketId) ||
+          (!!this.pendingExitRequest &&
+            this.sameId(this.pendingExitRequest.ticketId, op.ticketId) &&
+            (!op.gateId ||
+              !this.pendingExitRequest.gateId ||
+              this.sameId(this.pendingExitRequest.gateId, op.gateId)));
         if (matchesActive) {
           this.applyExitGateOperation(op);
           this.cdr.markForCheck();
@@ -480,20 +493,15 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       }),
     );
 
-    const currentGateId = this.auth.getGateId();
-    if (currentGateId) {
+    if (this.dashboardHub.reconnected$) {
       this.hubSubscriptions.add(
-        this.gateOperationStore.recoverForGate(String(currentGateId)).subscribe((ops) => {
-          const blockingOp = ops.find(
-            (o) => o.operationType === 'Exit' && isUnresolvedGateOperationStatus(o.status),
-          );
-          if (blockingOp) {
-            this.activeExitGateOperation = blockingOp;
-            this.cdr.markForCheck();
-          }
+        this.dashboardHub.reconnected$.subscribe(() => {
+          this.onDashboardHubReconnected();
         }),
       );
     }
+
+    this.recoverExitOperationsForCurrentContext();
 
     this.hubSubscriptions.add(
       timer(0, 5000)
@@ -797,6 +805,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
     this.hubSubscriptions.add(
       this.dashboardHub.ticketExited$.subscribe((n: TicketExitedNotification) => {
+        this.clearPendingExitRequestForTicket(n.ticketId);
         if (this.hasCompletedExitForTicket(n.ticketId)) {
           return;
         }
@@ -851,7 +860,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         }
 
         this.notify('success', 'outOnlyTitle');
+        this.pendingExitRequest = null;
+        this.exitSubmissionUncertain = false;
+        this.exitRequestConflict = false;
+        this.activeExitGateOperation = null;
         this.loadGateConnectionInfo(this.selectedGateId);
+        this.recoverExitOperationsForCurrentContext();
 
         if (this.selectedGateId) {
           this.scanHub.joinStation(this.selectedGateId.toString());
@@ -1774,12 +1788,31 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       if (autoExitIfEligible) {
         this.executeExitOperation(res.ticketId);
       } else {
-        this.validationMessage = this.t('allowed_for_exit');
+        const authContext = this.getExitAuthContext();
+        const existingPending = this.gateOperationStore.getPendingExitRequest(
+          authContext.userId,
+          authContext.gateId,
+          res.ticketId,
+        );
+        if (existingPending) {
+          this.pendingExitRequest = existingPending;
+          this.exitSubmissionUncertain = true;
+          this.validationMessage = null;
+          this.validationOpenGateError = this.t('exit_submission_uncertain');
+        } else {
+          this.validationMessage = this.t('allowed_for_exit');
+        }
       }
       return;
     }
 
     // 3) Not yet eligible → inspect unified eligibility reasons
+    if (
+      res.ticketId &&
+      (res.reasonCode === 'TicketAlreadyExited' || res.reasonCode === 'TicketArchived')
+    ) {
+      this.clearPendingExitRequestForTicket(res.ticketId);
+    }
     const reason = this.getExitValidationBusinessMessage(res);
     this.validationError = reason;
     this.validationMessage = null;
@@ -1921,24 +1954,103 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * FE-02: Single shared Exit GateOperation workflow.
+   * FE-02: Single shared Exit GateOperation workflow with idempotent requestId persistence.
    * Calls POST /api/Ticket/ExitTicket once (no follow-up POST /api/Gate/open!)
-   * Handles HTTP 202 Pending (Hardware) and HTTP 200 Completed/Failed (Software or terminal)
-   * without optimistic exit rows.
+   * Persists the PendingExitRequest in sessionStorage BEFORE sending HTTP so network failures,
+   * timeouts, and browser refreshes preserve the original UUID for safe replay.
    */
-  private executeExitOperation(ticketId: string, requestId?: string): void {
-    if (!ticketId || this.addingExitTicket) return;
+  private executeExitOperation(
+    ticketId: string,
+    requestId?: string,
+    forceFreshAttempt: boolean = false,
+  ): void {
+    const normalizedTicketId = String(ticketId ?? '').trim();
+    if (!normalizedTicketId || this.addingExitTicket) return;
+
+    if (
+      !forceFreshAttempt &&
+      this.activeExitGateOperation &&
+      this.activeExitGateOperation.operationType === 'Exit' &&
+      isInFlightGateOperationStatus(this.activeExitGateOperation.status) &&
+      this.sameId(this.activeExitGateOperation.ticketId, normalizedTicketId)
+    ) {
+      this.gateOperationStore.startPolling(this.activeExitGateOperation.operationId);
+      return;
+    }
+
+    const authContext = this.getExitAuthContext();
+    const existingPending = this.gateOperationStore.getPendingExitRequest(
+      authContext.userId,
+      authContext.gateId,
+      normalizedTicketId,
+    );
+
+    let effectiveRequestId: string;
+    if (forceFreshAttempt) {
+      const previousRequestId =
+        existingPending?.requestId ??
+        this.pendingExitRequest?.requestId ??
+        this.lastSubmittedExitRequestId;
+      this.gateOperationStore.clearPendingExitRequest(
+        authContext.userId,
+        authContext.gateId,
+        normalizedTicketId,
+      );
+      effectiveRequestId = requestId?.trim() || generateGateRequestId();
+      if (previousRequestId && effectiveRequestId === previousRequestId) {
+        effectiveRequestId = generateGateRequestId();
+      }
+    } else if (existingPending) {
+      effectiveRequestId = existingPending.requestId;
+    } else {
+      effectiveRequestId = requestId?.trim() || generateGateRequestId();
+    }
+
+    const pendingContext: PendingExitRequest = {
+      requestId: effectiveRequestId,
+      ticketId: normalizedTicketId,
+      gateId: authContext.gateId,
+      userId: authContext.userId,
+      createdAtUtc:
+        !forceFreshAttempt && existingPending?.createdAtUtc
+          ? existingPending.createdAtUtc
+          : new Date().toISOString(),
+    };
+
+    // Persist request identity BEFORE submitting HTTP so refresh or transport error preserves it
+    this.gateOperationStore.savePendingExitRequest(pendingContext);
+    this.pendingExitRequest = pendingContext;
+    this.lastSubmittedExitRequestId = effectiveRequestId;
+    this.exitSubmissionUncertain = false;
+    this.exitRequestConflict = false;
 
     this.addingExitTicket = true;
     this.validationOpenGateError = null;
     this.validationMessage = this.t('waiting_gate_confirmation');
 
-    const effectiveRequestId = requestId?.trim() || generateGateRequestId();
-    this.svc.addExitTicket(ticketId, effectiveRequestId).subscribe({
+    this.svc.addExitTicket(normalizedTicketId, effectiveRequestId).subscribe({
       next: (httpRes) => {
+        if (!this.isSameExitAuthContext(authContext)) {
+          if (httpRes.body && isTerminalGateOperationStatus(httpRes.body.status)) {
+            this.gateOperationStore.clearPendingExitRequest(
+              authContext.userId,
+              authContext.gateId,
+              normalizedTicketId,
+              effectiveRequestId,
+            );
+          }
+          return;
+        }
+
         const op = httpRes.body;
-        if (!op) {
-          this.setFeedback('openGate', 'exitTicketAddFailed', 'error');
+        if (!op || !op.operationId) {
+          this.addingExitTicket = false;
+          this.exitSubmissionUncertain = true;
+          this.exitRequestConflict = false;
+          this.validationMessage = null;
+          this.validationOpenGateError = this.t('exit_submission_uncertain');
+          this.notify('warn', 'exit_submission_uncertain');
+          this.cdr.markForCheck();
           return;
         }
 
@@ -1946,16 +2058,84 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         this.applyExitGateOperation(tracked, httpRes.status);
       },
       error: (err) => {
+        this.addingExitTicket = false;
+
+        if (!this.isSameExitAuthContext(authContext)) {
+          if (!isUncertainHttpOutcome(err)) {
+            this.gateOperationStore.clearPendingExitRequest(
+              authContext.userId,
+              authContext.gateId,
+              normalizedTicketId,
+              effectiveRequestId,
+            );
+          }
+          return;
+        }
+
+        if (isUncertainHttpOutcome(err)) {
+          // Transport / timeout / lost response: preserve original UUID and never mark terminal Failed
+          this.exitSubmissionUncertain = true;
+          this.exitRequestConflict = false;
+          this.validationMessage = null;
+          this.validationOpenGateError = this.t('exit_submission_uncertain');
+          this.notify('warn', 'exit_submission_uncertain');
+          this.cdr.markForCheck();
+          return;
+        }
+
+        const codes = this.errorExtractor.extractErrorCodes(err);
+        if (codes.includes('GateRequestIdConflict')) {
+          // Handle conflict without silently generating a replacement UUID or auto-retrying
+          this.gateOperationStore.clearPendingExitRequest(
+            authContext.userId,
+            authContext.gateId,
+            normalizedTicketId,
+            effectiveRequestId,
+          );
+          this.pendingExitRequest = null;
+          this.exitSubmissionUncertain = false;
+          this.exitRequestConflict = true;
+          this.validationMessage = null;
+          this.validationOpenGateError = this.t('exit_request_id_conflict');
+          this.notify('error', 'exit_request_id_conflict');
+          this.cdr.markForCheck();
+          return;
+        }
+
+        // Authoritative backend rejection: resolve pending exit request context
+        this.gateOperationStore.clearPendingExitRequest(
+          authContext.userId,
+          authContext.gateId,
+          normalizedTicketId,
+          effectiveRequestId,
+        );
+        this.pendingExitRequest = null;
+        this.exitSubmissionUncertain = false;
+        this.exitRequestConflict = false;
+        this.validationMessage = null;
         this.validationOpenGateError = this.errorExtractor.extractErrorMessage(
           err,
           this.t('exitTicketAddFailed'),
         );
         this.handleError('ExitTicket', err);
-        this.addingExitTicket = false;
 
-        const code = this.extractProblemCode(err);
-        if (err?.status === 409 && code === 'GateOperationPending') {
-          this.recoverBlockingGateOperation();
+        if (err?.status === 409 && codes.includes('GateOperationPending')) {
+          const existingOpId =
+            err?.error?.existingOperationId ??
+            err?.error?.ExistingOperationId ??
+            err?.error?.operationId ??
+            err?.error?.OperationId ??
+            null;
+          if (existingOpId) {
+            this.gateOperationStore.refreshOperation(String(existingOpId)).subscribe((op) => {
+              if (op && this.isSameExitAuthContext(authContext)) {
+                this.applyExitGateOperation(op);
+                this.cdr.markForCheck();
+              }
+            });
+          } else {
+            this.recoverBlockingGateOperation(normalizedTicketId);
+          }
         }
 
         this.focusValidationTextNonce++;
@@ -1963,7 +2143,9 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       },
       complete: () => {
         this.addingExitTicket = false;
-        this.processPendingExitValidation();
+        if (!this.exitSubmissionUncertain && !this.exitRequestConflict) {
+          this.processPendingExitValidation();
+        }
       },
     });
   }
@@ -2002,6 +2184,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   private completeLogicalExitFromMqtt(event: MqttCaptureDetectedEvent): void {
+    this.clearPendingExitRequestForTicket(event.ticketId);
     this.clearExitLoadingStates();
     this.validationOpenGateError = null;
     this.validationError = null;
@@ -2077,9 +2260,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   private applyExitGateOperation(op: GateOperationResponse, httpStatus?: number): void {
     this.activeExitGateOperation = op;
     this.lastValidationOpenGateResponse = op;
+    this.exitSubmissionUncertain = false;
+    this.exitRequestConflict = false;
 
     if (isCompletedExitOperation(op)) {
       this.gateOperationStore.stopPolling(op.operationId);
+      this.clearPendingExitRequestForTicket(op.ticketId);
       this.clearExitLoadingStates();
       this.validationOpenGateError = null;
       this.validationError = null;
@@ -2114,6 +2300,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
     if (isFailedGateOperationStatus(op.status)) {
       this.gateOperationStore.stopPolling(op.operationId);
+      this.clearPendingExitRequestForTicket(op.ticketId);
       this.clearExitLoadingStates();
       this.validationMessage = null;
       const errorKey =
@@ -2130,6 +2317,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
     if (isUncertainGateOutcome(op.status)) {
       this.gateOperationStore.stopPolling(op.operationId);
+      this.clearPendingExitRequestForTicket(op.ticketId);
       this.clearExitLoadingStates();
       this.validationMessage = null;
       this.validationOpenGateError = this.t('gate_execution_unknown');
@@ -2139,29 +2327,241 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
     // Non-completed terminal state (e.g. Completed without ticketExited && archived)
     this.gateOperationStore.stopPolling(op.operationId);
+    this.clearPendingExitRequestForTicket(op.ticketId);
     this.clearExitLoadingStates();
     this.validationMessage = null;
     this.setFeedback('openGate', 'open_gate_failed', 'error');
   }
 
-  private recoverBlockingGateOperation(): void {
+  private getExitAuthContext(): { userId: string; gateId: string } {
+    return {
+      userId: String(this.auth.userName ?? '').trim(),
+      gateId: String(this.auth.getGateId() ?? '').trim(),
+    };
+  }
+
+  private isSameExitAuthContext(expected: { userId: string; gateId: string }): boolean {
+    const current = this.getExitAuthContext();
+    return (
+      this.sameId(current.userId, expected.userId) &&
+      this.sameId(current.gateId, expected.gateId)
+    );
+  }
+
+  private sameId(
+    a: string | number | null | undefined,
+    b: string | number | null | undefined,
+  ): boolean {
+    const left = String(a ?? '').trim().toLowerCase();
+    const right = String(b ?? '').trim().toLowerCase();
+    return left === right && (left.length > 0 || (a === '' && b === ''));
+  }
+
+  private clearPendingExitRequestForTicket(ticketId: string | number | null | undefined): void {
+    const key = this.normalizeExitTicketKey(ticketId);
+    if (!key) return;
+    const authContext = this.getExitAuthContext();
+    this.gateOperationStore.clearPendingExitRequest(authContext.userId, authContext.gateId, key);
+    if (this.pendingExitRequest && this.sameId(this.pendingExitRequest.ticketId, key)) {
+      this.pendingExitRequest = null;
+      this.exitSubmissionUncertain = false;
+      this.exitRequestConflict = false;
+    }
+  }
+
+  private findLatestExitOperationForTicket(
+    ops: GateOperationResponse[],
+    ticketId: string | number | null | undefined,
+  ): GateOperationResponse | null {
+    if (!ticketId || !ops?.length) return null;
+    const matching = ops
+      .filter((op) => op.operationType === 'Exit' && this.sameId(op.ticketId, ticketId))
+      .sort((a, b) => String(b.createdAtUtc ?? '').localeCompare(String(a.createdAtUtc ?? '')));
+    return matching[0] ?? null;
+  }
+
+  private recoverExitOperationsForCurrentContext(): void {
+    const authContext = this.getExitAuthContext();
+    if (!authContext.gateId) return;
+
+    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
+    const persistedPending =
+      this.gateOperationStore.getPendingExitRequestsForContext(
+        authContext.userId,
+        authContext.gateId,
+      )[0] ?? null;
+
+    if (persistedPending) {
+      this.pendingExitRequest = persistedPending;
+      this.exitSubmissionUncertain = true;
+      this.exitRequestConflict = false;
+      this.validationMessage = null;
+      this.validationOpenGateError = this.t('exit_submission_restored_uncertain');
+      this.cdr.markForCheck();
+    }
+
+    this.hubSubscriptions.add(
+      this.gateOperationStore
+        .recoverForGate(
+          authContext.gateId,
+          controllerId,
+          persistedPending?.ticketId ?? undefined,
+        )
+        .subscribe((ops) => {
+          if (!this.isSameExitAuthContext(authContext)) return;
+
+          if (persistedPending) {
+            const matched = this.findLatestExitOperationForTicket(ops, persistedPending.ticketId);
+            if (
+              matched &&
+              (isCompletedExitOperation(matched) || isInFlightGateOperationStatus(matched.status))
+            ) {
+              this.applyExitGateOperation(matched);
+              this.cdr.markForCheck();
+              return;
+            }
+          }
+
+          const blockingOp = ops.find(
+            (o) => o.operationType === 'Exit' && isUnresolvedGateOperationStatus(o.status),
+          );
+          if (blockingOp) {
+            this.activeExitGateOperation = blockingOp;
+            this.cdr.markForCheck();
+          }
+        }),
+    );
+  }
+
+  private onDashboardHubReconnected(): void {
+    // Read-only status synchronization on SignalR reconnection: never initiate a new exit attempt
+    if (!this.exitSubmissionUncertain || !this.pendingExitRequest) return;
+    const authContext = this.getExitAuthContext();
+    if (
+      !authContext.gateId ||
+      !this.sameId(this.pendingExitRequest.userId, authContext.userId) ||
+      !this.sameId(this.pendingExitRequest.gateId, authContext.gateId)
+    ) {
+      return;
+    }
+
+    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
+    const pendingTicketId = this.pendingExitRequest.ticketId;
+
+    this.hubSubscriptions.add(
+      this.gateOperationStore
+        .recoverForGate(authContext.gateId, controllerId, pendingTicketId)
+        .subscribe((ops) => {
+          if (!this.isSameExitAuthContext(authContext)) return;
+          const matched = this.findLatestExitOperationForTicket(ops, pendingTicketId);
+          if (
+            matched &&
+            (isCompletedExitOperation(matched) || isInFlightGateOperationStatus(matched.status))
+          ) {
+            this.applyExitGateOperation(matched);
+            this.cdr.markForCheck();
+          }
+        }),
+    );
+  }
+
+  onRecoverPendingExitRequest(): void {
+    if (this.addingExitTicket || this.validationOpenGateLoading) return;
+    const authContext = this.getExitAuthContext();
+    const pending =
+      this.pendingExitRequest &&
+      this.sameId(this.pendingExitRequest.userId, authContext.userId) &&
+      this.sameId(this.pendingExitRequest.gateId, authContext.gateId)
+        ? this.pendingExitRequest
+        : this.gateOperationStore.getPendingExitRequestsForContext(
+            authContext.userId,
+            authContext.gateId,
+          )[0] ?? null;
+
+    if (!pending) {
+      this.pendingExitRequest = null;
+      this.exitSubmissionUncertain = false;
+      this.cdr.markForCheck();
+      return;
+    }
+
+    this.executeExitOperation(pending.ticketId, pending.requestId, false);
+  }
+
+  onCheckPendingExitStatus(): void {
+    if (this.addingExitTicket || this.validationOpenGateLoading) return;
+    const authContext = this.getExitAuthContext();
+    if (!authContext.gateId) return;
+
+    const pending =
+      this.pendingExitRequest &&
+      this.sameId(this.pendingExitRequest.userId, authContext.userId) &&
+      this.sameId(this.pendingExitRequest.gateId, authContext.gateId)
+        ? this.pendingExitRequest
+        : null;
+
+    const ticketId =
+      pending?.ticketId ??
+      this.textValidationResult?.ticketId ??
+      this.vehicleValidationResult?.ticketId ??
+      this.selectedTicketForExceed?.id ??
+      null;
+    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
+
+    this.validationOpenGateLoading = true;
+    this.gateOperationStore
+      .recoverForGate(authContext.gateId, controllerId, ticketId ? String(ticketId) : null)
+      .subscribe({
+        next: (ops) => {
+          if (!this.isSameExitAuthContext(authContext)) return;
+          const matched = this.findLatestExitOperationForTicket(ops, ticketId);
+          if (
+            matched &&
+            (isCompletedExitOperation(matched) || isInFlightGateOperationStatus(matched.status))
+          ) {
+            this.applyExitGateOperation(matched);
+          } else if (pending) {
+            this.validationMessage = null;
+            this.validationOpenGateError = this.t('exit_status_not_found_yet');
+            this.notify('warn', 'exit_status_not_found_yet');
+          }
+          this.cdr.markForCheck();
+        },
+        complete: () => {
+          this.validationOpenGateLoading = false;
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  private recoverBlockingGateOperation(ticketId?: string | null): void {
     const gateId = this.auth.getGateId();
     const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
     if (!gateId) return;
 
-    this.gateOperationStore.recoverForGate(String(gateId), controllerId).subscribe((ops) => {
-      const blocking = ops.find((o) => isUnresolvedGateOperationStatus(o.status));
-      if (blocking) {
-        this.activeExitGateOperation = blocking;
-        this.lastValidationOpenGateResponse = blocking;
-        this.validationMessage = this.t('operation_already_pending');
-        this.cdr.markForCheck();
-      }
-    });
+    this.gateOperationStore
+      .recoverForGate(String(gateId), controllerId, ticketId ?? undefined)
+      .subscribe((ops) => {
+        const blocking = ops.find((o) => isUnresolvedGateOperationStatus(o.status));
+        if (blocking) {
+          this.activeExitGateOperation = blocking;
+          this.lastValidationOpenGateResponse = blocking;
+          this.validationMessage = this.t('operation_already_pending');
+          this.cdr.markForCheck();
+        }
+      });
   }
 
   onRetryExitGateOperation(_operationId: string): void {
     if (this.addingExitTicket || this.validationOpenGateLoading) return;
+
+    if (
+      this.activeExitGateOperation &&
+      !isFailedGateOperationStatus(this.activeExitGateOperation.status) &&
+      !isUncertainGateOutcome(this.activeExitGateOperation.status)
+    ) {
+      return;
+    }
 
     const ticketId =
       this.activeExitGateOperation?.ticketId ??
@@ -2175,8 +2575,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Terminal failure / TimedOut starts a brand-new exit request with a fresh requestId
-    this.executeExitOperation(String(ticketId));
+    // Terminal failure / TimedOut / Unknown starts a brand-new exit request with a fresh requestId
+    this.executeExitOperation(String(ticketId), undefined, true);
   }
 
   onRefreshExitGateOperation(operationId: string): void {

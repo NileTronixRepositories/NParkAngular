@@ -275,6 +275,8 @@ export class ToastServices {
       EntryAttemptRequestIdRequired: 'معرّف محاولة إعادة الفتح مطلوب.',
       EntryInvalidImage: 'الصورة المرفقة غير صالحة. يرجى التحقق من الملف وإعادة المحاولة.',
       GateOperationPending: 'عملية البوابة لا تزال قيد الانتظار.',
+      GateRequestIdConflict:
+        'يوجد تعارض في معرّف طلب البوابة مع عملية سابقة. يرجى التحقق من حالة العملية قبل إعادة المحاولة.',
       GateExecutionFailed: 'تعذر تنفيذ أمر فتح البوابة على وحدة التحكم.',
       GateBusy: 'البوابة مشغولة حالياً بعملية أخرى. يرجى الانتظار قليلاً.',
       GateRejected: 'رفضت وحدة التحكم أمر فتح البوابة.',
@@ -317,6 +319,8 @@ export class ToastServices {
       EntryAttemptRequestIdRequired: 'Attempt request ID is required to retry entry.',
       EntryInvalidImage: 'One or more uploaded images are invalid. Please verify the file and try again.',
       GateOperationPending: 'The gate operation is still pending.',
+      GateRequestIdConflict:
+        'The gate request ID conflicts with a previous operation. Please verify the operation status before retrying.',
       GateExecutionFailed: 'The gate controller failed to execute the open command.',
       GateBusy: 'The gate is currently busy with another operation. Please wait.',
       GateRejected: 'The gate controller rejected the open command.',

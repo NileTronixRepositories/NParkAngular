@@ -83,6 +83,28 @@ export interface PersistedGateOperationRef {
   updatedAtUtc: string;
 }
 
+export interface PendingExitRequest {
+  requestId: string;
+  ticketId: string;
+  gateId: string;
+  userId: string;
+  createdAtUtc: string;
+}
+
+export function isUncertainHttpOutcome(err: any): boolean {
+  if (!err) return false;
+  const status = err?.status;
+  return (
+    status === 0 ||
+    status === 408 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    err?.name === 'TimeoutError'
+  );
+}
+
 const OPERATION_TYPE_MAP: Record<string, GateOperationType> = {
   '0': 'Entry',
   '1': 'Exit',

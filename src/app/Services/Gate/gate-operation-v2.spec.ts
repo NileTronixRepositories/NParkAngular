@@ -4,12 +4,14 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { GateOperationService } from './gate-operation.service';
 import { GateOperationStoreService } from './gate-operation-store.service';
 import {
+  PendingExitRequest,
   isCompletedExitOperation,
   isFailedGateOperationStatus,
   isInFlightGateOperationStatus,
   isSoftwareCompletionMode,
   isTerminalGateOperationStatus,
   isUncertainGateOutcome,
+  isUncertainHttpOutcome,
   isUnresolvedGateOperationStatus,
   normalizeGateOperationCompletionMode,
   normalizeGateOperationResponse,
@@ -358,5 +360,48 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     expect(status).toBe(200);
     expect(body.completionMode).toBe('Software');
     expect(isCompletedExitOperation(body)).toBeTrue();
+  });
+
+  it('classifies uncertain HTTP transport/timeout outcomes separately from confirmed backend rejections', () => {
+    expect(isUncertainHttpOutcome({ status: 0 })).toBeTrue();
+    expect(isUncertainHttpOutcome({ status: 408 })).toBeTrue();
+    expect(isUncertainHttpOutcome({ status: 500 })).toBeTrue();
+    expect(isUncertainHttpOutcome({ status: 502 })).toBeTrue();
+    expect(isUncertainHttpOutcome({ status: 503 })).toBeTrue();
+    expect(isUncertainHttpOutcome({ status: 504 })).toBeTrue();
+    expect(isUncertainHttpOutcome({ name: 'TimeoutError' })).toBeTrue();
+
+    expect(isUncertainHttpOutcome({ status: 400 })).toBeFalse();
+    expect(isUncertainHttpOutcome({ status: 403 })).toBeFalse();
+    expect(isUncertainHttpOutcome({ status: 404 })).toBeFalse();
+    expect(isUncertainHttpOutcome({ status: 409 })).toBeFalse();
+    expect(isUncertainHttpOutcome({ status: 422 })).toBeFalse();
+  });
+
+  it('persists PendingExitRequest in sessionStorage with strict user, gate, and ticket isolation', () => {
+    sessionStorage.clear();
+    const store = TestBed.inject(GateOperationStoreService);
+
+    const req1: PendingExitRequest = {
+      requestId: '11111111-1111-4111-8111-111111111111',
+      ticketId: 'ticket-1',
+      gateId: 'gate-1',
+      userId: 'cashier-1',
+      createdAtUtc: '2026-12-14T10:00:00Z',
+    };
+    store.savePendingExitRequest(req1);
+
+    expect(store.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-1')).toEqual(req1);
+    expect(store.getPendingExitRequest('cashier-2', 'gate-1', 'ticket-1')).toBeNull();
+    expect(store.getPendingExitRequest('cashier-1', 'gate-2', 'ticket-1')).toBeNull();
+    expect(store.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-2')).toBeNull();
+
+    expect(store.getPendingExitRequestsForContext('cashier-1', 'gate-1')).toEqual([req1]);
+    expect(store.getPendingExitRequestsForContext('cashier-2', 'gate-1')).toEqual([]);
+    expect(store.getPendingExitRequestsForContext('cashier-1', 'gate-2')).toEqual([]);
+
+    store.clearPendingExitRequest('cashier-1', 'gate-1', 'ticket-1');
+    expect(store.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-1')).toBeNull();
+    expect(sessionStorage.getItem('npark_pending_exit_request_v1')).toBeNull();
   });
 });

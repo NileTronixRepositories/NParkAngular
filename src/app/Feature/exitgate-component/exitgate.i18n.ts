@@ -153,6 +153,17 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
           gate_execution_unknown: 'حالة تنفيذ أمر البوابة غير معروفة',
           gate_exit_mqtt_disabled:
             'تم إلغاء عملية الخروج السابقة الخاصة بالبوابة. يرجى إعادة محاولة تسجيل الخروج.',
+          exit_submission_uncertain_title: 'حالة طلب الخروج غير مؤكدة',
+          exit_submission_uncertain:
+            'تعذر تأكيد استجابة الخادم لطلب الخروج. تم الاحتفاظ بمعرّف الطلب الأصلي لاستكمال التحقق أو إعادة الإرسال بأمان.',
+          exit_submission_restored_uncertain:
+            'تم استعادة طلب خروج غير محسوم من الجلسة السابقة. يرجى التحقق من الحالة أو إعادة إرسال نفس الطلب.',
+          replay_exit_request: 'إعادة إرسال نفس الطلب',
+          check_exit_status: 'التحقق من الحالة',
+          exit_request_id_conflict:
+            'يوجد تعارض في معرّف طلب الخروج مع عملية أخرى. لم يتم إنشاء محاولة جديدة تلقائياً — يرجى التحقق من حالة البوابة.',
+          exit_status_not_found_yet:
+            'لم يتم العثور على عملية مسجلة لهذا الطلب بعد. يمكنك إعادة إرسال نفس الطلب بأمان.',
           overnight_penalty_required: 'يجب سداد غرامة تجاوز اليوم',
           base_payment_required: 'يجب تحصيل رسوم الانتظار',
           outstanding_sanctions: 'توجد غرامات غير مسددة',
@@ -422,6 +433,17 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
           gate_execution_unknown: 'Gate Execution Unknown',
           gate_exit_mqtt_disabled:
             'The previous hardware exit operation was canceled. Please retry the exit.',
+          exit_submission_uncertain_title: 'Exit Request Outcome Uncertain',
+          exit_submission_uncertain:
+            'Could not confirm the server response for the exit request. The original request ID has been preserved for safe recovery or replay.',
+          exit_submission_restored_uncertain:
+            'An unresolved exit request from the previous session was restored. Check status or replay the original request.',
+          replay_exit_request: 'Replay Original Request',
+          check_exit_status: 'Check Status',
+          exit_request_id_conflict:
+            'Exit request ID conflicts with another operation. No replacement attempt was triggered automatically — please verify gate status.',
+          exit_status_not_found_yet:
+            'No recorded operation was found yet for this request. You can safely replay the original request.',
           overnight_penalty_required: 'Overnight Penalty Required',
           base_payment_required: 'Base Payment Required',
           outstanding_sanctions: 'Outstanding Sanctions',

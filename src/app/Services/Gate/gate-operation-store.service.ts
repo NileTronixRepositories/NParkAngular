@@ -14,6 +14,7 @@ import {
 } from 'rxjs';
 import {
   GateOperationResponse,
+  PendingExitRequest,
   PersistedGateOperationRef,
   isInFlightGateOperationStatus,
   isTerminalGateOperationStatus,
@@ -24,6 +25,7 @@ import { DashboardHubService } from '../OverView/dashboard-hub.service';
 import { GateOperationService } from './gate-operation.service';
 
 const STORAGE_KEY = 'npark_active_gate_operations_v2';
+const PENDING_EXIT_REQUEST_STORAGE_KEY = 'npark_pending_exit_request_v1';
 
 @Injectable({ providedIn: 'root' })
 export class GateOperationStoreService implements OnDestroy {
@@ -230,6 +232,128 @@ export class GateOperationStoreService implements OnDestroy {
   clearPersistedOperation(operationId: string): void {
     const refs = this.readPersistedRefs().filter((r) => r.operationId !== operationId);
     this.writePersistedRefs(refs);
+  }
+
+  savePendingExitRequest(request: PendingExitRequest): PendingExitRequest {
+    const normalized: PendingExitRequest = {
+      requestId: String(request.requestId ?? '').trim(),
+      ticketId: String(request.ticketId ?? '').trim(),
+      gateId: String(request.gateId ?? '').trim(),
+      userId: String(request.userId ?? '').trim(),
+      createdAtUtc: String(request.createdAtUtc ?? '').trim() || new Date().toISOString(),
+    };
+    if (!normalized.requestId || !normalized.ticketId) {
+      return normalized;
+    }
+
+    const existing = this.readPendingExitRequests().filter(
+      (item) =>
+        !(
+          this.sameScopeKey(item.userId, normalized.userId) &&
+          this.sameScopeKey(item.gateId, normalized.gateId) &&
+          this.sameScopeKey(item.ticketId, normalized.ticketId)
+        ),
+    );
+    existing.unshift(normalized);
+    this.writePendingExitRequests(existing.slice(0, 20));
+    return normalized;
+  }
+
+  getPendingExitRequest(
+    userId: string,
+    gateId: string,
+    ticketId: string,
+  ): PendingExitRequest | null {
+    const targetTicket = String(ticketId ?? '').trim();
+    if (!targetTicket) return null;
+
+    return (
+      this.readPendingExitRequests().find(
+        (item) =>
+          this.sameScopeKey(item.userId, userId) &&
+          this.sameScopeKey(item.gateId, gateId) &&
+          this.sameScopeKey(item.ticketId, targetTicket),
+      ) ?? null
+    );
+  }
+
+  getPendingExitRequestsForContext(userId: string, gateId: string): PendingExitRequest[] {
+    return this.readPendingExitRequests().filter(
+      (item) =>
+        this.sameScopeKey(item.userId, userId) &&
+        this.sameScopeKey(item.gateId, gateId),
+    );
+  }
+
+  clearPendingExitRequest(
+    userId: string,
+    gateId: string,
+    ticketId: string,
+    requestId?: string,
+  ): void {
+    const targetTicket = String(ticketId ?? '').trim();
+    if (!targetTicket) return;
+    const targetRequestId = requestId ? String(requestId).trim() : null;
+
+    const remaining = this.readPendingExitRequests().filter((item) => {
+      const sameScope =
+        this.sameScopeKey(item.userId, userId) &&
+        this.sameScopeKey(item.gateId, gateId) &&
+        this.sameScopeKey(item.ticketId, targetTicket);
+      if (!sameScope) return true;
+      if (targetRequestId) {
+        return !this.sameScopeKey(item.requestId, targetRequestId);
+      }
+      return false;
+    });
+
+    this.writePendingExitRequests(remaining);
+  }
+
+  private sameScopeKey(a: string | null | undefined, b: string | null | undefined): boolean {
+    return String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+  }
+
+  private readPendingExitRequests(): PendingExitRequest[] {
+    if (typeof sessionStorage === 'undefined') return [];
+    try {
+      const raw = sessionStorage.getItem(PENDING_EXIT_REQUEST_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? [parsed] : [];
+      return list
+        .filter(
+          (item): item is PendingExitRequest =>
+            !!item &&
+            typeof item === 'object' &&
+            typeof item.requestId === 'string' &&
+            item.requestId.trim().length > 0 &&
+            typeof item.ticketId === 'string' &&
+            item.ticketId.trim().length > 0,
+        )
+        .map((item) => ({
+          requestId: item.requestId.trim(),
+          ticketId: item.ticketId.trim(),
+          gateId: String(item.gateId ?? '').trim(),
+          userId: String(item.userId ?? '').trim(),
+          createdAtUtc: String(item.createdAtUtc ?? '').trim() || new Date().toISOString(),
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  private writePendingExitRequests(items: PendingExitRequest[]): void {
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+      if (items.length === 0) {
+        sessionStorage.removeItem(PENDING_EXIT_REQUEST_STORAGE_KEY);
+      } else {
+        sessionStorage.setItem(PENDING_EXIT_REQUEST_STORAGE_KEY, JSON.stringify(items));
+      }
+    } catch {
+      // Ignore storage quota/availability errors
+    }
   }
 
   private emitSnapshot(updated: GateOperationResponse): void {

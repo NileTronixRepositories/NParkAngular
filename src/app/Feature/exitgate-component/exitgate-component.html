@@ -153,12 +153,17 @@
         [eligibility]="currentExitEligibility"
         [salaryBreakdown]="salarySummary"
         [activeOperation]="activeExitGateOperation"
+        [pendingExitRequest]="pendingExitRequest"
+        [exitSubmissionUncertain]="exitSubmissionUncertain"
+        [exitRequestConflict]="exitRequestConflict"
         [isSupervisor]="isSupervisor"
         (validateText)="onValidateExitByText($event)"
         (confirmExit)="onConfirmValidationExit($event)"
         (collectAndExit)="onCollectAndExitValidatedTicket($event)"
         (retryOperation)="onRetryExitGateOperation($event)"
         (refreshOperation)="onRefreshExitGateOperation($event)"
+        (replayPendingExit)="onRecoverPendingExitRequest()"
+        (checkPendingExitStatus)="onCheckPendingExitStatus()"
       ></app-exit-validation-block-component>
     </div>
 

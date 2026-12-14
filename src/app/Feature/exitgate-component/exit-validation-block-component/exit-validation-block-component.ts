@@ -21,7 +21,10 @@ import {
   ValidateExitByTextResponse,
   ValidateExitByVehicleNumberResponse,
 } from '../../../Domain/tickets/tickets.model';
-import { GateOperationResponse } from '../../../Domain/Gate/gate-operation.models';
+import {
+  GateOperationResponse,
+  PendingExitRequest,
+} from '../../../Domain/Gate/gate-operation.models';
 import { TranslatePipePipe } from '../../../Services/i18n/translate-pipe-pipe';
 import { I18N_DICT, I18nDict } from '../../../Services/i18n/i18n.tokens';
 import { LanguageService } from '../../../Services/i18n/language-service';
@@ -55,6 +58,9 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   @Input() eligibility: ExitEligibility | null = null;
   @Input() salaryBreakdown: CalculateSalaryResponse | null = null;
   @Input() activeOperation: GateOperationResponse | null = null;
+  @Input() pendingExitRequest: PendingExitRequest | null = null;
+  @Input() exitSubmissionUncertain: boolean = false;
+  @Input() exitRequestConflict: boolean = false;
   @Input() isSupervisor: boolean = false;
 
   @Output() validateText = new EventEmitter<string>();
@@ -62,6 +68,8 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   @Output() collectAndExit = new EventEmitter<string>();
   @Output() retryOperation = new EventEmitter<string>();
   @Output() refreshOperation = new EventEmitter<string>();
+  @Output() replayPendingExit = new EventEmitter<void>();
+  @Output() checkPendingExitStatus = new EventEmitter<void>();
 
   @ViewChild('manualTextArea') manualTextArea?: ElementRef<HTMLTextAreaElement>;
 
@@ -242,6 +250,18 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   onRefreshOperation(): void {
     if (this.activeOperation?.operationId) {
       this.refreshOperation.emit(this.activeOperation.operationId);
+    }
+  }
+
+  onReplayPendingExit(): void {
+    if (this.pendingExitRequest && !this.openGateLoading && this.gateConnectionReady) {
+      this.replayPendingExit.emit();
+    }
+  }
+
+  onCheckPendingExitStatus(): void {
+    if (!this.openGateLoading) {
+      this.checkPendingExitStatus.emit();
     }
   }
 
