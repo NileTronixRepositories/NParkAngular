@@ -2159,3 +2159,77 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+
+/* ===== Membership Financial Overview Section ===== */
+.progress-fill--teal {
+  background: linear-gradient(90deg, #0d9488 0%, #14b8a6 100%);
+}
+
+.membership-finance-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+
+.mf-stat-cell {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.8rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.mf-stat-cell--primary {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.mf-stat-cell--success {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.mf-stat-cell--warning {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.mf-stat-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.mf-stat-value {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.mf-stat-sub {
+  font-size: 0.72rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+@media (max-width: 1199.98px) {
+  .membership-finance-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767.98px) {
+  .membership-finance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 479.98px) {
+  .membership-finance-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -10,7 +10,9 @@ import { ReportsService } from '../../Services/Reports/reports.service';
 import { ReportTicketsResponse } from '../../Domain/Reports/reports.model';
 import { ReportsTourService } from '../../Services/Reports/reports-tour.service';
 import { ToastServices } from '../../Services/Toster/toast-services';
+import { AuthService } from '../../Services/Auth/auth-service';
 import { environment } from '../../Shared/environment/environment';
+import { MembershipReportsSectionComponent } from './components/membership-reports-section/membership-reports-section';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -18,7 +20,7 @@ import html2canvas from 'html2canvas';
 @Component({
   selector: 'app-reports-component',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslatePipePipe],
+  imports: [CommonModule, FormsModule, TranslatePipePipe, MembershipReportsSectionComponent],
   templateUrl: './reports-component.html',
   styleUrls: ['./reports-component.css'],
   providers: [
@@ -34,8 +36,27 @@ export class ReportsComponent implements OnInit, OnDestroy {
   private readonly dict = inject(I18N_DICT);
   private readonly tourService = inject(ReportsTourService);
   private readonly toastService = inject(ToastServices);
+  private readonly auth = inject(AuthService);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly attachmentSafeUrlCache = new Map<string, SafeResourceUrl>();
+
+  activeSection = signal<'parking' | 'membership'>('parking');
+
+  get canViewMembershipFinance(): boolean {
+    return this.auth.hasPermission('ViewMembershipFinance');
+  }
+
+  switchReportSection(section: 'parking' | 'membership'): void {
+    if (section === 'membership' && !this.canViewMembershipFinance) {
+      this.toastService.error(
+        this.lang.isRTL()
+          ? 'ليس لديك صلاحية ViewMembershipFinance لعرض تقارير الاشتراكات المالية.'
+          : 'Access denied. ViewMembershipFinance permission is required.',
+      );
+      return;
+    }
+    this.activeSection.set(section);
+  }
 
   reports = signal<ReportTicketsResponse[]>([]);
   loading = signal<boolean>(false);

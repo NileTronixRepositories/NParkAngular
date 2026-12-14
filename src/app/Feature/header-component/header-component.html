@@ -16,7 +16,7 @@
         <i class="fa-solid" [ngClass]="menuOpen ? 'fa-xmark' : 'fa-bars'" aria-hidden="true"></i>
       </button>
 
-      <a class="navbar-brand" routerLink="/overview" aria-label="NPark">
+      <a class="navbar-brand" [routerLink]="homeRoute" aria-label="NPark">
         <span class="brand-n">N</span><span class="brand-park">Park</span>
       </a>
     </div>

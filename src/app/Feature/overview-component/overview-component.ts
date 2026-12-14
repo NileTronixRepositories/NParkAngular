@@ -150,6 +150,23 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
   collectedRevenue = computed(() => this.dashboard()?.collectedRevenue ?? 0);
   pendingRevenue = computed(() => this.dashboard()?.pendingRevenue ?? 0);
 
+  // Membership subscription financial metrics (already included in totalRevenue/collectedRevenue/pendingRevenue)
+  totalMembershipRevenue = computed(() => this.dashboard()?.totalMembershipRevenue ?? 0);
+  newMembershipRevenue = computed(() => this.dashboard()?.newMembershipRevenue ?? 0);
+  membershipRenewalRevenue = computed(() => this.dashboard()?.membershipRenewalRevenue ?? 0);
+  settledMembershipRevenue = computed(() => this.dashboard()?.settledMembershipRevenue ?? 0);
+  unsettledMembershipRevenue = computed(() => this.dashboard()?.unsettledMembershipRevenue ?? 0);
+  newMembershipTransactionsCount = computed(
+    () => this.dashboard()?.newMembershipTransactionsCount ?? 0,
+  );
+  renewalTransactionsCount = computed(() => this.dashboard()?.renewalTransactionsCount ?? 0);
+  settledMembershipTransactionsCount = computed(
+    () => this.dashboard()?.settledMembershipTransactionsCount ?? 0,
+  );
+  unsettledMembershipTransactionsCount = computed(
+    () => this.dashboard()?.unsettledMembershipTransactionsCount ?? 0,
+  );
+
   collectedPercent = computed(() => {
     const total = this.totalRevenue();
     return total > 0 ? Math.min(100, (this.collectedRevenue() / total) * 100) : 0;
@@ -272,7 +289,13 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
 
   // Financial Max Reference
   financialMaxAmount = computed(() =>
-    Math.max(this.totalRevenue(), this.ticketBaseRevenue(), this.totalExceedRevenue(), 1),
+    Math.max(
+      this.totalRevenue(),
+      this.ticketBaseRevenue(),
+      this.totalExceedRevenue(),
+      this.totalMembershipRevenue(),
+      1,
+    ),
   );
 
   @HostListener('window:resize')

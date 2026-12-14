@@ -127,6 +127,30 @@
       </div>
     </div>
 
+    <!-- Supervisor Workspace Selection -->
+    <a
+      *ngIf="isSupervisor"
+      class="nav-item"
+      routerLink="/supervisor/workspace-selection"
+      routerLinkActive="active"
+      [attr.title]="collapsed ? t('workspaceSelection') : null"
+    >
+      <i class="fa-solid fa-layer-group"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('workspaceSelection') }}</span>
+    </a>
+
+    <!-- Supervisor Office Membership Collection -->
+    <a
+      *ngIf="canAccessMembershipSettlement && !hasGateScope"
+      class="nav-item"
+      routerLink="/supervisor/membership-collection"
+      routerLinkActive="active"
+      [attr.title]="collapsed ? t('membershipCollection') : null"
+    >
+      <i class="fa-solid fa-hand-holding-dollar"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('membershipCollection') }}</span>
+    </a>
+
     <!-- Gate Selection — Cashiers + Supervisor -->
     <a
       *ngIf="isEntranceCashier || isExitCashier || isSupervisor"

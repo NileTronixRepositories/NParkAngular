@@ -567,6 +567,32 @@
             </div>
           </div>
 
+          <!-- Membership Subscription Revenue (already included in totalRevenue) -->
+          <div class="fin-row">
+            <div class="fin-row__top">
+              <span class="fin-row__label">{{ 'totalMembershipRevenue' | t }}</span>
+              <strong class="fin-row__amount" dir="ltr">
+                {{ formatCurrency(totalMembershipRevenue()) }} {{ 'egp' | t }}
+              </strong>
+            </div>
+            <div class="progress-track progress-track--sm">
+              <div
+                class="progress-fill progress-fill--teal"
+                [style.width.%]="barPercent(totalMembershipRevenue(), financialMaxAmount())"
+              ></div>
+            </div>
+            <div class="fin-row__sub">
+              <span class="text-success-ink">
+                {{ 'settledMembershipRevenue' | t }}:
+                {{ formatCurrency(settledMembershipRevenue()) }}
+              </span>
+              <span class="text-warning-ink">
+                {{ 'unsettledMembershipRevenue' | t }}:
+                {{ formatCurrency(unsettledMembershipRevenue()) }}
+              </span>
+            </div>
+          </div>
+
           <!-- Total Revenue Summary -->
           <div class="fin-row fin-row--total">
             <div class="fin-row__top">
@@ -592,6 +618,75 @@
           </div>
         </div>
       </article>
+    </section>
+
+    <!-- Section C.5 — Membership Financial Overview -->
+    <section
+      class="panel-card membership-finance-panel"
+      aria-label="Membership Financial Overview"
+    >
+      <div class="panel-header panel-header--wrap">
+        <div class="panel-title-group">
+          <h2 class="panel-title">{{ 'membershipFinancialOverview' | t }}</h2>
+          <span class="muted-inline">{{ 'membershipIncludedNote' | t }}</span>
+        </div>
+        <span class="panel-counter" dir="ltr">
+          {{ formatCurrency(totalMembershipRevenue()) }} {{ 'egp' | t }}
+        </span>
+      </div>
+
+      <div class="membership-finance-grid">
+        <div class="mf-stat-cell mf-stat-cell--primary">
+          <span class="mf-stat-label">{{ 'totalMembershipRevenue' | t }}</span>
+          <strong class="mf-stat-value" dir="ltr">
+            {{ formatCurrency(totalMembershipRevenue()) }} {{ 'egp' | t }}
+          </strong>
+          <span class="mf-stat-sub" dir="ltr">
+            {{ newMembershipTransactionsCount() + renewalTransactionsCount() }}
+            {{ 'transactions' | t }}
+          </span>
+        </div>
+
+        <div class="mf-stat-cell">
+          <span class="mf-stat-label">{{ 'newMembershipRevenue' | t }}</span>
+          <strong class="mf-stat-value" dir="ltr">
+            {{ formatCurrency(newMembershipRevenue()) }} {{ 'egp' | t }}
+          </strong>
+          <span class="mf-stat-sub" dir="ltr">
+            {{ 'newMembershipTransactions' | t }}: {{ newMembershipTransactionsCount() }}
+          </span>
+        </div>
+
+        <div class="mf-stat-cell">
+          <span class="mf-stat-label">{{ 'membershipRenewalRevenue' | t }}</span>
+          <strong class="mf-stat-value" dir="ltr">
+            {{ formatCurrency(membershipRenewalRevenue()) }} {{ 'egp' | t }}
+          </strong>
+          <span class="mf-stat-sub" dir="ltr">
+            {{ 'renewalTransactions' | t }}: {{ renewalTransactionsCount() }}
+          </span>
+        </div>
+
+        <div class="mf-stat-cell mf-stat-cell--success">
+          <span class="mf-stat-label">{{ 'settledMembershipRevenue' | t }}</span>
+          <strong class="mf-stat-value text-success-ink" dir="ltr">
+            {{ formatCurrency(settledMembershipRevenue()) }} {{ 'egp' | t }}
+          </strong>
+          <span class="mf-stat-sub" dir="ltr">
+            {{ 'settledTransactions' | t }}: {{ settledMembershipTransactionsCount() }}
+          </span>
+        </div>
+
+        <div class="mf-stat-cell mf-stat-cell--warning">
+          <span class="mf-stat-label">{{ 'unsettledMembershipRevenue' | t }}</span>
+          <strong class="mf-stat-value text-warning-ink" dir="ltr">
+            {{ formatCurrency(unsettledMembershipRevenue()) }} {{ 'egp' | t }}
+          </strong>
+          <span class="mf-stat-sub" dir="ltr">
+            {{ 'unsettledTransactions' | t }}: {{ unsettledMembershipTransactionsCount() }}
+          </span>
+        </div>
+      </div>
     </section>
 
     <!-- Section D — Secondary Operational Grid (Gates + Customers/Subscriptions) -->

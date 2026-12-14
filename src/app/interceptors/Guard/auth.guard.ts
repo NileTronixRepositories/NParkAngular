@@ -1,47 +1,92 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from '../../Services/Auth/auth-service';
+import { ToastServices } from '../../Services/Toster/toast-services';
+import { LanguageService } from '../../Services/i18n/language-service';
 
 export const authGuard: CanActivateFn = (route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
+  const toast = inject(ToastServices);
+  const lang = inject(LanguageService);
 
   if (!auth.isLoggedIn()) {
     router.navigate(['/login'], { queryParams: { returnUrl: state.url } });
     return false;
   }
 
-  const allowedRoles = route.data?.['roles'] as string[] | undefined;
   const userRole = auth.role;
+  const allowedRoles = route.data?.['roles'] as string[] | undefined;
+  const requiredPermissions = route.data?.['permissions'] as string[] | undefined;
+  const sessionScope = route.data?.['sessionScope'] as 'gateless' | 'gate' | undefined;
 
-  // If no roles specified, allow access (generic protected route)
-  if (!allowedRoles || !allowedRoles.length) {
-    return true;
+  // 1. Role check
+  if (allowedRoles && allowedRoles.length > 0) {
+    if (!userRole || !allowedRoles.includes(userRole)) {
+      return redirectSafely(router, auth, userRole, state.url);
+    }
   }
 
-  // Check if user has one of the allowed roles
-  if (userRole && allowedRoles.includes(userRole)) {
-    return true;
+  // 2. Permission check
+  if (requiredPermissions && requiredPermissions.length > 0) {
+    const missingPermission = !auth.hasAllPermissions(requiredPermissions);
+    if (missingPermission) {
+      toast.error(
+        lang.isRTL()
+          ? 'ليس لديك الصلاحية المطلوبة للوصول إلى هذه الصفحة.'
+          : 'You do not have the required permission to access this page.',
+      );
+      return redirectSafely(router, auth, userRole, state.url);
+    }
   }
 
-  // Fallback: Redirect based on role
-  const defaultRoute = getRoleDefaultRoute(auth, userRole);
-  router.navigate([defaultRoute]);
-  return false;
+  // 3. Session scope check (e.g., Office Membership Collection requires gateless Supervisor JWT)
+  if (sessionScope === 'gateless' && auth.hasGateScope()) {
+    toast.warn(
+      lang.isRTL()
+        ? 'جلسة البوابة الحالية لا تدعم تحصيل اشتراكات المكتب. يرجى إعادة تسجيل الدخول للحصول على جلسة بدون بوابة.'
+        : 'Your current gate-scoped session cannot access office membership collection. Please sign in again to obtain a gateless session.',
+    );
+    const target = '/supervisor/workspace-selection';
+    if (!state.url.startsWith(target)) {
+      router.navigate([target], { queryParams: { reauthRequired: 'true' } });
+    }
+    return false;
+  }
+
+  return true;
 };
+
+function redirectSafely(
+  router: Router,
+  auth: AuthService,
+  role: string | null,
+  currentUrl: string,
+): false {
+  const defaultRoute = getRoleDefaultRoute(auth, role);
+  const normalizedCurrent = currentUrl.split('?')[0];
+  if (normalizedCurrent === defaultRoute) {
+    router.navigate(['/login']);
+  } else {
+    router.navigate([defaultRoute]);
+  }
+  return false;
+}
 
 /**
  * Returns the default home route for a given user role.
  */
-function getRoleDefaultRoute(auth: AuthService, role: string | null): string {
+export function getRoleDefaultRoute(auth: AuthService, role: string | null): string {
   switch (role) {
     case 'Admin':
       return '/overview';
     case 'Supervisor': {
-      const gateType = Number(auth.getGateData()?.gateType ?? 0);
-      if (gateType === 1) return '/tickets/entry';
-      if (gateType === 2) return '/tickets/exit';
-      return '/gate-selection';
+      if (auth.hasGateScope()) {
+        const gateType = Number(auth.getGateData()?.gateType ?? 0);
+        if (gateType === 1) return '/tickets/entry';
+        if (gateType === 2) return '/tickets/exit';
+      }
+      return '/supervisor/workspace-selection';
     }
     case 'EntranceCashier':
       return '/tickets/entry';

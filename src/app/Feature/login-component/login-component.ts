@@ -267,20 +267,34 @@ export class LoginComponent {
   navigateAfterLogin(): void {
     const role = this.auth.role;
 
-    if (role === 'EntranceCashier' || role === 'ExitCashier' || role === 'Supervisor') {
+    if (role === 'EntranceCashier' || role === 'ExitCashier') {
       // Clear any existing gate data to force gate selection
       this.auth.clearGateData();
       this.router.navigate(['/gate-selection']);
       return;
     }
 
+    if (role === 'Supervisor') {
+      this.router.navigate(['/supervisor/workspace-selection']);
+      return;
+    }
+
     const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
-    if (returnUrl) {
-      this.router.navigateByUrl(returnUrl);
+    if (this.isSafeReturnUrl(returnUrl, role)) {
+      this.router.navigateByUrl(returnUrl!);
       return;
     }
 
     this.router.navigate(['/overview']);
+  }
+
+  private isSafeReturnUrl(url: string | null, role: string | null): boolean {
+    if (!url) return false;
+    const trimmed = url.trim();
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return false;
+    if (trimmed.startsWith('/login')) return false;
+    if (role === 'Admin' && trimmed.startsWith('/supervisor/')) return false;
+    return true;
   }
 
   // ====== SUBMIT FIRST-TIME CREDENTIALS ======

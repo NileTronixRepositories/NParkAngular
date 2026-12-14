@@ -27,7 +27,7 @@
           *ngIf="isEditing()"
         >
           <span class="dot-edit"></span>
-          <span>{{ 'updateSubscription' | t }}</span>
+          <span>{{ 'edit' | t }}</span>
         </div>
 
         <!-- Help Tour Button -->
@@ -43,401 +43,570 @@
     </div>
   </div>
 
-  <!-- ===== 1) Form (Create / Edit Membership) ===== -->
-  <form class="registration-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
-    <div class="reg-form-grid">
-      <!-- Card 1: Subscriber Info -->
-      <div class="card reg-card reg-card-subscriber">
-        <div class="card-header d-flex align-items-center justify-content-between gap-2">
-          <div class="d-flex align-items-center gap-2 min-w-0">
-            <span class="panel-icon panel-icon--indigo">
-              <i class="fa-solid fa-id-card"></i>
-            </span>
-            <h6 class="mb-0 fw-bold text-truncate">{{ 'subscriberCard' | t }}</h6>
+  <!-- Unrecoverable Post-Reload Creation Notice -->
+  @if (unrecoverableCreateRecord(); as pending) {
+    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="alert">
+      <div class="d-flex align-items-start gap-2">
+        <i class="fa-solid fa-triangle-exclamation mt-1"></i>
+        <div>
+          <div class="fw-bold">{{ 'unknownOutcomeTitle' | t }}</div>
+          <div class="small">{{ 'unrecoverableNotice' | t }}</div>
+          <div class="x-small mono text-muted mt-1" dir="ltr">
+            Request ID: {{ pending.requestId }} · {{ formatAmount(pending.amount) }}
           </div>
-          <span class="status-chip status-chip--new" *ngIf="!isEditing()">
-            {{ 'newBadge' | t }}
-          </span>
-          <span class="status-chip status-chip--edit" *ngIf="isEditing()">
-            {{ 'updateSubscription' | t }}
-          </span>
         </div>
+      </div>
+      <button
+        type="button"
+        class="btn btn-warning btn-sm fw-bold"
+        (click)="dismissUnrecoverableNotice()"
+      >
+        {{ 'dismissUnrecoverableBtn' | t }}
+      </button>
+    </div>
+  }
 
-        <div class="card-body">
-          <div class="mb-2" formGroupName="plate">
-            <label class="form-label field-label mb-1">{{ 'plateNumber' | t }}</label>
+  <!-- In-Session Creation Unknown Outcome Recovery Banner -->
+  @if (createOpState() === 'OutcomeUnknown' && frozenCreate(); as frozen) {
+    <div class="alert alert-warning recovery-banner mb-3" role="alert">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="d-flex align-items-start gap-2">
+          <i class="fa-solid fa-triangle-exclamation fs-5 mt-1"></i>
+          <div>
+            <div class="fw-bold">{{ 'unknownOutcomeTitle' | t }}</div>
+            <div class="small">{{ 'unknownOutcomeMessage' | t }}</div>
+            <div class="x-small mono text-muted mt-1" dir="ltr">
+              Request ID: {{ frozen.requestId }} · {{ frozen.memberName }} · {{ frozen.planName }} ·
+              {{ formatAmount(frozen.expectedAmount) }}
+            </div>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="btn btn-warning btn-sm fw-bold"
+            [disabled]="saving()"
+            (click)="replayFrozenCreation()"
+          >
+            <i class="fa-solid fa-rotate-right me-1"></i>
+            {{ 'replayOriginalBtn' | t }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm"
+            [disabled]="saving()"
+            (click)="discardUnknownCreationAndRefresh()"
+          >
+            {{ 'reloadAndCheckBtn' | t }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
 
-            <div class="plate-input-compact">
-              <div class="plate-top-strip" dir="ltr">
-                <span>EGYPT</span>
-                <span>مصر</span>
+  <!-- Uncertain Profile PUT Outcome Reconciliation Banner -->
+  @if (isEditing() && editOutcomeUncertain()) {
+    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="alert">
+      <div class="d-flex align-items-start gap-2">
+        <i class="fa-solid fa-triangle-exclamation mt-1"></i>
+        <div class="small fw-semibold">{{ 'editUnknownNotice' | t }}</div>
+      </div>
+      <button
+        type="button"
+        class="btn btn-warning btn-sm fw-bold"
+        (click)="reloadEditingProfile()"
+      >
+        <i class="fa-solid fa-rotate-right me-1"></i>
+        {{ 'reloadProfileBtn' | t }}
+      </button>
+    </div>
+  }
+
+  <!-- ===== 1) Form (Create OR Profile-Only Edit Membership) ===== -->
+  @if (isEditing() ? canEdit : canCreate) {
+    <form class="registration-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+      <div class="reg-form-grid">
+        <!-- Card 1: Subscriber Info -->
+        <div class="card reg-card reg-card-subscriber">
+          <div class="card-header d-flex align-items-center justify-content-between gap-2">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+              <span class="panel-icon panel-icon--indigo">
+                <i class="fa-solid fa-id-card"></i>
+              </span>
+              <h6 class="mb-0 fw-bold text-truncate">{{ 'subscriberCard' | t }}</h6>
+            </div>
+            <span class="status-chip status-chip--new" *ngIf="!isEditing()">
+              {{ 'newBadge' | t }}
+            </span>
+            <span class="status-chip status-chip--edit" *ngIf="isEditing()">
+              {{ 'edit' | t }}
+            </span>
+          </div>
+
+          <div class="card-body">
+            <div class="mb-2" formGroupName="plate">
+              <label class="form-label field-label mb-1">{{ 'plateNumber' | t }}</label>
+
+              <div class="plate-input-compact">
+                <div class="plate-top-strip" dir="ltr">
+                  <span>EGYPT</span>
+                  <span>مصر</span>
+                </div>
+                <div class="plate-fields-row">
+                  <input
+                    maxlength="5"
+                    class="plate-field mono"
+                    formControlName="p4"
+                    inputmode="numeric"
+                    pattern="[0-9]*"
+                    [readonly]="isCreateFrozen()"
+                    [placeholder]="'plateExampleNumbers' | t"
+                    dir="ltr"
+                  />
+                  <span class="plate-divider" aria-hidden="true"></span>
+                  <input
+                    maxlength="7"
+                    class="plate-field"
+                    formControlName="p2"
+                    [readonly]="isCreateFrozen()"
+                    (input)="formatLetters('p2')"
+                    [placeholder]="'plateExampleLetters' | t"
+                  />
+                </div>
               </div>
-              <div class="plate-fields-row">
+
+              <div
+                class="invalid-feedback d-block x-small"
+                *ngIf="form.get('plate')?.touched && form.get('plate')?.invalid"
+              >
+                {{ 'plateIncomplete' | t }}
+              </div>
+            </div>
+
+            <div class="row g-2">
+              <div class="col-12">
+                <label class="form-label field-label mb-1">{{ 'subscriberName' | t }}</label>
                 <input
-                  maxlength="5"
-                  class="plate-field mono"
-                  formControlName="p4"
-                  inputmode="numeric"
-                  pattern="[0-9]*"
-                  [placeholder]="'plateExampleNumbers' | t"
+                  class="form-control form-control-sm reg-input"
+                  formControlName="subscriberName"
+                  [readonly]="isCreateFrozen()"
+                  maxlength="100"
+                  [placeholder]="'namePlaceholder' | t"
+                />
+                <div class="invalid-feedback d-block x-small" *ngIf="hasErr('subscriberName')">
+                  {{ 'nameRequired' | t }}
+                </div>
+              </div>
+
+              <div class="col-12 col-sm-6">
+                <label class="form-label field-label mb-1">{{ 'phone' | t }}</label>
+                <input
+                  class="form-control form-control-sm reg-input mono"
+                  formControlName="phone"
+                  [readonly]="isCreateFrozen()"
+                  maxlength="11"
+                  [placeholder]="'phonePlaceholder' | t"
                   dir="ltr"
                 />
-                <span class="plate-divider" aria-hidden="true"></span>
-                <input
-                  maxlength="7"
-                  class="plate-field"
-                  formControlName="p2"
-                  (input)="formatLetters('p2')"
-                  [placeholder]="'plateExampleLetters' | t"
-                />
-              </div>
-            </div>
-
-            <div
-              class="invalid-feedback d-block x-small"
-              *ngIf="form.get('plate')?.touched && form.get('plate')?.invalid"
-            >
-              {{ 'plateIncomplete' | t }}
-            </div>
-          </div>
-
-          <div class="row g-2">
-            <div class="col-12">
-              <label class="form-label field-label mb-1">{{ 'subscriberName' | t }}</label>
-              <input
-                class="form-control form-control-sm reg-input"
-                formControlName="subscriberName"
-                [placeholder]="'namePlaceholder' | t"
-              />
-              <div class="invalid-feedback d-block x-small" *ngIf="hasErr('subscriberName')">
-                {{ 'nameRequired' | t }}
-              </div>
-            </div>
-
-            <div class="col-12 col-sm-6">
-              <label class="form-label field-label mb-1">{{ 'phone' | t }}</label>
-              <input
-                class="form-control form-control-sm reg-input mono"
-                formControlName="phone"
-                [placeholder]="'phonePlaceholder' | t"
-                dir="ltr"
-              />
-              <div class="invalid-feedback d-block x-small" *ngIf="hasErr('phone')">
-                {{ 'phoneInvalid' | t }}
-              </div>
-            </div>
-
-            <div class="col-12 col-sm-6">
-              <label class="form-label field-label mb-1">{{ 'nationalId' | t }}</label>
-              <input
-                class="form-control form-control-sm reg-input mono"
-                formControlName="nationalId"
-                [placeholder]="'nationalIdPlaceholder' | t"
-                dir="ltr"
-              />
-              <div class="invalid-feedback d-block x-small" *ngIf="hasErr('nationalId')">
-                {{ 'nationalIdInvalid' | t }}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Card 2: Subscription Type & Card Data -->
-      <div class="card reg-card reg-card-schema">
-        <div class="card-header d-flex align-items-center justify-content-between gap-2">
-          <div class="d-flex align-items-center gap-2 min-w-0">
-            <span class="panel-icon panel-icon--emerald">
-              <i class="fa-solid fa-tags"></i>
-            </span>
-            <h6 class="mb-0 fw-bold text-truncate">{{ 'subscriptionType' | t }}</h6>
-          </div>
-          <span
-            *ngIf="loadingSchemas()"
-            class="spinner-border spinner-border-sm text-secondary"
-          ></span>
-        </div>
-
-        <div class="card-body">
-          <div class="mb-3">
-            <label class="form-label field-label mb-1">{{ 'chooseSubscription' | t }}</label>
-            <select
-              class="form-select form-select-sm reg-input"
-              formControlName="pricingSchemaId"
-              [attr.disabled]="loadingSchemas() || !schemas().length ? true : null"
-            >
-              <option [ngValue]="null" disabled>
-                {{
-                  loadingSchemas()
-                    ? ('loadingSchemas' | t)
-                    : !schemas().length
-                      ? ('noSubscriptionPlans' | t)
-                      : ('chooseSubscriptionPlaceholder' | t)
-                }}
-              </option>
-              <option *ngFor="let s of schemas()" [value]="s.id">
-                {{ s.name }}
-              </option>
-            </select>
-
-            <div class="alert alert-warning py-1 px-2 mt-2 mb-0 x-small" *ngIf="incompatibleEditingSchemeWarning()">
-              <i class="fa-solid fa-triangle-exclamation me-1"></i>
-              {{ incompatibleEditingSchemeWarning() }}
-            </div>
-
-            <div class="alert alert-danger py-1 px-2 mt-2 mb-0 x-small d-flex align-items-center justify-content-between gap-2" *ngIf="schemasError()">
-              <span><i class="fa-solid fa-circle-exclamation me-1"></i>{{ schemasError() }}</span>
-              <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" (click)="loadPricingSchemas()">
-                {{ 'retry' | t }}
-              </button>
-            </div>
-
-            <div class="text-muted x-small mt-1" *ngIf="!loadingSchemas() && !schemasError() && !schemas().length">
-              <i class="fa-solid fa-circle-info me-1"></i>{{ 'noSubscriptionPlans' | t }}
-            </div>
-
-            <div
-              class="invalid-feedback d-block x-small"
-              *ngIf="form.get('pricingSchemaId')?.touched && form.get('pricingSchemaId')?.invalid"
-            >
-              {{ 'schemaRequired' | t }}
-            </div>
-          </div>
-
-          <div class="section-divider"></div>
-
-          <!-- Card Data -->
-          <div class="sub-section-title mb-2">
-            <i class="fa-regular fa-credit-card"></i>
-            <span>{{ 'cardData' | t }}</span>
-          </div>
-
-          <div>
-            <label class="form-label field-label mb-1">{{ 'cardNumber' | t }}</label>
-            <div class="input-group input-group-sm">
-              <input class="form-control reg-input mono" formControlName="cardNo" dir="ltr" />
-              <button
-                class="btn btn-read-card reg-btn-read-card"
-                type="button"
-                (click)="readCard()"
-                [disabled]="readingCard()"
-                [title]="'readCardTitle' | t"
-              >
-                <i class="fa-solid fa-barcode" *ngIf="!readingCard()"></i>
-                <span class="spinner-border spinner-border-sm" *ngIf="readingCard()"></span>
-              </button>
-            </div>
-            <div class="invalid-feedback d-block x-small" *ngIf="hasErr('cardNo')">
-              {{ 'cardInvalid' | t }}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Card 3: Documents -->
-      <div class="card reg-card reg-card-docs">
-        <div class="card-header d-flex align-items-center justify-content-between gap-2">
-          <div class="d-flex align-items-center gap-2 min-w-0">
-            <span class="panel-icon panel-icon--sky">
-              <i class="fa-solid fa-folder-open"></i>
-            </span>
-            <h6 class="mb-0 fw-bold text-truncate">{{ 'documents' | t }}</h6>
-          </div>
-          <span class="count-pill count-pill--sky mono">{{ documents().length }}</span>
-        </div>
-
-        <div class="card-body d-flex flex-column gap-2">
-          <div class="d-flex gap-2 align-items-center">
-            <div class="flex-grow-1 min-w-0">
-              <input
-                type="file"
-                multiple
-                class="form-control form-control-sm reg-input"
-                (change)="onPickDocuments($event)"
-                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
-              />
-            </div>
-
-            <button
-              type="button"
-              class="btn btn-cam-scan flex-shrink-0"
-              (click)="openScanner(camInput)"
-              [title]="'scanCamera' | t"
-            >
-              <i class="fa-solid fa-camera"></i>
-            </button>
-
-            <input
-              #camInput
-              type="file"
-              capture="environment"
-              accept="image/*"
-              class="d-none"
-              (change)="onPickDocuments($event)"
-            />
-          </div>
-
-          <div
-            class="docs-grid-compact custom-scrollbar"
-            *ngIf="documents().length; else noDocs"
-          >
-            <div
-              class="doc-item-mini"
-              *ngFor="let d of documents(); let i = index"
-            >
-              <div
-                class="d-flex align-items-center gap-2 overflow-hidden flex-grow-1"
-                (click)="openPreview(d)"
-                style="cursor: pointer"
-              >
-                <div class="doc-thumb-mini">
-                  <ng-container *ngIf="d.isImage; else fileIcon">
-                    <img [src]="d.dataUrl" [alt]="d.name" />
-                  </ng-container>
-                  <ng-template #fileIcon>
-                    <i class="fa-regular fa-file-lines"></i>
-                  </ng-template>
+                <div class="invalid-feedback d-block x-small" *ngIf="hasErr('phone')">
+                  {{ 'phoneInvalid' | t }}
                 </div>
-                <div class="x-small text-truncate fw-semibold" [title]="d.name">{{ d.name }}</div>
               </div>
-              <button
-                type="button"
-                class="btn btn-remove-doc flex-shrink-0"
-                (click)="removeDocument(i)"
-                [attr.aria-label]="'deleteDoc' | t"
-              >
-                <i class="fa-solid fa-xmark"></i>
-              </button>
+
+              <div class="col-12 col-sm-6">
+                <label class="form-label field-label mb-1">{{ 'nationalId' | t }}</label>
+                <input
+                  class="form-control form-control-sm reg-input mono"
+                  formControlName="nationalId"
+                  [readonly]="isCreateFrozen()"
+                  maxlength="14"
+                  [placeholder]="'nationalIdPlaceholder' | t"
+                  dir="ltr"
+                />
+                <div class="invalid-feedback d-block x-small" *ngIf="hasErr('nationalId')">
+                  {{ 'nationalIdInvalid' | t }}
+                </div>
+              </div>
             </div>
           </div>
+        </div>
 
-          <ng-template #noDocs>
-            <div class="docs-empty-box">
-              <span class="docs-empty-icon">
-                <i class="fa-regular fa-file-lines"></i>
+        <!-- Card 2: Subscription Plan & Payment (Create) OR Read-Only Summary (Profile Edit) + Card Data -->
+        <div class="card reg-card reg-card-schema">
+          <div class="card-header d-flex align-items-center justify-content-between gap-2">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+              <span class="panel-icon panel-icon--emerald">
+                <i class="fa-solid fa-tags"></i>
               </span>
-              <span>{{ 'noDocs' | t }}</span>
+              <h6 class="mb-0 fw-bold text-truncate">
+                {{ (isEditing() ? 'profileSummaryTitle' : 'subscriptionType') | t }}
+              </h6>
             </div>
-          </ng-template>
+            <span
+              *ngIf="!isEditing() && loadingSchemas()"
+              class="spinner-border spinner-border-sm text-secondary"
+            ></span>
+          </div>
 
-          <!-- Scanned Document Preview -->
-          <div class="scanned-card-premium mt-1 animate-fade-in" *ngIf="scannedFile()">
-            <div class="card-header-premium">
-              <i class="fa-solid fa-file-circle-check"></i>
-              <span>{{ 'scanner_ready' | t }}</span>
-            </div>
-            <div class="card-body-premium">
-              <div class="preview-box">
-                <img
-                  *ngIf="scannedFile()!.type.startsWith('image/')"
-                  [src]="scannedFile()!.safeUrl"
-                  alt="Scan Preview"
-                />
-                <iframe
-                  *ngIf="scannedFile()!.type === 'application/pdf'"
-                  [src]="scannedFile()!.safeUrl"
-                  class="pdf-preview-frame"
-                ></iframe>
-                <div
-                  *ngIf="
-                    !scannedFile()!.type.startsWith('image/') &&
-                    scannedFile()!.type !== 'application/pdf'
-                  "
-                  class="pdf-placeholder"
+          <div class="card-body">
+            <!-- CREATE MODE: Subscription Plan + Fee + Duration + Payment Confirmation -->
+            @if (!isEditing()) {
+              <div class="mb-3">
+                <label class="form-label field-label mb-1" for="createPlanSelect">
+                  {{ 'chooseSubscription' | t }}
+                </label>
+                <select
+                  id="createPlanSelect"
+                  class="form-select form-select-sm reg-input"
+                  formControlName="pricingSchemaId"
+                  [attr.disabled]="loadingSchemas() || !schemas().length || isCreateFrozen() ? true : null"
                 >
-                  <i class="fa-solid fa-file-pdf"></i>
-                  <div class="small fw-bold">
-                    {{ scannedFile()!.type.split('/')[1]?.toUpperCase() }}
+                  <option [ngValue]="null" disabled>
+                    {{
+                      loadingSchemas()
+                        ? ('loadingSchemas' | t)
+                        : !schemas().length
+                          ? ('noSubscriptionPlans' | t)
+                          : ('chooseSubscriptionPlaceholder' | t)
+                    }}
+                  </option>
+                  <option *ngFor="let s of schemas()" [value]="s.id">
+                    {{ s.name }} — {{ formatAmount(s.price) }} ({{ formatPlanDuration(s) }})
+                  </option>
+                </select>
+
+                <div
+                  class="alert alert-danger py-1 px-2 mt-2 mb-0 x-small d-flex align-items-center justify-content-between gap-2"
+                  *ngIf="schemasError()"
+                >
+                  <span><i class="fa-solid fa-circle-exclamation me-1"></i>{{ schemasError() }}</span>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-danger py-0 px-2"
+                    (click)="loadPricingSchemas()"
+                  >
+                    {{ 'retry' | t }}
+                  </button>
+                </div>
+
+                <div
+                  class="text-muted x-small mt-1"
+                  *ngIf="!loadingSchemas() && !schemasError() && !schemas().length"
+                >
+                  <i class="fa-solid fa-circle-info me-1"></i>{{ 'noSubscriptionPlans' | t }}
+                </div>
+
+                <div
+                  class="invalid-feedback d-block x-small"
+                  *ngIf="form.get('pricingSchemaId')?.touched && form.get('pricingSchemaId')?.invalid"
+                >
+                  {{ 'schemaRequired' | t }}
+                </div>
+
+                <!-- Plan Quote & Explicit Payment Confirmation -->
+                @if (selectedPlan(); as plan) {
+                  <div class="plan-quote-panel mt-2">
+                    <div class="plan-quote-row">
+                      <span>{{ 'subscriptionFee' | t }}</span>
+                      <strong class="mono text-primary" dir="ltr">{{ formatAmount(plan.price) }}</strong>
+                    </div>
+                    <div class="plan-quote-row">
+                      <span>{{ 'subscriptionDuration' | t }}</span>
+                      <strong>{{ formatPlanDuration(plan) }}</strong>
+                    </div>
+                  </div>
+
+                  @if (!isFreeSelectedPlan()) {
+                    <label
+                      class="payment-confirm-check mt-2"
+                      [class.payment-confirm-check--checked]="paymentConfirmed()"
+                      [class.payment-confirm-check--disabled]="isCreateFrozen()"
+                    >
+                      <input
+                        type="checkbox"
+                        class="form-check-input mt-0"
+                        [checked]="paymentConfirmed()"
+                        [disabled]="isCreateFrozen()"
+                        (change)="onPaymentConfirmChange($any($event.target).checked)"
+                      />
+                      <span>{{ 'paymentConfirmLabel' | t }}</span>
+                    </label>
+                  } @else {
+                    <div class="alert alert-info py-1 px-2 mt-2 mb-0 x-small">
+                      <i class="fa-solid fa-gift me-1"></i>{{ 'freePlanNotice' | t }}
+                    </div>
+                  }
+                }
+              </div>
+            } @else if (editingMembership(); as editing) {
+              <!-- PROFILE-ONLY EDIT MODE: Read-Only Subscription Fields (NO plan selector, NO payment controls) -->
+              <div class="readonly-profile-meta mb-3">
+                <div class="readonly-meta-row">
+                  <span>{{ 'membershipIdLabel' | t }}</span>
+                  <strong class="mono x-small" dir="ltr">{{ editing.id }}</strong>
+                </div>
+                <div class="readonly-meta-row">
+                  <span>{{ 'createdAtCol' | t }}</span>
+                  <strong class="mono" dir="ltr">{{ formatEndDate(editing.createdAt) }}</strong>
+                </div>
+                <div class="readonly-meta-row">
+                  <span>{{ 'currentPlanLabel' | t }}</span>
+                  <strong>{{ planNameForRow(editing) }}</strong>
+                </div>
+                <div class="readonly-meta-row">
+                  <span>{{ 'currentExpiryLabel' | t }}</span>
+                  <div class="d-flex align-items-center gap-2">
+                    <strong class="mono" dir="ltr">{{ formatEndDate(editing.endDate) }}</strong>
+                    <span
+                      class="membership-status-badge"
+                      [ngClass]="
+                        isMembershipExpired(editing)
+                          ? 'membership-status-badge--expired'
+                          : 'membership-status-badge--active'
+                      "
+                    >
+                      {{ (isMembershipExpired(editing) ? 'statusExpired' : 'statusActive') | t }}
+                    </span>
                   </div>
                 </div>
+                <div class="readonly-edit-note mt-2">
+                  <i class="fa-solid fa-circle-info"></i>
+                  <span>{{ 'profileEditNotice' | t }}</span>
+                </div>
               </div>
-              <div class="action-box">
-                <div class="file-name-meta">{{ scannedFile()!.name }}</div>
-                <a
-                  [href]="scannedFile()!.url | safe: 'url'"
-                  [download]="scannedFile()!.name"
-                  class="btn-save-premium"
+            }
+
+            <div class="section-divider"></div>
+
+            <!-- Card Data -->
+            <div class="sub-section-title mb-2">
+              <i class="fa-regular fa-credit-card"></i>
+              <span>{{ 'cardData' | t }}</span>
+            </div>
+
+            <div>
+              <label class="form-label field-label mb-1">{{ 'cardNumber' | t }}</label>
+              <div class="input-group input-group-sm">
+                <input
+                  class="form-control reg-input mono"
+                  formControlName="cardNo"
+                  [readonly]="isCreateFrozen()"
+                  dir="ltr"
+                />
+                <button
+                  class="btn btn-read-card reg-btn-read-card"
+                  type="button"
+                  (click)="readCard()"
+                  [disabled]="readingCard() || isCreateFrozen()"
+                  [title]="'readCardTitle' | t"
                 >
-                  <i class="fa-solid fa-cloud-arrow-down"></i>
-                  {{ 'save_to_pc' | t }}
-                </a>
+                  <i class="fa-solid fa-barcode" *ngIf="!readingCard()"></i>
+                  <span class="spinner-border spinner-border-sm" *ngIf="readingCard()"></span>
+                </button>
+              </div>
+              <div class="invalid-feedback d-block x-small" *ngIf="hasErr('cardNo')">
+                {{ 'cardInvalid' | t }}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 3: Documents -->
+        <div class="card reg-card reg-card-docs">
+          <div class="card-header d-flex align-items-center justify-content-between gap-2">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+              <span class="panel-icon panel-icon--sky">
+                <i class="fa-solid fa-folder-open"></i>
+              </span>
+              <h6 class="mb-0 fw-bold text-truncate">{{ 'documents' | t }}</h6>
+            </div>
+            <span class="count-pill count-pill--sky mono">{{ documents().length }}</span>
+          </div>
+
+          <div class="card-body d-flex flex-column gap-2">
+            <div class="d-flex gap-2 align-items-center">
+              <div class="flex-grow-1 min-w-0">
+                <input
+                  type="file"
+                  multiple
+                  class="form-control form-control-sm reg-input"
+                  [disabled]="isCreateFrozen()"
+                  (change)="onPickDocuments($event)"
+                  accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                />
+              </div>
+
+              <button
+                type="button"
+                class="btn btn-cam-scan flex-shrink-0"
+                [disabled]="isCreateFrozen()"
+                (click)="openScanner(camInput)"
+                [title]="'scanCamera' | t"
+              >
+                <i class="fa-solid fa-camera"></i>
+              </button>
+
+              <input
+                #camInput
+                type="file"
+                capture="environment"
+                accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                class="d-none"
+                (change)="onPickDocuments($event)"
+              />
+            </div>
+
+            <div
+              class="docs-grid-compact custom-scrollbar"
+              *ngIf="documents().length; else noDocs"
+            >
+              <div class="doc-item-mini" *ngFor="let d of documents(); let i = index">
+                <div
+                  class="d-flex align-items-center gap-2 overflow-hidden flex-grow-1"
+                  (click)="openPreview(d)"
+                  style="cursor: pointer"
+                >
+                  <div class="doc-thumb-mini">
+                    <ng-container *ngIf="d.isImage; else fileIcon">
+                      <img [src]="d.dataUrl" [alt]="d.name" />
+                    </ng-container>
+                    <ng-template #fileIcon>
+                      <i class="fa-regular fa-file-lines"></i>
+                    </ng-template>
+                  </div>
+                  <div class="x-small text-truncate fw-semibold" [title]="d.name">{{ d.name }}</div>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-remove-doc flex-shrink-0"
+                  [disabled]="isCreateFrozen()"
+                  (click)="removeDocument(i)"
+                  [attr.aria-label]="'deleteDoc' | t"
+                >
+                  <i class="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            </div>
+
+            <ng-template #noDocs>
+              <div class="docs-empty-box">
+                <span class="docs-empty-icon">
+                  <i class="fa-regular fa-file-lines"></i>
+                </span>
+                <span>{{ 'noDocs' | t }}</span>
+              </div>
+            </ng-template>
+
+            <!-- Scanned Document Preview -->
+            <div class="scanned-card-premium mt-1 animate-fade-in" *ngIf="scannedFile()">
+              <div class="card-header-premium">
+                <i class="fa-solid fa-file-circle-check"></i>
+                <span>{{ 'scanner_ready' | t }}</span>
+              </div>
+              <div class="card-body-premium">
+                <div class="preview-box">
+                  <img
+                    *ngIf="scannedFile()!.type.startsWith('image/')"
+                    [src]="scannedFile()!.safeUrl"
+                    alt="Scan Preview"
+                  />
+                  <iframe
+                    *ngIf="scannedFile()!.type === 'application/pdf'"
+                    [src]="scannedFile()!.safeUrl"
+                    class="pdf-preview-frame"
+                  ></iframe>
+                </div>
+                <div class="action-box">
+                  <div class="file-name-meta">{{ scannedFile()!.name }}</div>
+                  <a
+                    [href]="scannedFile()!.url | safe: 'url'"
+                    [download]="scannedFile()!.name"
+                    class="btn-save-premium"
+                  >
+                    <i class="fa-solid fa-cloud-arrow-down"></i>
+                    {{ 'save_to_pc' | t }}
+                  </a>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- Preview Overlay -->
-    <div
-      class="preview-overlay"
-      *ngIf="previewOpen()"
-      (click)="closePreview($event)"
-      (keydown.escape)="forceClose()"
-      tabindex="0"
-    >
-      <div class="preview-dialog" (click)="$event.stopPropagation()">
+      <!-- Form Submit Bar -->
+      <div class="form-submit-bar d-flex gap-2 justify-content-end mt-3">
         <button
+          *ngIf="isEditing()"
           type="button"
-          class="close-btn"
-          (click)="forceClose()"
-          [attr.aria-label]="'previewCloseAria' | t"
+          class="btn btn-cancel-edit"
+          [disabled]="saving()"
+          (click)="cancelEdit()"
         >
-          <i class="fa-solid fa-xmark"></i>
+          <i class="fa-solid fa-xmark me-1"></i>{{ 'cancelEdit' | t }}
         </button>
-        <ng-container *ngIf="currentPreview(); let p">
-          <div class="preview-head">
-            <div class="name fw-bold" [title]="p.name">{{ p.name }}</div>
-            <div class="sub small text-muted" dir="ltr">{{ p.mime }} • {{ humanSize(p.size) }}</div>
-          </div>
-          <div class="preview-body">
-            <ng-container *ngIf="p.isImage; else nonImage">
-              <img class="img-fluid rounded border shadow-sm" [src]="p.dataUrl" [alt]="p.name" />
-            </ng-container>
-            <ng-template #nonImage>
-              <div class="file-preview-mini text-center">
-                <i class="fa-regular fa-file-lines fs-1 text-primary"></i>
-                <p class="mt-2 small">{{ 'notPreviewable' | t }}</p>
-                <a [href]="p.dataUrl" [download]="p.name" class="btn btn-primary btn-sm mt-1">
-                  <i class="fa-solid fa-download me-1"></i>{{ 'download' | t }}
-                </a>
-              </div>
-            </ng-template>
-          </div>
-        </ng-container>
+        <button
+          type="submit"
+          class="btn btn-submit-sub reg-btn-submit"
+          [disabled]="isEditing() ? !canSubmitEdit() : !canSubmitCreate()"
+        >
+          <i class="fa-solid fa-circle-plus" *ngIf="!isEditing() && !saving()"></i>
+          <i class="fa-solid fa-floppy-disk" *ngIf="isEditing() && !saving()"></i>
+          <span class="spinner-border spinner-border-sm" *ngIf="saving()"></span>
+          <span>
+            {{
+              saving()
+                ? ('saving' | t)
+                : isEditing()
+                  ? ('updateSubscription' | t)
+                  : isFreeSelectedPlan()
+                    ? ('saveFreeSubscription' | t)
+                    : ('saveSubscription' | t)
+            }}
+          </span>
+        </button>
       </div>
-    </div>
+    </form>
+  }
 
-    <!-- Form Submit Bar -->
-    <div class="form-submit-bar d-flex gap-2 justify-content-end mt-3">
+  <!-- Preview Overlay -->
+  <div
+    class="preview-overlay"
+    *ngIf="previewOpen()"
+    (click)="closePreview($event)"
+    (keydown.escape)="forceClose()"
+    tabindex="0"
+  >
+    <div class="preview-dialog" (click)="$event.stopPropagation()">
       <button
-        *ngIf="isEditing()"
         type="button"
-        class="btn btn-cancel-edit"
-        (click)="cancelEdit()"
+        class="close-btn"
+        (click)="forceClose()"
+        [attr.aria-label]="'previewCloseAria' | t"
       >
-        <i class="fa-solid fa-xmark me-1"></i>{{ 'cancelEdit' | t }}
+        <i class="fa-solid fa-xmark"></i>
       </button>
-      <button
-        type="submit"
-        class="btn btn-submit-sub reg-btn-submit"
-        [disabled]="saving() || form.invalid"
-      >
-        <i class="fa-solid fa-circle-plus" *ngIf="!isEditing() && !saving()"></i>
-        <i class="fa-solid fa-rotate" *ngIf="isEditing() && !saving()"></i>
-        <span class="spinner-border spinner-border-sm" *ngIf="saving()"></span>
-        <span>
-          {{
-            saving()
-              ? ('saving' | t)
-              : isEditing()
-                ? ('updateSubscription' | t)
-                : ('saveSubscription' | t)
-          }}
-        </span>
-      </button>
+      <ng-container *ngIf="currentPreview(); let p">
+        <div class="preview-head">
+          <div class="name fw-bold" [title]="p.name">{{ p.name }}</div>
+          <div class="sub small text-muted" dir="ltr">{{ p.mime }} • {{ humanSize(p.size) }}</div>
+        </div>
+        <div class="preview-body">
+          <ng-container *ngIf="p.isImage; else nonImage">
+            <img class="img-fluid rounded border shadow-sm" [src]="p.dataUrl" [alt]="p.name" />
+          </ng-container>
+          <ng-template #nonImage>
+            <div class="file-preview-mini text-center">
+              <i class="fa-regular fa-file-lines fs-1 text-primary"></i>
+              <p class="mt-2 small">{{ 'notPreviewable' | t }}</p>
+              <a [href]="p.dataUrl" [download]="p.name" class="btn btn-primary btn-sm mt-1">
+                <i class="fa-solid fa-download me-1"></i>{{ 'download' | t }}
+              </a>
+            </div>
+          </ng-template>
+        </div>
+      </ng-container>
     </div>
-  </form>
+  </div>
 
   <!-- ===== 2) List (Memberships) ===== -->
   <div class="memberships mt-3">
@@ -478,11 +647,11 @@
               <tr>
                 <th class="ps-3">{{ 'nameCol' | t }}</th>
                 <th class="d-none d-lg-table-cell">{{ 'phoneCol' | t }}</th>
-                <th class="d-none d-lg-table-cell">{{ 'nidCol' | t }}</th>
                 <th>{{ 'vehicleNumberCol' | t }}</th>
                 <th>{{ 'cardNoCol' | t }}</th>
-                <th class="d-none d-xl-table-cell">{{ 'usageTimeCol' | t }}</th>
-                <th class="d-none d-xl-table-cell">{{ 'createdAtCol' | t }}</th>
+                <th>{{ 'planCol' | t }}</th>
+                <th>{{ 'endDateCol' | t }}</th>
+                <th>{{ 'statusCol' | t }}</th>
                 <th class="text-end pe-3">{{ 'actionsCol' | t }}</th>
               </tr>
             </thead>
@@ -490,33 +659,61 @@
               <tr *ngFor="let r of rows()">
                 <td class="ps-3 fw-bold text-dark">{{ r.name }}</td>
                 <td dir="ltr" class="d-none d-lg-table-cell mono text-muted">{{ r.phone }}</td>
-                <td dir="ltr" class="d-none d-lg-table-cell mono text-muted">{{ r.nationalId }}</td>
                 <td>
                   <span class="plate-pill">{{ r.vehicleNumber }}</span>
                 </td>
                 <td>
                   <span class="card-uid-pill mono" dir="ltr">{{ r.cardNumber }}</span>
                 </td>
-                <td class="x-small d-none d-xl-table-cell mono text-muted">
-                  <ng-container *ngIf="r.startTime && r.endTime; else noTime">
-                    {{ r.startTime }} – {{ r.endTime }}
-                  </ng-container>
-                  <ng-template #noTime>
-                    <span class="text-muted">—</span>
-                  </ng-template>
+                <td class="small fw-semibold">{{ planNameForRow(r) }}</td>
+                <td class="x-small mono text-muted" dir="ltr">
+                  {{ formatEndDate(r.endDate) }}
                 </td>
-                <td class="x-small d-none d-xl-table-cell mono text-muted">
-                  {{ r.createdAt | date: 'yyyy/MM/dd HH:mm' }}
+                <td>
+                  <span
+                    class="membership-status-badge"
+                    [ngClass]="
+                      isMembershipExpired(r)
+                        ? 'membership-status-badge--expired'
+                        : 'membership-status-badge--active'
+                    "
+                  >
+                    {{ (isMembershipExpired(r) ? 'statusExpired' : 'statusActive') | t }}
+                  </span>
                 </td>
                 <td class="pe-3">
                   <div class="d-flex justify-content-end gap-1">
                     <button
+                      *ngIf="canEdit"
                       type="button"
                       class="btn row-action-btn row-action-btn--edit reg-row-actions"
                       (click)="editMembership(r)"
                       [title]="'edit' | t"
+                      [attr.aria-label]="'edit' | t"
                     >
                       <i class="fa-regular fa-pen-to-square"></i>
+                    </button>
+
+                    <button
+                      *ngIf="canRenew"
+                      type="button"
+                      class="btn row-action-btn row-action-btn--renew"
+                      (click)="openRenewModal(r)"
+                      [title]="'renew' | t"
+                      [attr.aria-label]="'renew' | t"
+                    >
+                      <i class="fa-solid fa-arrows-rotate"></i>
+                    </button>
+
+                    <button
+                      *ngIf="canViewHistory"
+                      type="button"
+                      class="btn row-action-btn row-action-btn--history"
+                      (click)="openHistoryModal(r)"
+                      [title]="'history' | t"
+                      [attr.aria-label]="'history' | t"
+                    >
+                      <i class="fa-solid fa-clock-rotate-left"></i>
                     </button>
                   </div>
                 </td>
@@ -537,10 +734,23 @@
           <div class="mobile-member-card" *ngFor="let r of rows()">
             <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
               <div class="fw-bold text-dark text-truncate">{{ r.name }}</div>
-              <span class="plate-pill flex-shrink-0">{{ r.vehicleNumber }}</span>
+              <span
+                class="membership-status-badge flex-shrink-0"
+                [ngClass]="
+                  isMembershipExpired(r)
+                    ? 'membership-status-badge--expired'
+                    : 'membership-status-badge--active'
+                "
+              >
+                {{ (isMembershipExpired(r) ? 'statusExpired' : 'statusActive') | t }}
+              </span>
             </div>
 
             <div class="mobile-member-meta">
+              <div>
+                <span class="meta-k">{{ 'vehicleNumberCol' | t }}</span>
+                <strong>{{ r.vehicleNumber }}</strong>
+              </div>
               <div *ngIf="r.cardNumber">
                 <span class="meta-k">{{ 'cardNoCol' | t }}</span>
                 <strong class="mono" dir="ltr">{{ r.cardNumber }}</strong>
@@ -549,23 +759,40 @@
                 <span class="meta-k">{{ 'phoneCol' | t }}</span>
                 <strong class="mono" dir="ltr">{{ r.phone }}</strong>
               </div>
-              <div *ngIf="r.nationalId">
-                <span class="meta-k">{{ 'nidCol' | t }}</span>
-                <strong class="mono" dir="ltr">{{ r.nationalId }}</strong>
+              <div>
+                <span class="meta-k">{{ 'planCol' | t }}</span>
+                <strong>{{ planNameForRow(r) }}</strong>
               </div>
-              <div *ngIf="r.createdAt">
-                <span class="meta-k">{{ 'createdAtCol' | t }}</span>
-                <strong class="mono">{{ r.createdAt | date: 'yyyy/MM/dd' }}</strong>
+              <div>
+                <span class="meta-k">{{ 'endDateCol' | t }}</span>
+                <strong class="mono" dir="ltr">{{ formatEndDate(r.endDate) }}</strong>
               </div>
             </div>
 
-            <div class="d-flex gap-2 mt-2 pt-2 border-top">
+            <div class="d-flex flex-wrap gap-2 mt-2 pt-2 border-top">
               <button
+                *ngIf="canEdit"
                 type="button"
                 class="btn row-action-btn row-action-btn--edit flex-grow-1 reg-row-actions"
                 (click)="editMembership(r)"
               >
                 <i class="fa-regular fa-pen-to-square me-1"></i>{{ 'edit' | t }}
+              </button>
+              <button
+                *ngIf="canRenew"
+                type="button"
+                class="btn row-action-btn row-action-btn--renew flex-grow-1"
+                (click)="openRenewModal(r)"
+              >
+                <i class="fa-solid fa-arrows-rotate me-1"></i>{{ 'renew' | t }}
+              </button>
+              <button
+                *ngIf="canViewHistory"
+                type="button"
+                class="btn row-action-btn row-action-btn--history flex-grow-1"
+                (click)="openHistoryModal(r)"
+              >
+                <i class="fa-solid fa-clock-rotate-left me-1"></i>{{ 'history' | t }}
               </button>
             </div>
           </div>
@@ -640,3 +867,34 @@
     </div>
   </div>
 </div>
+
+<!-- Receipt Modal -->
+@if (activeReceipt(); as info) {
+  <app-membership-receipt-modal
+    [receipt]="info.receipt"
+    [mode]="info.mode"
+    [memberName]="info.memberName"
+    [planName]="info.planName"
+    (closed)="closeReceiptModal()"
+  />
+}
+
+<!-- Renew Modal -->
+@if (renewTarget(); as member) {
+  <app-membership-renew-modal
+    [membership]="member"
+    [plans]="schemas()"
+    [loadingPlans]="loadingSchemas()"
+    (closed)="closeRenewModal()"
+    (renewed)="onMembershipRenewed($event)"
+    (reloadRequested)="onRenewalReloadRequested($event)"
+  />
+}
+
+<!-- History Modal -->
+@if (historyTarget(); as member) {
+  <app-membership-history-modal
+    [membership]="member"
+    (closed)="closeHistoryModal()"
+  />
+}

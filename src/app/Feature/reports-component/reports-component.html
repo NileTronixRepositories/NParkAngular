@@ -27,6 +27,7 @@
       <!-- Action Buttons -->
       <div class="d-flex align-items-center gap-2 flex-wrap header-actions-wrap">
         <button
+          *ngIf="activeSection() === 'parking'"
           class="btn btn-outline-light btn-sm rounded-pill fw-semibold d-flex align-items-center gap-2 btn-help-tour"
           (click)="startTour()"
           type="button"
@@ -36,6 +37,7 @@
         </button>
 
         <button
+          *ngIf="activeSection() === 'parking'"
           type="button"
           class="btn btn-export-pill btn-export-pdf"
           (click)="previewPdf()"
@@ -46,6 +48,7 @@
         </button>
 
         <button
+          *ngIf="activeSection() === 'parking'"
           type="button"
           class="btn btn-export-pill btn-export-excel"
           (click)="exportExcel()"
@@ -57,6 +60,37 @@
       </div>
     </div>
   </div>
+
+  <!-- Top-Level Reports Area Switcher (Parking & Sanctions vs Membership Financial Reports) -->
+  <div class="d-flex flex-wrap gap-2 mb-3" role="tablist">
+    <button
+      type="button"
+      role="tab"
+      class="btn btn-sm fw-bold px-3"
+      [ngClass]="activeSection() === 'parking' ? 'btn-dark' : 'btn-outline-secondary'"
+      (click)="switchReportSection('parking')"
+    >
+      <i class="fa-solid fa-ticket me-1"></i>
+      {{ lang.isRTL() ? 'تقارير المواقف والتذاكر والغرامات' : 'Parking & Sanction Reports' }}
+    </button>
+
+    @if (canViewMembershipFinance) {
+      <button
+        type="button"
+        role="tab"
+        class="btn btn-sm fw-bold px-3"
+        [ngClass]="activeSection() === 'membership' ? 'btn-dark' : 'btn-outline-secondary'"
+        (click)="switchReportSection('membership')"
+      >
+        <i class="fa-solid fa-id-badge me-1"></i>
+        {{ lang.isRTL() ? 'تقارير الاشتراكات المالية' : 'Membership Financial Reports' }}
+      </button>
+    }
+  </div>
+
+  @if (activeSection() === 'membership') {
+    <app-membership-reports-section />
+  } @else {
 
   <!-- Filters Section -->
   <div class="card rep-card mb-3 reports-filters-card">
@@ -405,6 +439,7 @@
       </div>
     }
   </div>
+  }
 </div>
 
 <!-- Ticket Details Modal (Clean Light Header) -->

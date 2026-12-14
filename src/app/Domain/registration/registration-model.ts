@@ -1,6 +1,16 @@
 import { PricingSchemeType } from '../Pricing/pricing-scheme.models';
+import {
+  DurationTypeValue,
+  MembershipReceipt,
+  SubscriptionPlan,
+} from '../Membership/membership-finance.models';
 
 export { PricingSchemeType } from '../Pricing/pricing-scheme.models';
+export type {
+  DurationTypeValue,
+  MembershipReceipt,
+  SubscriptionPlan,
+} from '../Membership/membership-finance.models';
 
 export type DurationType = 'Hours' | 'Days' | 'Monthly';
 
@@ -26,6 +36,11 @@ export interface PricingSchemaDto {
   name: string;
   description?: string | null;
   salary?: number | null;
+  price?: number | null;
+  durationType?: DurationTypeValue | null;
+  durationValue?: number | null;
+  startTime?: string | null;
+  endTime?: string | null;
   pricingSchemeType?: PricingSchemeType | null;
 }
 
@@ -68,6 +83,7 @@ export interface ParkingMembershipDto {
   vehicleNumber: string;
   cardNumber: string;
   pricingSchemeId: string;
+  pricingSchemeName?: string | null;
   startTime: string | null;
   endTime: string | null;
   createdAt: string;

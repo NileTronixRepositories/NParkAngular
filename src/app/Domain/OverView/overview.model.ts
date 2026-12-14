@@ -1,3 +1,7 @@
+import { MembershipRevenueTotals } from '../Membership/membership-finance.models';
+
+export type { MembershipRevenueTotals } from '../Membership/membership-finance.models';
+
 export type TicketAction = 'IN' | 'OUT';
 
 export interface GateCollectorSummaryDto {
@@ -116,6 +120,16 @@ export interface DashboardDto {
   collectedRevenue: number;
   pendingRevenue: number;
 
+  totalMembershipRevenue: number;
+  newMembershipRevenue: number;
+  membershipRenewalRevenue: number;
+  settledMembershipRevenue: number;
+  unsettledMembershipRevenue: number;
+  newMembershipTransactionsCount: number;
+  renewalTransactionsCount: number;
+  settledMembershipTransactionsCount: number;
+  unsettledMembershipTransactionsCount: number;
+
   ticketBaseRevenue: number;
   collectedTicketBaseRevenue: number;
   pendingTicketBaseRevenue: number;
@@ -187,6 +201,16 @@ export interface DashboardApiResponse {
   totalRevenue?: number;
   collectedRevenue?: number;
   pendingRevenue?: number;
+
+  totalMembershipRevenue?: number;
+  newMembershipRevenue?: number;
+  membershipRenewalRevenue?: number;
+  settledMembershipRevenue?: number;
+  unsettledMembershipRevenue?: number;
+  newMembershipTransactionsCount?: number;
+  renewalTransactionsCount?: number;
+  settledMembershipTransactionsCount?: number;
+  unsettledMembershipTransactionsCount?: number;
 
   ticketBaseRevenue?: number;
   collectedTicketBaseRevenue?: number;

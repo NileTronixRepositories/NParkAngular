@@ -152,6 +152,30 @@ export const routes: Routes = [
           ),
       },
 
+      // Supervisor Workspaces
+      {
+        path: 'supervisor/workspace-selection',
+        canActivate: [authGuard],
+        data: { roles: ['Supervisor'] },
+        loadComponent: () =>
+          import('./Feature/supervisor-workspace-selection/supervisor-workspace-selection').then(
+            (m) => m.SupervisorWorkspaceSelectionComponent,
+          ),
+      },
+      {
+        path: 'supervisor/membership-collection',
+        canActivate: [authGuard],
+        data: {
+          roles: ['Supervisor'],
+          permissions: ['SettleMemberships'],
+          sessionScope: 'gateless',
+        },
+        loadComponent: () =>
+          import(
+            './Feature/supervisor-membership-collection/supervisor-membership-collection'
+          ).then((m) => m.SupervisorMembershipCollectionComponent),
+      },
+
       // Add the Gate Component route here
       {
         path: 'gate-selection',

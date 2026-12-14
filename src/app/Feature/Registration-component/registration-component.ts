@@ -5,7 +5,6 @@ import {
   OnDestroy,
   OnInit,
   computed,
-  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -18,19 +17,31 @@ import {
 } from '@angular/forms';
 import {
   DocumentItem,
+  MembershipReceipt,
   PagedResult,
   ParkingMembershipDto,
   PlateGroup,
   VehicleImageDto,
 } from '../../Domain/registration/registration-model';
-import { DurationType } from '../../Domain/Subscription-type/subscription-type.models';
+import {
+  FinancialOperationState,
+  PendingFinancialOperationRecord,
+} from '../../Domain/Membership/membership-finance.models';
 import {
   PricingSchemaDto,
   Registrationservice,
+  SubscriptionPlan,
 } from '../../Services/registration/registrationservice';
 import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
 import { AuthService } from '../../Services/Auth/auth-service';
-
+import { MembershipRecoveryService } from '../../Services/Membership/membership-recovery.service';
+import {
+  formatCairoWallClock,
+  formatEgp,
+  formatSubscriptionDuration,
+  generateRequestId,
+  isCairoDateExpired,
+} from '../../Services/Membership/membership-date.util';
 import { LanguageService } from '../../Services/i18n/language-service';
 import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
@@ -42,11 +53,38 @@ import { DomSanitizer } from '@angular/platform-browser';
 import { Subscription } from 'rxjs';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { environment } from '../../Shared/environment/environment';
+import { MembershipReceiptModalComponent } from './components/membership-receipt-modal.component';
+import { MembershipRenewModalComponent } from './components/membership-renew-modal.component';
+import { MembershipHistoryModalComponent } from './components/membership-history-modal.component';
+
+interface FrozenCreateSubmission {
+  requestId: string;
+  planId: string;
+  planName: string;
+  memberName: string;
+  phone: string;
+  nationalId: string;
+  vehicleNumber: string;
+  cardNumber: string;
+  expectedAmount: number;
+  expectedDurationType: 1 | 2 | 3;
+  expectedDurationValue: number;
+  paymentConfirmed: boolean;
+  files: { file: File; name: string }[];
+}
 
 @Component({
   selector: 'app-registration-component',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, TranslatePipePipe, SafePipe],
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    TranslatePipePipe,
+    SafePipe,
+    MembershipReceiptModalComponent,
+    MembershipRenewModalComponent,
+    MembershipHistoryModalComponent,
+  ],
   templateUrl: './registration-component.html',
   styleUrl: './registration-component.css',
   providers: [
@@ -56,45 +94,55 @@ import { environment } from '../../Shared/environment/environment';
         ar: {
           // ===== Page header =====
           registrationTitle: 'إدارة الاشتراكات',
-          registrationSubtitle: 'تسجيل اشتراك جديد ومتابعة قائمة المشتركين الحالية',
+          registrationSubtitle: 'تسجيل اشتراك جديد، تعديل بيانات المشتركين، وتجديد الاشتراكات',
 
           // ===== Form: subscriber =====
           subscriberCard: 'بيانات المشترك',
           newBadge: 'جديد',
           plateNumber: 'رقم السيارة',
-          plateIncomplete: 'برجاء استكمال خانات لوحة السيارة',
+          plateIncomplete: 'برجاء استكمال خانات لوحة السيارة (1–20 حرفاً)',
           subscriberName: 'اسم المشترك',
           namePlaceholder: 'مثال: حسام خالد',
-          nameRequired: 'الاسم مطلوب (3 أحرف فأكثر)',
+          nameRequired: 'الاسم مطلوب (1 إلى 100 حرف)',
           phone: 'رقم التليفون',
           phonePlaceholder: 'مثال: 01012345678',
-          phoneInvalid: 'رقم هاتف غير صالح',
-          nationalId: 'رقم البطاقة',
-          nationalIdPlaceholder: 'مثال: 2980*********',
-          nationalIdInvalid: 'رقم بطاقة غير صالح',
+          phoneInvalid: 'رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقماً',
+          nationalId: 'الرقم القومي',
+          nationalIdPlaceholder: 'مثال: 29801011234567',
+          nationalIdInvalid: 'الرقم القومي يجب أن يتكون من 14 رقماً',
 
           // ===== subscription type =====
-          subscriptionType: 'نوع الاشتراك',
+          subscriptionType: 'باقة الاشتراك وتأكيد الدفع',
+          profileSummaryTitle: 'ملخص الاشتراك الحالي (للقراءة فقط)',
+          membershipIdLabel: 'معرّف الاشتراك',
+          currentPlanLabel: 'الباقة الحالية',
+          currentExpiryLabel: 'تاريخ الانتهاء الحالي',
+          profileEditNotice:
+            'تعديل البيانات يحفظ بيانات المشترك فقط دون تغيير الباقة أو تاريخ الانتهاء. لتغيير الباقة أو التمديد استخدم إجراء تجديد الاشتراك.',
           loadingSchemas: 'جاري التحميل…',
-          chooseSubscription: 'اختر نوع الاشتراك',
-          chooseSubscriptionPlaceholder: '— اختر نوع الاشتراك —',
-          schemaRequired: 'اختيار نوع الاشتراك مطلوب',
+          chooseSubscription: 'اختر باقة الاشتراك',
+          chooseSubscriptionPlaceholder: '— اختر باقة الاشتراك —',
+          schemaRequired: 'اختيار باقة اشتراك صالحة مطلوب',
           noSubscriptionPlans: 'لا توجد باقات اشتراك متاحة حالياً.',
           schemasLoadFailed: 'تعذر تحميل باقات الاشتراك.',
-          incompatibleSubscriptionWarning:
-            'باقة الاشتراك المسجلة سابقاً غير متوافقة أو لم تعد متاحة. يرجى اختيار باقة اشتراك صالحة قبل الحفظ.',
           retry: 'إعادة المحاولة',
+          subscriptionFee: 'رسوم الاشتراك',
+          subscriptionDuration: 'مدة الاشتراك',
+          paymentConfirmLabel: 'أؤكد استلام كامل قيمة الاشتراك من العميل',
+          paymentConfirmRequired: 'يجب تأكيد استلام كامل قيمة الاشتراك قبل إنشاء الاشتراك.',
+          freePlanNotice:
+            'هذه الباقة مجانية (0.00 ج.م). سيتم تسجيل إنشاء الاشتراك بدون معاملة مالية.',
 
           // ===== card data =====
           cardData: 'بيانات الكارت',
           cardNumber: 'رقم الكارت',
-          cardInvalid: 'رقم الكارت يجب أن يكون أحرف/أرقام هيكس بين 6 و 16.',
+          cardInvalid: 'رقم الكارت مطلوب.',
           readCard: 'قراءة الكارت',
           reading: 'جاري القراءة…',
           readCardTitle: 'قراءة UID من القارئ',
 
           // ===== documents =====
-          documents: 'المستندات',
+          documents: 'المستندات والمرفقات',
           filesCount: 'ملف',
           uploadDocs: 'رفع مستندات',
           scanCamera: 'مسح بالمـاسـح/الكاميرا',
@@ -111,9 +159,10 @@ import { environment } from '../../Shared/environment/environment';
 
           // ===== submit =====
           saving: 'جاري الحفظ...',
-          saveSubscription: 'حفظ الاشتراك',
-          savedOk: 'تم حفظ الاشتراك بنجاح ',
-          saveFail: 'تعذر حفظ الاشتراك. تأكد من الـ API والبيانات.',
+          saveSubscription: 'إنشاء الاشتراك وتأكيد الدفع',
+          saveFreeSubscription: 'إنشاء الاشتراك المجاني',
+          savedOk: 'تم إنشاء الاشتراك بنجاح',
+          saveFail: 'تعذر حفظ الاشتراك. تأكد من البيانات وحاول مرة أخرى.',
 
           // ===== list =====
           memberships: 'الاشتراكات',
@@ -123,9 +172,12 @@ import { environment } from '../../Shared/environment/environment';
           nidCol: 'الرقم القومي',
           vehicleNumberCol: 'رقم المركبة',
           cardNoCol: 'رقم الكارت',
-          usageTimeCol: 'وقت الاستخدام',
-          createdAtCol: 'تاريخ الإنشاء',
+          planCol: 'الباقة',
           endDateCol: 'تاريخ الانتهاء',
+          statusCol: 'الحالة',
+          statusActive: 'نشط',
+          statusExpired: 'منتهي الصلاحية',
+          createdAtCol: 'تاريخ الإنشاء',
           noData: 'لا توجد بيانات',
           total: 'إجمالي',
           page: 'صفحة',
@@ -137,15 +189,30 @@ import { environment } from '../../Shared/environment/environment';
 
           // ===== actions =====
           actionsCol: 'إجراءات',
-          edit: 'تعديل',
+          edit: 'تعديل بيانات المشترك',
+          renew: 'تجديد الاشتراك',
+          history: 'سجل الاشتراك',
           deleteAction: 'حذف',
           cancelEdit: 'إلغاء التعديل',
           deleteConfirm: 'هل أنت متأكد من حذف هذا الاشتراك؟',
-          deleteSuccess: 'تم حذف الاشتراك بنجاح ',
+          deleteSuccess: 'تم حذف الاشتراك بنجاح',
           deleteFailed: 'فشل في حذف الاشتراك.',
-          updateSuccess: 'تم تحديث الاشتراك بنجاح ',
-          updateFailed: 'فشل في تحديث الاشتراك.',
-          updateSubscription: 'تحديث الاشتراك',
+          updateSuccess: 'تم تحديث بيانات المشترك بنجاح دون تغيير الباقة أو تاريخ الانتهاء.',
+          updateFailed: 'فشل في تحديث بيانات المشترك.',
+          updateSubscription: 'حفظ بيانات المشترك',
+
+          // ===== recovery =====
+          unknownOutcomeTitle: 'نتيجة العملية غير مؤكدة',
+          unknownOutcomeMessage:
+            'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية جديدة.',
+          replayOriginalBtn: 'استرجاع / إعادة إرسال العملية الأصلية',
+          reloadAndCheckBtn: 'تحديث قائمة الاشتراكات للمراجعة',
+          unrecoverableNotice:
+            'توجد عملية إنشاء اشتراك سابقة غير مؤكدة من جلسة قبل إعادة التحميل. لا تقم بتحصيل المبلغ مرة أخرى قبل مراجعة قائمة الاشتراكات للتأكد من عدم إنشاء الاشتراك بالفعل.',
+          dismissUnrecoverableBtn: 'تمت المراجعة — إخفاء التنبيه',
+          editUnknownNotice:
+            'تعذر تأكيد نتيجة تعديل بيانات المشترك. يرجى إعادة تحميل بيانات الاشتراك الحالية ومراجعة التغييرات قبل إعادة الإرسال.',
+          reloadProfileBtn: 'إعادة تحميل بيانات الاشتراك',
 
           // ===== plate helpers =====
           plateExampleNumbers: '5678',
@@ -158,51 +225,63 @@ import { environment } from '../../Shared/environment/environment';
         en: {
           helpTour: 'Help Tour',
           // ===== Page header =====
-          registrationTitle: 'Membership management',
-          registrationSubtitle: 'Create a new membership and review the existing list',
+          registrationTitle: 'Membership Management',
+          registrationSubtitle: 'Create new memberships, edit profiles, renew, and review history',
 
           // ===== Form: subscriber =====
-          subscriberCard: 'Subscriber details',
+          subscriberCard: 'Subscriber Details',
           newBadge: 'New',
-          plateNumber: 'Plate number',
-          plateIncomplete: 'Please complete the plate fields.',
-          subscriberName: 'Subscriber name',
+          plateNumber: 'Vehicle Plate Number',
+          plateIncomplete: 'Please enter a valid vehicle number (1–20 chars).',
+          subscriberName: 'Member Name',
           namePlaceholder: 'e.g., Hussam Khaled',
-          nameRequired: 'Name is required (min 3 chars).',
-          phone: 'Phone number',
-          phonePlaceholder: 'e.g., +201012345678',
-          phoneInvalid: 'Invalid phone number',
+          nameRequired: 'Name is required (1–100 characters).',
+          phone: 'Phone Number',
+          phonePlaceholder: 'e.g., 01012345678',
+          phoneInvalid: 'Egyptian phone format required: 01 followed by 9 digits.',
           nationalId: 'National ID',
-          nationalIdPlaceholder: 'e.g., 2980*********',
-          nationalIdInvalid: 'Invalid national ID',
+          nationalIdPlaceholder: 'e.g., 29801011234567',
+          nationalIdInvalid: 'National ID must be exactly 14 digits.',
 
           // ===== subscription type =====
-          subscriptionType: 'Subscription type',
+          subscriptionType: 'Subscription Plan & Payment',
+          profileSummaryTitle: 'Current Subscription (Read-Only)',
+          membershipIdLabel: 'Membership ID',
+          currentPlanLabel: 'Current Plan',
+          currentExpiryLabel: 'Current Expiration',
+          profileEditNotice:
+            'Profile editing updates subscriber information only and preserves the existing plan and expiration date. Use Renew to change plans or extend validity.',
           loadingSchemas: 'Loading…',
-          chooseSubscription: 'Choose a subscription',
-          chooseSubscriptionPlaceholder: '— Choose a subscription —',
-          schemaRequired: 'Subscription is required',
+          chooseSubscription: 'Subscription Plan',
+          chooseSubscriptionPlaceholder: '— Select a subscription plan —',
+          schemaRequired: 'A valid subscription plan is required.',
           noSubscriptionPlans: 'No subscription plans are currently available.',
           schemasLoadFailed: 'Failed to load subscription plans.',
-          incompatibleSubscriptionWarning:
-            'The existing pricing scheme is incompatible or no longer available. Please select a valid subscription plan before saving.',
           retry: 'Retry',
+          subscriptionFee: 'Subscription Fee',
+          subscriptionDuration: 'Subscription Duration',
+          paymentConfirmLabel:
+            'I confirm that the full subscription fee has been received from the customer.',
+          paymentConfirmRequired:
+            'Explicit payment confirmation is required before submitting a paid membership.',
+          freePlanNotice:
+            'This is a free plan (0.00 EGP). Creation history will be recorded without creating a positive financial transaction.',
 
           // ===== card data =====
-          cardData: 'Card data',
-          cardNumber: 'Card number',
-          cardInvalid: 'Card number must be hex (6–16).',
-          readCard: 'Read card',
+          cardData: 'Card Data',
+          cardNumber: 'Card Number',
+          cardInvalid: 'Card number is required.',
+          readCard: 'Read Card',
           reading: 'Reading…',
           readCardTitle: 'Read UID from reader',
 
           // ===== documents =====
-          documents: 'Documents',
+          documents: 'Attachments',
           filesCount: 'file(s)',
           uploadDocs: 'Upload documents',
           scanCamera: 'Scan by camera',
           deleteDoc: 'Delete',
-          noDocs: 'No documents yet.',
+          noDocs: 'No attachments added yet.',
           notPreviewable: 'Preview is not available. You can download and open locally.',
           download: 'Download',
           close: 'Close',
@@ -214,22 +293,26 @@ import { environment } from '../../Shared/environment/environment';
 
           // ===== submit =====
           saving: 'Saving...',
-          saveSubscription: 'Save membership',
-          savedOk: 'Saved successfully',
-          saveFail: 'Failed to save. Check API & data.',
+          saveSubscription: 'Create Membership & Confirm Payment',
+          saveFreeSubscription: 'Create Free Membership',
+          savedOk: 'Membership created successfully',
+          saveFail: 'Failed to save membership. Check input and try again.',
 
           // ===== list =====
           memberships: 'Memberships',
           pageSize: 'Page size',
-          nameCol: 'Name',
+          nameCol: 'Member Name',
           phoneCol: 'Phone',
           nidCol: 'National ID',
-          vehicleNumberCol: 'Vehicle number',
-          cardNoCol: 'Card number',
-          usageTimeCol: 'Usage time',
-          createdAtCol: 'Created at',
-          endDateCol: 'End date',
-          noData: 'No data',
+          vehicleNumberCol: 'Vehicle Number',
+          cardNoCol: 'Card Number',
+          planCol: 'Subscription Plan',
+          endDateCol: 'Expiration Date',
+          statusCol: 'Status',
+          statusActive: 'Active',
+          statusExpired: 'Expired',
+          createdAtCol: 'Created At',
+          noData: 'No memberships found',
           total: 'Total',
           page: 'Page',
           of: 'of',
@@ -240,15 +323,30 @@ import { environment } from '../../Shared/environment/environment';
 
           // ===== actions =====
           actionsCol: 'Actions',
-          edit: 'Edit',
+          edit: 'Edit Membership',
+          renew: 'Renew',
+          history: 'Membership History',
           deleteAction: 'Delete',
           cancelEdit: 'Cancel Edit',
           deleteConfirm: 'Are you sure you want to delete this membership?',
           deleteSuccess: 'Membership deleted successfully',
           deleteFailed: 'Failed to delete membership.',
-          updateSuccess: 'Membership updated successfully',
-          updateFailed: 'Failed to update membership.',
-          updateSubscription: 'Update Membership',
+          updateSuccess: 'Member profile updated. Plan and expiration were preserved.',
+          updateFailed: 'Failed to update member profile.',
+          updateSubscription: 'Save Profile Changes',
+
+          // ===== recovery =====
+          unknownOutcomeTitle: 'Operation Outcome Unconfirmed',
+          unknownOutcomeMessage:
+            'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another request.',
+          replayOriginalBtn: 'Recover / Replay Original Request',
+          reloadAndCheckBtn: 'Refresh Membership List',
+          unrecoverableNotice:
+            'An unresolved membership creation was interrupted before reload. Do not charge the customer again before reviewing the membership list to verify whether it already succeeded.',
+          dismissUnrecoverableBtn: 'Reviewed — Dismiss Warning',
+          editUnknownNotice:
+            'The profile update outcome could not be confirmed. Reload the current membership profile and attachments before deciding to resubmit.',
+          reloadProfileBtn: 'Reload Current Profile',
 
           // ===== plate helpers =====
           plateExampleNumbers: '5678',
@@ -275,7 +373,26 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   private cdr = inject(ChangeDetectorRef);
   private auth = inject(AuthService);
   private errorExtractor = inject(ErrorExtractorService);
+  private recoverySvc = inject(MembershipRecoveryService);
   private hubSubscriptions = new Subscription();
+
+  // ===== Permissions =====
+  get canCreate(): boolean {
+    return this.auth.hasPermission('Create');
+  }
+
+  get canEdit(): boolean {
+    return this.auth.hasPermission('Update');
+  }
+
+  get canRenew(): boolean {
+    return this.auth.hasPermission('RenewMemberships');
+  }
+
+  get canViewHistory(): boolean {
+    return this.auth.hasPermission('ReadMembershipHistory');
+  }
+
   // ===== State (list/paging) =====
   loading = signal(false);
   pageNumber = signal(1);
@@ -286,20 +403,25 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   hasNext = computed(() => !!this.result()?.hasNextPage);
   hasPrev = computed(() => !!this.result()?.hasPreviousPage);
   totalItems = computed(() => this.result()?.totalItems ?? 0);
-  totalPages = computed(() => this.result()?.totalPages ?? 0);
+  totalPages = computed(() => Math.max(1, this.result()?.totalPages ?? 1));
 
-  // ===== State (form) =====
+  // ===== State (form & financial safety) =====
   saving = signal(false);
+  createOpState = signal<FinancialOperationState>('Idle');
+  frozenCreate = signal<FrozenCreateSubmission | null>(null);
+  unrecoverableCreateRecord = signal<PendingFinancialOperationRecord | null>(null);
+  editOutcomeUncertain = signal(false);
+  paymentConfirmed = signal(false);
+  selectedPlanId = signal<string | null>(null);
+  private lastSelectedPlanQuoteKey: string | null = null;
 
   documents = signal<DocumentItem[]>([]);
   previewOpen = signal(false);
   currentPreview = signal<DocumentItem | null>(null);
 
-  schemas = signal<PricingSchemaDto[]>([]);
+  schemas = signal<SubscriptionPlan[]>([]);
   loadingSchemas = signal(false);
   schemasError = signal<string | null>(null);
-  incompatibleEditingSchemeWarning = signal<string | null>(null);
-  private pendingEditSchemeId: string | null = null;
 
   readingCard = signal(false);
 
@@ -311,88 +433,92 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     bytes: any;
   } | null>(null);
 
-  // ===== Edit mode state =====
-  editingId = signal<string | null>(null);
-  isEditing = computed(() => !!this.editingId());
+  // ===== Edit mode state (Profile-only) =====
+  editingMembership = signal<ParkingMembershipDto | null>(null);
+  editingId = computed(() => this.editingMembership()?.id ?? null);
+  isEditing = computed(() => !!this.editingMembership());
   removedRemoteIds = signal<string[]>([]);
 
-  // ===== Form & Validators =====
-  form: FormGroup = this.fb.group(
-    {
-      cardNo: ['', [Validators.required, Validators.pattern(/^[0-9A-Fa-f]{6,16}$/)]],
-      pricingSchemaId: [null, [Validators.required]],
+  // ===== Modals (Receipt, Renew, History) =====
+  activeReceipt = signal<{
+    receipt: MembershipReceipt;
+    mode: 'create' | 'renew';
+    memberName: string;
+    planName: string;
+  } | null>(null);
+  renewTarget = signal<ParkingMembershipDto | null>(null);
+  historyTarget = signal<ParkingMembershipDto | null>(null);
 
-      plate: this.fb.group(
-        { p1: [''], p2: [''], p3: [''], p4: [''] },
-        { validators: [this.plateRequiredValidator] },
-      ),
+  // ===== Selected Plan Computations =====
+  selectedPlan = computed<SubscriptionPlan | null>(() => {
+    const id = this.selectedPlanId();
+    if (!id) return null;
+    return this.schemas().find((s) => s.id === id) ?? null;
+  });
 
-      subscriberName: ['', [Validators.required, Validators.minLength(3)]],
-      phone: ['', [Validators.required, Validators.pattern(/^(\+?\d{7,15})$/)]],
-      nationalId: ['', [Validators.required, Validators.pattern(/^\d{10,16}$/)]],
+  isFreeSelectedPlan = computed(() => {
+    const plan = this.selectedPlan();
+    return !!plan && Number(plan.price ?? 0) === 0;
+  });
 
-      durationType: [DurationType.Hours, Validators.required],
-      dateFrom: [null],
-      dateTo: [null],
-      timeFrom: ['09:00'],
-      timeTo: ['15:30'],
-      price: [null],
-      orderPriority: [1, [Validators.min(1)]],
-    },
-    { validators: [timeRangeValidator] },
+  isCreateFrozen = computed(
+    () => this.createOpState() === 'Submitting' || this.createOpState() === 'OutcomeUnknown',
   );
 
-  isHours = computed(() => this.form.get('durationType')?.value === DurationType.Hours);
-  isDaysOrMonthly = computed(() => this.form.get('durationType')?.value !== DurationType.Hours);
+  canSubmitCreate = computed(() => {
+    if (this.isEditing() || !this.canCreate) return false;
+    if (this.saving() || this.isCreateFrozen()) return false;
+    if (this.form.invalid) return false;
+    const plan = this.selectedPlan();
+    if (!plan) return false;
+    if (plan.price > 0 && !this.paymentConfirmed()) return false;
+    return true;
+  });
 
-  constructor() {
-    // dynamic enable/disable & validators based on duration type
-    effect(() => {
-      const hours = this.isHours();
-      const timeFrom = this.form.get('timeFrom')!;
-      const timeTo = this.form.get('timeTo')!;
-      const dateFrom = this.form.get('dateFrom')!;
-      const dateTo = this.form.get('dateTo')!;
+  canSubmitEdit = computed(() => {
+    if (!this.isEditing() || !this.canEdit) return false;
+    if (this.saving() || this.editOutcomeUncertain()) return false;
+    return this.form.valid;
+  });
 
-      if (hours) {
-        timeFrom.enable({ emitEvent: false });
-        timeTo.enable({ emitEvent: false });
-      } else {
-        timeFrom.disable({ emitEvent: false });
-        timeTo.disable({ emitEvent: false });
-      }
-
-      if (this.isDaysOrMonthly()) {
-        dateFrom.setValidators([Validators.required]);
-        dateTo.setValidators([Validators.required]);
-      } else {
-        dateFrom.clearValidators();
-        dateTo.clearValidators();
-      }
-      dateFrom.updateValueAndValidity({ emitEvent: false });
-      dateTo.updateValueAndValidity({ emitEvent: false });
-    });
-  }
+  // ===== Form & Validators =====
+  form: FormGroup = this.fb.group({
+    cardNo: ['', [Validators.required]],
+    pricingSchemaId: [null as string | null, [Validators.required]],
+    plate: this.fb.group(
+      { p1: [''], p2: [''], p3: [''], p4: [''] },
+      { validators: [(group: AbstractControl) => this.plateRequiredValidator(group)] },
+    ),
+    subscriberName: ['', [Validators.required, Validators.minLength(1), Validators.maxLength(100)]],
+    phone: ['', [Validators.required, Validators.pattern(/^01\d{9}$/)]],
+    nationalId: ['', [Validators.required, Validators.pattern(/^\d{14}$/)]],
+  });
 
   ngOnInit(): void {
     this.loadPricingSchemas();
     this.load();
+    this.checkUnresolvedCreationRecovery();
+
+    // React to plan selection changes to reset payment confirmation
+    this.hubSubscriptions.add(
+      this.form.get('pricingSchemaId')!.valueChanges.subscribe((planId) => {
+        const normalized = planId ? String(planId) : null;
+        this.selectedPlanId.set(normalized);
+        this.onSelectedPlanChanged(normalized);
+      }),
+    );
 
     // Initialize scanner hub connection
     this.scanHub.start().then(() => {
       const gateId = this.auth.getGateId();
       if (gateId) {
         this.scanHub.joinStation(gateId.toString());
-        console.log('RegistrationComponent: Joined scanner station', gateId);
-      } else {
-        console.log('RegistrationComponent: Scanner hub started, but no gateId found');
       }
     });
 
     // Subscribe to scan events
     this.hubSubscriptions.add(
       this.scanHub.scan$.subscribe((msg) => {
-        console.log('RegistrationComponent: Received scan event', msg.fileName);
         this.handleScannedFile(msg);
       }),
     );
@@ -403,14 +529,43 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.hubSubscriptions.unsubscribe();
   }
 
+  private checkUnresolvedCreationRecovery(): void {
+    const pending = this.recoverySvc.getPendingForCurrentActor('create');
+    if (pending.length > 0 && !this.frozenCreate()) {
+      this.unrecoverableCreateRecord.set(pending[pending.length - 1]);
+    }
+  }
+
+  dismissUnrecoverableNotice(): void {
+    const record = this.unrecoverableCreateRecord();
+    if (record) {
+      this.recoverySvc.clearPending(record.requestId);
+    }
+    this.unrecoverableCreateRecord.set(null);
+    this.load();
+  }
+
+  private onSelectedPlanChanged(planId: string | null): void {
+    if (this.isEditing() || this.isCreateFrozen()) return;
+    const plan = planId ? this.schemas().find((s) => s.id === planId) ?? null : null;
+    this.lastSelectedPlanQuoteKey = plan ? this.buildPlanQuoteKey(plan) : null;
+    // Always reset payment confirmation whenever selected plan changes
+    this.paymentConfirmed.set(false);
+    this.createOpState.set(plan ? 'AwaitingConfirmation' : 'Idle');
+  }
+
+  private buildPlanQuoteKey(plan: SubscriptionPlan): string {
+    return `${plan.id}|${plan.price}|${plan.durationType}|${plan.durationValue}`;
+  }
+
+  onPaymentConfirmChange(checked: boolean): void {
+    if (this.isCreateFrozen()) return;
+    this.paymentConfirmed.set(checked);
+  }
+
   private handleScannedFile(msg: ScanFileMessage): void {
-    console.log(
-      '%c RegistrationComponent: [SCAN EVENT] Handling file: ' + msg.fileName,
-      'color: #00ff00; font-weight: bold;',
-    );
     this.toast.success(this.t('scanner_ready') + ': ' + msg.fileName);
 
-    // Cleanup old URL if exists
     if (this.scannedFile()?.url) {
       URL.revokeObjectURL(this.scannedFile()!.url);
     }
@@ -433,7 +588,6 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       const rawUrl = URL.createObjectURL(blob);
       const safeUrl = this.sanitizer.bypassSecurityTrustResourceUrl(rawUrl);
 
-      // 1. Update the "Ready to save" preview banner
       this.scannedFile.set({
         name: msg.fileName,
         url: rawUrl,
@@ -442,7 +596,6 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         bytes: msg.bytes,
       });
 
-      // 2. ALSO add it to the main documents list so it gets saved in FormData
       const scFile = new File([blob], msg.fileName, { type: msg.contentType });
       const doc: DocumentItem = {
         name: msg.fileName,
@@ -454,7 +607,6 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       };
 
       this.documents.set([...this.documents(), doc]);
-
       this.cdr.markForCheck();
     } catch (err) {
       console.error('RegistrationComponent: Error rendering scan', err);
@@ -467,15 +619,6 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     return this.lang.translate(this.dict, key);
   }
 
-  // ===== Message extractors (from backend) =====
-  private extractErrorMessage(err: any, fallbackKey: string): string {
-    return this.errorExtractor.extractErrorMessage(err, this.t(fallbackKey));
-  }
-
-  private extractSuccessMessage(res: any, fallbackKey: string): string {
-    return this.errorExtractor.extractSuccessMessage(res, this.t(fallbackKey));
-  }
-
   // ===== Data =====
   loadPricingSchemas() {
     this.loadingSchemas.set(true);
@@ -485,7 +628,22 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         const compatible = list ?? [];
         this.schemas.set(compatible);
         this.loadingSchemas.set(false);
-        this.reconcileEditingSchemeSelection(compatible);
+
+        // If a selected plan's price or duration changed after refresh, reset payment confirmation
+        const currentId = this.selectedPlanId();
+        if (!this.isEditing() && !this.isCreateFrozen() && currentId) {
+          const updated = compatible.find((s) => s.id === currentId);
+          if (!updated) {
+            this.form.get('pricingSchemaId')?.setValue(null);
+            this.paymentConfirmed.set(false);
+          } else {
+            const nextKey = this.buildPlanQuoteKey(updated);
+            if (this.lastSelectedPlanQuoteKey && this.lastSelectedPlanQuoteKey !== nextKey) {
+              this.paymentConfirmed.set(false);
+            }
+            this.lastSelectedPlanQuoteKey = nextKey;
+          }
+        }
       },
       error: (err) => {
         console.error(err);
@@ -497,27 +655,29 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     });
   }
 
-  private reconcileEditingSchemeSelection(compatible: PricingSchemaDto[]): void {
-    const targetId = this.pendingEditSchemeId ?? this.form.get('pricingSchemaId')?.value ?? null;
-    if (!this.isEditing() || !targetId) return;
-
-    const found = compatible.some((s) => s.id === targetId);
-    if (found) {
-      this.form.get('pricingSchemaId')?.setValue(targetId);
-      this.incompatibleEditingSchemeWarning.set(null);
-      this.pendingEditSchemeId = null;
-    } else {
-      this.form.get('pricingSchemaId')?.setValue(null);
-      this.form.get('pricingSchemaId')?.markAsTouched();
-      this.incompatibleEditingSchemeWarning.set(this.t('incompatibleSubscriptionWarning'));
-      this.pendingEditSchemeId = null;
-    }
-  }
-
   load() {
     this.loading.set(true);
     this.svc.getMemberships(this.pageNumber(), this.pageSize()).subscribe({
-      next: (res) => this.result.set(res),
+      next: (res) => {
+        this.result.set(res);
+        // Keep renewTarget synced if open so stale expiry refresh updates it immediately
+        const activeRenew = this.renewTarget();
+        if (activeRenew) {
+          const refreshed = (res?.data ?? []).find((m) => m.id === activeRenew.id);
+          if (refreshed) {
+            this.renewTarget.set(refreshed);
+          }
+        }
+        // Keep editingMembership synced if reconciling uncertain PUT outcome
+        const activeEdit = this.editingMembership();
+        if (activeEdit && this.editOutcomeUncertain()) {
+          const refreshed = (res?.data ?? []).find((m) => m.id === activeEdit.id);
+          if (refreshed) {
+            this.editOutcomeUncertain.set(false);
+            this.populateEditForm(refreshed);
+          }
+        }
+      },
       error: (err) => {
         console.error(err);
         this.toast.fromProblem(err);
@@ -557,16 +717,15 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   // ===== Validators =====
   plateRequiredValidator(group: AbstractControl) {
-    const p1 = (group.get('p1')?.value || '').trim();
-    const p2 = (group.get('p2')?.value || '').trim();
-    const p3 = (group.get('p3')?.value || '').trim();
-    const p4 = (group.get('p4')?.value || '').trim();
-    return p1 || p2 || p3 || p4 ? null : { required: true };
+    const joined = this.joinPlate(group.value as PlateGroup);
+    if (!joined) return { required: true };
+    if (joined.length > 20) return { maxlength: true };
+    return null;
   }
 
   // ===== NFC read =====
   async readCard() {
-    if (this.readingCard()) return;
+    if (this.readingCard() || this.isCreateFrozen()) return;
     this.readingCard.set(true);
     try {
       const uid = await this.nfc.readUID();
@@ -575,8 +734,6 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       this.form.get('cardNo')?.markAsDirty();
       this.form.get('cardNo')?.markAsTouched();
       this.form.get('cardNo')?.updateValueAndValidity();
-
-      // success toast (local message، مفيش backend هنا)
       this.toast.success(this.t('readCard'));
     } catch (err: any) {
       console.error(err);
@@ -589,12 +746,14 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   // ===== Documents (upload/preview) =====
   openScanner(inputEl: HTMLInputElement) {
+    if (this.isCreateFrozen()) return;
     try {
       inputEl.click();
     } catch {}
   }
 
   async onPickDocuments(ev: Event) {
+    if (this.isCreateFrozen()) return;
     const files = (ev.target as HTMLInputElement).files;
     if (!files || !files.length) return;
 
@@ -632,6 +791,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   removeDocument(index: number) {
+    if (this.isCreateFrozen()) return;
     const arr = [...this.documents()];
     const doc = arr[index];
     if (doc.remoteId) {
@@ -671,91 +831,284 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     return [p1, p2, p4].filter(Boolean).join(' ');
   }
 
-  // ===== Submit =====
-
+  // ===== Submit (Create OR Profile-Only Edit) =====
   save() {
+    if (this.saving()) return;
+
+    if (this.isEditing()) {
+      this.submitProfileUpdate();
+    } else {
+      this.submitMembershipCreation();
+    }
+  }
+
+  private submitMembershipCreation(): void {
+    if (!this.canCreate) {
+      this.toast.error(
+        this.lang.isRTL()
+          ? 'ليس لديك صلاحية إنشاء اشتراك.'
+          : 'You do not have permission to create memberships.',
+      );
+      return;
+    }
+
+    if (this.isCreateFrozen()) return;
+
     this.form.markAllAsTouched();
     this.form.get('plate')?.markAllAsTouched();
     if (this.form.invalid) return;
 
-    const selectedSchemaId = this.form.get('pricingSchemaId')?.value;
-    const isCompatible = this.schemas().some((s) => s.id === selectedSchemaId);
-    if (!selectedSchemaId || !isCompatible) {
+    const plan = this.selectedPlan();
+    if (!plan) {
       this.form.get('pricingSchemaId')?.setErrors({ required: true });
       this.toast.warn(this.t('schemaRequired'));
       return;
     }
 
-    this.saving.set(true);
+    const isFree = Number(plan.price ?? 0) === 0;
+    if (!isFree && !this.paymentConfirmed()) {
+      this.toast.warn(this.t('paymentConfirmRequired'));
+      return;
+    }
+
     const v = this.form.getRawValue();
-
     const vehicleNumber = this.joinPlate(v.plate as PlateGroup);
+    const files = this.documents()
+      .filter((d) => !!d.file)
+      .map((d) => ({ file: d.file as File, name: d.name }));
 
+    const submission: FrozenCreateSubmission = {
+      requestId: generateRequestId(),
+      planId: plan.id,
+      planName: plan.name,
+      memberName: (v.subscriberName ?? '').trim(),
+      phone: String(v.phone ?? '').trim(),
+      nationalId: String(v.nationalId ?? '').trim(),
+      vehicleNumber,
+      cardNumber: String(v.cardNo ?? '').trim(),
+      expectedAmount: isFree ? 0 : Number(plan.price),
+      expectedDurationType: plan.durationType,
+      expectedDurationValue: plan.durationValue,
+      paymentConfirmed: isFree ? false : this.paymentConfirmed(),
+      files,
+    };
+
+    this.frozenCreate.set(submission);
+    // Store only non-sensitive metadata (NEVER nationalId, phone, or binary files)
+    this.recoverySvc.savePending({
+      kind: 'create',
+      requestId: submission.requestId,
+      summaryLabel: `${submission.planName}`,
+      amount: submission.expectedAmount,
+      canReplayFromStorage: false,
+    });
+
+    this.dispatchCreation(submission, false);
+  }
+
+  replayFrozenCreation(): void {
+    const submission = this.frozenCreate();
+    if (!submission || this.saving()) return;
+    this.dispatchCreation(submission, true);
+  }
+
+  discardUnknownCreationAndRefresh(): void {
+    const submission = this.frozenCreate();
+    if (submission) {
+      this.recoverySvc.clearPending(submission.requestId);
+    }
+    this.frozenCreate.set(null);
+    this.createOpState.set('Idle');
+    this.paymentConfirmed.set(false);
+    this.load();
+    this.loadPricingSchemas();
+  }
+
+  private buildCreateFormData(submission: FrozenCreateSubmission): FormData {
     const fd = new FormData();
-    fd.append('Name', (v.subscriberName ?? '').trim());
-    fd.append('Phone', v.phone);
-    fd.append('NationalId', v.nationalId);
-    fd.append('VehicleNumber', vehicleNumber);
-    fd.append('CardNumber', v.cardNo);
-    fd.append('PricingSchemeId', v.pricingSchemaId);
+    fd.append('name', submission.memberName);
+    fd.append('phone', submission.phone);
+    fd.append('nationalId', submission.nationalId);
+    fd.append('vehicleNumber', submission.vehicleNumber);
+    fd.append('cardNumber', submission.cardNumber);
+    fd.append('pricingSchemeId', submission.planId);
+    fd.append('requestId', submission.requestId);
+    fd.append('expectedAmount', String(submission.expectedAmount));
+    fd.append('expectedDurationType', String(submission.expectedDurationType));
+    fd.append('expectedDurationValue', String(submission.expectedDurationValue));
+    fd.append('paymentConfirmed', String(submission.paymentConfirmed));
 
-    const editingId = this.editingId();
-    if (editingId) {
-      fd.append('Id', editingId);
+    // Preserve exact original attachment filenames, contents, and order
+    for (const item of submission.files) {
+      fd.append('vehicleImage', item.file, item.name);
     }
+    return fd;
+  }
 
-    const fileField = editingId ? 'NewVehicleImages' : 'VehicleImage';
-    const files = this.documents().filter((d) => d.file);
-    for (const doc of files) {
-      fd.append(fileField, doc.file as File, doc.name);
-    }
+  private dispatchCreation(submission: FrozenCreateSubmission, isReplay: boolean): void {
+    this.saving.set(true);
+    this.createOpState.set('Submitting');
 
-    if (editingId) {
-      const removedIds = this.removedRemoteIds();
-      for (const rid of removedIds) {
-        fd.append('RemoveAttachmentIds', rid);
-      }
-    }
+    const fd = this.buildCreateFormData(submission);
 
-    // Choose create or update
-    const request$ = editingId
-      ? this.svc.updateMembership(editingId, fd)
-      : this.svc.addMembership(fd);
+    this.svc.addMembership(fd, true).subscribe({
+      next: (receipt) => {
+        this.saving.set(false);
+        this.recoverySvc.clearPending(submission.requestId);
+        this.frozenCreate.set(null);
+        this.createOpState.set('Succeeded');
 
-    request$.subscribe({
-      next: (res) => {
-        const successKey = editingId ? 'updateSuccess' : 'savedOk';
-        this.toast.fromSuccess(res, this.t(successKey));
+        if (!isReplay) {
+          this.toast.success(this.t('savedOk'));
+        }
 
-        this.editingId.set(null);
+        this.activeReceipt.set({
+          receipt,
+          mode: 'create',
+          memberName: submission.memberName,
+          planName: submission.planName,
+        });
+
         this.reset();
         this.load();
       },
       error: (err) => {
-        console.error(err);
-        this.toast.fromProblem(err);
         this.saving.set(false);
+        const status = err?.status ?? 0;
         const codes = this.errorExtractor.extractErrorCodes(err);
+
+        const isUnknownOutcome =
+          status === 0 ||
+          status === 502 ||
+          status === 503 ||
+          status === 504 ||
+          codes.includes('Membership.WriteFailed') ||
+          codes.includes('Membership.ConcurrencyConflict') ||
+          codes.includes('Membership.RequestIdConflict');
+
+        if (isUnknownOutcome) {
+          this.createOpState.set('OutcomeUnknown');
+          this.toast.warn(this.t('unknownOutcomeMessage'));
+          return;
+        }
+
+        // Definitive rejection -> clear pending recovery & UUID, require fresh confirmation if quote changed
+        this.recoverySvc.clearPending(submission.requestId);
+        this.frozenCreate.set(null);
+        this.createOpState.set('DefinitivelyRejected');
+
         if (
+          codes.includes('Membership.PriceMismatch') ||
+          codes.includes('Membership.DurationMismatch') ||
+          codes.includes('Membership.DurationRequired') ||
           codes.includes('PricingScheme.Subscription.Required') ||
           codes.includes('PricingScheme.NotFound')
         ) {
+          this.paymentConfirmed.set(false);
           this.loadPricingSchemas();
         }
+
+        this.toast.fromProblem(err);
       },
-      complete: () => this.saving.set(false),
     });
   }
 
+  private submitProfileUpdate(): void {
+    if (!this.canEdit) {
+      this.toast.error(
+        this.lang.isRTL()
+          ? 'ليس لديك صلاحية تعديل بيانات المشتركين.'
+          : 'You do not have permission to edit memberships.',
+      );
+      return;
+    }
+
+    const editing = this.editingMembership();
+    if (!editing) return;
+
+    this.form.markAllAsTouched();
+    this.form.get('plate')?.markAllAsTouched();
+    if (this.form.invalid) return;
+
+    this.saving.set(true);
+    this.editOutcomeUncertain.set(false);
+
+    const v = this.form.getRawValue();
+    const vehicleNumber = this.joinPlate(v.plate as PlateGroup);
+
+    // Profile-only FormData: intentionally omit pricingSchemeId to preserve existing/legacy plan
+    const fd = new FormData();
+    fd.append('id', editing.id);
+    fd.append('name', (v.subscriberName ?? '').trim());
+    fd.append('phone', String(v.phone ?? '').trim());
+    fd.append('nationalId', String(v.nationalId ?? '').trim());
+    fd.append('vehicleNumber', vehicleNumber);
+    fd.append('cardNumber', String(v.cardNo ?? '').trim());
+
+    const files = this.documents().filter((d) => d.file);
+    for (const doc of files) {
+      fd.append('newVehicleImages', doc.file as File, doc.name);
+    }
+
+    for (const rid of this.removedRemoteIds()) {
+      fd.append('removeAttachmentIds', rid);
+    }
+
+    this.svc.updateMembership(editing.id, fd, true).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.toast.success(this.t('updateSuccess'));
+        this.editingMembership.set(null);
+        this.reset();
+        this.load();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        const status = err?.status ?? 0;
+        const codes = this.errorExtractor.extractErrorCodes(err);
+
+        if (status === 0 || status === 502 || status === 503 || status === 504) {
+          // Uncertain PUT outcome: reload profile & attachments before resubmitting
+          this.editOutcomeUncertain.set(true);
+          this.toast.warn(this.t('editUnknownNotice'));
+          return;
+        }
+
+        if (codes.includes('Membership.NotFound')) {
+          this.editingMembership.set(null);
+          this.reset();
+          this.load();
+        }
+
+        this.toast.fromProblem(err);
+      },
+    });
+  }
+
+  reloadEditingProfile(): void {
+    this.load();
+  }
+
   reset() {
-    this.incompatibleEditingSchemeWarning.set(null);
-    this.pendingEditSchemeId = null;
+    this.editOutcomeUncertain.set(false);
+    this.paymentConfirmed.set(false);
+    this.selectedPlanId.set(null);
+    this.lastSelectedPlanQuoteKey = null;
+    this.createOpState.set('Idle');
+    this.frozenCreate.set(null);
+
+    // Restore required validator on pricingSchemaId for Create mode
+    const planCtrl = this.form.get('pricingSchemaId');
+    planCtrl?.setValidators([Validators.required]);
+    planCtrl?.updateValueAndValidity({ emitEvent: false });
+
     this.form.reset({
       pricingSchemaId: null,
-      durationType: 'Monthly',
-      timeFrom: '09:00',
-      timeTo: '15:30',
-      orderPriority: 1,
+      cardNo: '',
+      subscriberName: '',
+      phone: '',
+      nationalId: '',
+      plate: { p1: '', p2: '', p3: '', p4: '' },
     });
     this.documents.set([]);
     this.removedRemoteIds.set([]);
@@ -777,13 +1130,40 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     return `${mb.toFixed(1)} MB`;
   }
 
-  // ===== CRUD Actions =====
+  // ===== CRUD & Lifecycle Actions =====
   editMembership(row: ParkingMembershipDto) {
-    this.editingId.set(row.id);
+    if (!this.canEdit) {
+      this.toast.error(
+        this.lang.isRTL()
+          ? 'ليس لديك صلاحية تعديل بيانات المشتركين.'
+          : 'You do not have permission to edit memberships.',
+      );
+      return;
+    }
+
+    if (this.isCreateFrozen()) {
+      this.toast.warn(this.t('unknownOutcomeMessage'));
+      return;
+    }
+
+    this.editOutcomeUncertain.set(false);
+    this.populateEditForm(row);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  private populateEditForm(row: ParkingMembershipDto): void {
+    this.editingMembership.set(row);
+    this.paymentConfirmed.set(false);
+    this.removedRemoteIds.set([]);
+
+    // Remove plan validator in profile-only Edit mode so legacy unavailable plans stay editable
+    const planCtrl = this.form.get('pricingSchemaId');
+    planCtrl?.clearValidators();
+    planCtrl?.setValue(null, { emitEvent: false });
+    planCtrl?.updateValueAndValidity({ emitEvent: false });
 
     const vehicleNum = row.vehicleNumber || '';
     const parts = vehicleNum.split(' ').filter(Boolean);
-
     const numbers: string[] = [];
     const letters: string[] = [];
 
@@ -795,81 +1175,109 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       }
     }
 
-    const p4 = numbers.join('');
-    const p2 = letters.join(' ');
-
-    const existingSchemeId = row.pricingSchemeId || null;
-    const compatibleList = this.schemas();
-    const isLoadedAndPresent =
-      !this.loadingSchemas() &&
-      !!existingSchemeId &&
-      compatibleList.some((s) => s.id === existingSchemeId);
-
-    this.incompatibleEditingSchemeWarning.set(null);
-    this.pendingEditSchemeId = this.loadingSchemas() ? existingSchemeId : null;
-
-    let restoredSchemeId: string | null = null;
-    if (isLoadedAndPresent) {
-      restoredSchemeId = existingSchemeId;
-    } else if (!this.loadingSchemas() && existingSchemeId) {
-      // Existing scheme is absent from compatible Subscription schemes — do NOT silently replace or inject
-      restoredSchemeId = null;
-      this.incompatibleEditingSchemeWarning.set(this.t('incompatibleSubscriptionWarning'));
-      this.toast.warn(this.t('incompatibleSubscriptionWarning'));
-    }
-
-    // Populate form
     this.form.patchValue({
       subscriberName: row.name,
       phone: row.phone,
       nationalId: row.nationalId,
       cardNo: row.cardNumber,
-      pricingSchemaId: restoredSchemeId,
       plate: {
         p1: '',
-        p2: p2,
+        p2: letters.join(' '),
         p3: '',
-        p4: p4,
+        p4: numbers.join(''),
       },
     });
 
     this.documents.set(this.mapRemoteDocuments(row));
-
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  deleteMembership(id: string) {
-    const confirmMsg = this.t('deleteConfirm');
-    if (!confirm(confirmMsg || 'Are you sure?')) {
+  openRenewModal(row: ParkingMembershipDto): void {
+    if (!this.canRenew) {
+      this.toast.error(
+        this.lang.isRTL()
+          ? 'ليس لديك صلاحية تجديد الاشتراكات.'
+          : 'You do not have permission to renew memberships.',
+      );
       return;
     }
+    this.renewTarget.set(row);
+  }
 
-    this.loading.set(true);
-    this.svc.deleteMembership(id).subscribe({
-      next: (res) => {
-        this.toast.fromSuccess(res, this.t('deleteSuccess'));
-        this.load();
-      },
-      error: (err) => {
-        console.error(err);
-        this.toast.fromProblem(err);
-        this.loading.set(false);
-      },
-      complete: () => this.loading.set(false),
+  closeRenewModal(): void {
+    this.renewTarget.set(null);
+  }
+
+  onRenewalReloadRequested(event: { plans?: boolean; memberships?: boolean }): void {
+    if (event.plans) this.loadPricingSchemas();
+    if (event.memberships) this.load();
+  }
+
+  onMembershipRenewed(event: { receipt: MembershipReceipt; planName: string }): void {
+    const member = this.renewTarget();
+    this.renewTarget.set(null);
+    this.activeReceipt.set({
+      receipt: event.receipt,
+      mode: 'renew',
+      memberName: member?.name ?? '',
+      planName: event.planName,
     });
+    this.load();
+  }
+
+  openHistoryModal(row: ParkingMembershipDto): void {
+    if (!this.canViewHistory) {
+      this.toast.error(
+        this.lang.isRTL()
+          ? 'ليس لديك صلاحية عرض سجل الاشتراك.'
+          : 'You do not have permission to view membership history.',
+      );
+      return;
+    }
+    this.historyTarget.set(row);
+  }
+
+  closeHistoryModal(): void {
+    this.historyTarget.set(null);
+  }
+
+  closeReceiptModal(): void {
+    this.activeReceipt.set(null);
   }
 
   cancelEdit() {
-    this.editingId.set(null);
+    this.editingMembership.set(null);
     this.reset();
   }
+
   startRegistrationTour() {
     this.regTour.startTour();
   }
 
+  // ===== Presentation Helpers =====
+  planNameForRow(row: ParkingMembershipDto): string {
+    if (row.pricingSchemeName) return row.pricingSchemeName;
+    const match = this.schemas().find((s) => s.id === row.pricingSchemeId);
+    return match?.name || row.pricingSchemeId || '—';
+  }
+
+  isMembershipExpired(row: ParkingMembershipDto): boolean {
+    return isCairoDateExpired(row.endDate);
+  }
+
+  formatEndDate(raw: string | null | undefined): string {
+    return formatCairoWallClock(raw, true);
+  }
+
+  formatAmount(amount: number | null | undefined): string {
+    return formatEgp(amount, this.lang.current);
+  }
+
+  formatPlanDuration(plan: SubscriptionPlan): string {
+    return formatSubscriptionDuration(plan.durationType, plan.durationValue, this.lang.current);
+  }
+
   private mapRemoteDocuments(row: ParkingMembershipDto): DocumentItem[] {
     const remoteFiles = row.vehicleImage ?? row.vehicleImages ?? row.attachments ?? [];
-
     return remoteFiles
       .map((file) => this.mapRemoteDocument(file))
       .filter((file): file is DocumentItem => !!file);
@@ -899,7 +1307,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 }
 
-/* ===== Helpers (file utils + time range) ===== */
+/* ===== Helpers (file utils) ===== */
 function fileToDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -926,17 +1334,4 @@ function mimeFromFileName(fileName: string) {
   if (ext === 'xls') return 'application/vnd.ms-excel';
   if (ext === 'xlsx') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   return 'application/octet-stream';
-}
-
-function timeRangeValidator(group: AbstractControl) {
-  const type = group.get('durationType')?.value as DurationType;
-  if (type !== DurationType.Hours) return null;
-  const from = group.get('timeFrom')?.value as string | null;
-  const to = group.get('timeTo')?.value as string | null;
-  if (!from || !to) return null;
-  const [fh, fm] = from.split(':').map(Number);
-  const [th, tm] = to.split(':').map(Number);
-  const start = fh * 60 + fm;
-  const end = th * 60 + tm;
-  return end > start ? null : { timerange: true };
 }

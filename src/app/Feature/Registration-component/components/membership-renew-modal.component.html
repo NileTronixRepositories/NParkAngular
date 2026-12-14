@@ -1,0 +1,250 @@
+<div
+  class="mf-modal-backdrop"
+  role="dialog"
+  aria-modal="true"
+  [attr.dir]="lang.dir()"
+  (click)="onCancel()"
+>
+  <section class="mf-modal-card" (click)="$event.stopPropagation()">
+    <header class="mf-modal-header">
+      <div class="d-flex align-items-center gap-2 min-w-0">
+        <span class="mf-icon-badge" aria-hidden="true">
+          <i class="fa-solid fa-arrows-rotate"></i>
+        </span>
+        <div class="min-w-0">
+          <h5 class="mb-0 fw-bold">
+            {{ lang.isRTL() ? 'تجديد الاشتراك' : 'Renew Membership' }}
+          </h5>
+          <div class="x-small text-muted">
+            {{
+              lang.isRTL()
+                ? 'تأكيد باقة الاشتراك الجديدة وتحصيل الرسوم الكاملة'
+                : 'Select renewal plan and confirm full subscription fee receipt'
+            }}
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="mf-close-btn"
+        [disabled]="isSubmitting()"
+        (click)="onCancel()"
+        [attr.aria-label]="lang.isRTL() ? 'إغلاق' : 'Close'"
+      >
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </header>
+
+    <div class="mf-modal-body">
+      <!-- Read-only Current Member Identity -->
+      <div class="member-summary-box mb-3">
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+          <strong class="text-dark">{{ membership.name }}</strong>
+          <span
+            class="mf-status-pill"
+            [ngClass]="isExpired() ? 'mf-status-pill--expired' : 'mf-status-pill--active'"
+          >
+            {{
+              isExpired()
+                ? (lang.isRTL() ? 'منتهي الصلاحية' : 'Expired')
+                : (lang.isRTL() ? 'نشط' : 'Active')
+            }}
+          </span>
+        </div>
+
+        <div class="member-summary-grid">
+          <div>
+            <span class="meta-label">{{ lang.isRTL() ? 'رقم الكارت' : 'Card Number' }}</span>
+            <strong class="mono" dir="ltr">{{ membership.cardNumber }}</strong>
+          </div>
+          <div>
+            <span class="meta-label">{{ lang.isRTL() ? 'رقم المركبة' : 'Vehicle Number' }}</span>
+            <strong>{{ membership.vehicleNumber }}</strong>
+          </div>
+          <div>
+            <span class="meta-label">{{ lang.isRTL() ? 'الباقة الحالية' : 'Current Plan' }}</span>
+            <strong>{{ currentPlanLabel() }}</strong>
+          </div>
+          <div>
+            <span class="meta-label">
+              {{ lang.isRTL() ? 'تاريخ الانتهاء الحالي' : 'Current Expiration' }}
+            </span>
+            <strong class="mono" dir="ltr">{{ formatDate(membership.endDate) }}</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unknown Outcome Recovery Alert -->
+      @if (isOutcomeUnknown()) {
+        <div class="alert alert-warning recovery-alert mb-3" role="alert">
+          <div class="d-flex align-items-start gap-2">
+            <i class="fa-solid fa-triangle-exclamation mt-1"></i>
+            <div class="flex-grow-1">
+              <div class="fw-bold mb-1">
+                {{ lang.isRTL() ? 'نتيجة العملية غير مؤكدة' : 'Operation Outcome Unconfirmed' }}
+              </div>
+              <p class="mb-2 small">{{ errorMessage() || unknownOutcomeMessage() }}</p>
+              @if (activeRequestId) {
+                <div class="x-small mono text-muted mb-2" dir="ltr">
+                  Request ID: {{ activeRequestId }}
+                </div>
+              }
+              <div class="d-flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="btn btn-warning btn-sm fw-bold"
+                  [disabled]="isSubmitting()"
+                  (click)="replayPendingRenewal()"
+                >
+                  <i class="fa-solid fa-rotate-right me-1"></i>
+                  {{
+                    lang.isRTL()
+                      ? 'استرجاع / إعادة إرسال العملية الأصلية'
+                      : 'Recover / Replay Original Request'
+                  }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary btn-sm"
+                  [disabled]="isSubmitting()"
+                  (click)="dismissUnknownAndReload()"
+                >
+                  {{ lang.isRTL() ? 'تحديث القائمة للمراجعة' : 'Refresh & Review' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      } @else if (errorMessage()) {
+        <div class="alert alert-danger py-2 px-3 small mb-3" role="alert">
+          <i class="fa-solid fa-circle-exclamation me-1"></i>
+          {{ errorMessage() }}
+        </div>
+      }
+
+      <!-- Plan Selector -->
+      <div class="mb-3">
+        <label class="form-label small fw-bold text-secondary mb-1" for="renewPlanSelect">
+          {{ lang.isRTL() ? 'باقة التجديد' : 'Renewal Subscription Plan' }}
+        </label>
+        <select
+          id="renewPlanSelect"
+          class="form-select form-select-sm"
+          [ngModel]="selectedPlanId()"
+          (ngModelChange)="onPlanChange($event)"
+          [disabled]="isFrozen() || loadingPlans || !plans.length"
+        >
+          <option value="" disabled>
+            {{
+              loadingPlans
+                ? (lang.isRTL() ? 'جاري تحميل الباقات...' : 'Loading plans...')
+                : (lang.isRTL() ? '— اختر باقة الاشتراك —' : '— Select subscription plan —')
+            }}
+          </option>
+          @for (plan of plans; track plan.id) {
+            <option [value]="plan.id">
+              {{ plan.name }} — {{ formatAmount(plan.price) }} ({{ formatDuration(plan) }})
+            </option>
+          }
+        </select>
+      </div>
+
+      <!-- Selected Plan Quote & Indicative Dates -->
+      @if (selectedPlan(); as plan) {
+        <div class="quote-card mb-3">
+          <div class="quote-row">
+            <span>{{ lang.isRTL() ? 'رسوم الاشتراك' : 'Subscription Fee' }}</span>
+            <strong class="fs-6 text-primary mono" dir="ltr">{{ formatAmount(plan.price) }}</strong>
+          </div>
+          <div class="quote-row">
+            <span>{{ lang.isRTL() ? 'مدة الاشتراك' : 'Subscription Duration' }}</span>
+            <strong>{{ formatDuration(plan) }}</strong>
+          </div>
+
+          @if (indicativePreview(); as preview) {
+            <div class="quote-divider"></div>
+            <div class="quote-row">
+              <span>{{ lang.isRTL() ? 'بداية الفترة التقديرية' : 'Indicative Period Start' }}</span>
+              <strong class="mono" dir="ltr">{{ preview.startDisplay }}</strong>
+            </div>
+            <div class="quote-row">
+              <span>{{ lang.isRTL() ? 'تاريخ الانتهاء التقديري' : 'Indicative New Expiration' }}</span>
+              <strong class="mono text-success" dir="ltr">{{ preview.endDisplay }}</strong>
+            </div>
+            <div class="x-small text-muted mt-1">
+              <i class="fa-solid fa-circle-info me-1"></i>
+              {{
+                preview.isExpired
+                  ? (lang.isRTL()
+                      ? 'الاشتراك منتهي: تبدأ الفترة الجديدة من توقيت القاهرة الحالي. التواريخ النهائية معتمدة من الخادم.'
+                      : 'Expired membership: new period starts at current Cairo business time. Final dates come from the backend receipt.')
+                  : (lang.isRTL()
+                      ? 'تجديد مبكر: يتم الحفاظ على المدة المتبقية وإضافة مدة الباقة الجديدة بعدها. التواريخ النهائية معتمدة من الخادم.'
+                      : 'Early renewal: remaining validity is preserved and the new plan duration is appended. Final dates come from the backend receipt.')
+              }}
+            </div>
+          }
+        </div>
+
+        <!-- Payment Confirmation -->
+        @if (!isFreePlan()) {
+          <label
+            class="payment-confirm-box"
+            [class.payment-confirm-box--checked]="paymentConfirmed()"
+            [class.payment-confirm-box--disabled]="isFrozen()"
+          >
+            <input
+              type="checkbox"
+              class="form-check-input mt-0"
+              [checked]="paymentConfirmed()"
+              [disabled]="isFrozen()"
+              (change)="onPaymentConfirmToggle($any($event.target).checked)"
+            />
+            <span>
+              {{
+                lang.isRTL()
+                  ? 'أؤكد استلام كامل قيمة الاشتراك من العميل'
+                  : 'I confirm that the full subscription fee has been received from the customer.'
+              }}
+            </span>
+          </label>
+        } @else {
+          <div class="alert alert-info py-2 px-3 x-small mb-0">
+            <i class="fa-solid fa-gift me-1"></i>
+            {{
+              lang.isRTL()
+                ? 'هذه الباقة مجانية (0.00 ج.م). سيتم تسجيل حدث التجديد في السجل بدون إنشاء معاملة مالية.'
+                : 'This is a free plan (0.00 EGP). Renewal history will be recorded without creating a financial payment transaction.'
+            }}
+          </div>
+        }
+      }
+    </div>
+
+    <footer class="mf-modal-footer">
+      <button
+        type="button"
+        class="btn btn-outline-secondary btn-sm px-3"
+        [disabled]="isSubmitting()"
+        (click)="onCancel()"
+      >
+        {{ lang.isRTL() ? 'إلغاء' : 'Cancel' }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-success btn-sm px-4 fw-bold"
+        [disabled]="!canSubmit()"
+        (click)="submitRenewal()"
+      >
+        @if (isSubmitting()) {
+          <span class="spinner-border spinner-border-sm me-1"></span>
+          {{ lang.isRTL() ? 'جاري التجديد...' : 'Renewing...' }}
+        } @else {
+          <i class="fa-solid fa-check me-1"></i>
+          {{ lang.isRTL() ? 'تأكيد التجديد' : 'Confirm Renewal' }}
+        }
+      </button>
+    </footer>
+  </section>
+</div>

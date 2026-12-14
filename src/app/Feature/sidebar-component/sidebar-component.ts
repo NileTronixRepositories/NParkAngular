@@ -64,6 +64,8 @@ export class SidebarComponent implements OnDestroy {
       langButton: 'English',
       logout: 'تسجيل الخروج',
       gateSelection: 'اختيار البوابة',
+      workspaceSelection: 'اختر نوع العمل',
+      membershipCollection: 'تحصيل إيرادات الاشتراكات',
     },
     en: {
       overview: 'Overview',
@@ -89,6 +91,8 @@ export class SidebarComponent implements OnDestroy {
       langButton: 'العربية',
       logout: 'Logout',
       gateSelection: 'Gate Selection',
+      workspaceSelection: 'Select Workspace',
+      membershipCollection: 'Membership Collection',
     },
   };
 
@@ -124,6 +128,14 @@ export class SidebarComponent implements OnDestroy {
 
   get isSupervisor(): boolean {
     return this.role === 'Supervisor';
+  }
+
+  get canAccessMembershipSettlement(): boolean {
+    return this.auth.canAccessMembershipSettlement;
+  }
+
+  get hasGateScope(): boolean {
+    return this.auth.hasGateScope();
   }
 
   get showGateSessionActions(): boolean {

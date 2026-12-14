@@ -29,6 +29,19 @@ export class HeaderComponent {
     return this.lang.current === 'ar' ? 'تسجيل الخروج' : 'Logout';
   }
 
+  get homeRoute(): string {
+    if (this.auth.role === 'Supervisor') {
+      return '/supervisor/workspace-selection';
+    }
+    if (this.auth.role === 'EntranceCashier') {
+      return '/tickets/entry';
+    }
+    if (this.auth.role === 'ExitCashier') {
+      return '/tickets/exit';
+    }
+    return '/overview';
+  }
+
   onToggleMenu(): void {
     this.toggleMenu.emit();
   }
