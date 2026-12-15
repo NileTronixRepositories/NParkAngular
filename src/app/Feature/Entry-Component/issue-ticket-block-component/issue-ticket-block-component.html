@@ -149,7 +149,7 @@
         <span class="spinner-border spinner-border-sm me-1"></span>{{ t('lpr_status_checking') }}
       </div>
 
-      <!-- Finance V2: Explicit Operator Payment Confirmation before AddTicketV2 -->
+      <!-- Finance V2: Single-click Collect & Create Ticket CTA (displays authoritative tariff amount) -->
       <div
         class="mt-2 p-2 border rounded-3 bg-light d-flex flex-column gap-2"
         *ngIf="selectedPricingSchema as activeSchema"
@@ -161,23 +161,6 @@
           </strong>
         </div>
 
-        <label class="form-check d-flex align-items-start gap-2 mb-0 x-small cursor-pointer">
-          <input
-            type="checkbox"
-            class="form-check-input mt-0 flex-shrink-0"
-            [ngModel]="entrancePaymentConfirmed"
-            (ngModelChange)="onEntrancePaymentConfirmedChange($event)"
-            [disabled]="adding"
-          />
-          <span class="fw-semibold">
-            {{
-              isSelectedTariffFree
-                ? t('confirm_free_entrance_tariff')
-                : t('confirm_entrance_payment_received')
-            }}
-          </span>
-        </label>
-
         <button
           type="button"
           class="btn btn-success w-100 fw-bold d-flex align-items-center justify-content-center gap-2"
@@ -186,7 +169,18 @@
         >
           <span *ngIf="adding" class="spinner-border spinner-border-sm"></span>
           <i *ngIf="!adding" class="fa-solid fa-ticket"></i>
-          <span>{{ isIssuanceProcessing ? unifiedIssuanceStatusMessage : t('create_ticket') }}</span>
+          <ng-container *ngIf="isIssuanceProcessing; else entranceCreateLabel">
+            <span>{{ unifiedIssuanceStatusMessage }}</span>
+          </ng-container>
+          <ng-template #entranceCreateLabel>
+            <span *ngIf="isSelectedTariffFree">{{ t('create_free_ticket') }}</span>
+            <span *ngIf="!isSelectedTariffFree" class="d-inline-flex align-items-center gap-1 flex-wrap justify-content-center">
+              <span>{{ t('collect_and_create_ticket') }}</span>
+              <span class="mono" dir="ltr">
+                ({{ selectedTariffAmount | number: '1.2-2' }} {{ t('currency') }})
+              </span>
+            </span>
+          </ng-template>
         </button>
       </div>
     </div>

@@ -739,6 +739,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       retry: 'إعادة المحاولة',
       reauthenticate_gate: 'إعادة تسجيل الدخول / اختيار البوابة',
       selected_tariff_due: 'رسوم التعريفة المحددة',
+      collect_and_create_ticket: 'تحصيل وإنشاء التذكرة',
+      create_free_ticket: 'إنشاء تذكرة مجانية',
       confirm_entrance_payment_received: 'أؤكد استلام مبلغ التعريفة المعروض بالكامل من الزائر.',
       confirm_free_entrance_tariff: 'أؤكد إصدار تذكرة دخول مجانية (0.00 ج.م).',
       confirm_entrance_payment_required:
@@ -973,6 +975,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       retry: 'Retry',
       reauthenticate_gate: 'Sign In / Select Gate',
       selected_tariff_due: 'Selected tariff due',
+      collect_and_create_ticket: 'Collect & Create Ticket',
+      create_free_ticket: 'Create Free Ticket',
       confirm_entrance_payment_received:
         'I confirm I have received the full displayed tariff amount from the visitor.',
       confirm_free_entrance_tariff:
@@ -2055,11 +2059,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.entrancePaymentConfirmed = false;
       this.ensurePricingSchemasLoaded(true);
       this.toast.warn(this.t('select_pricing_schema_first'));
-      return;
-    }
-
-    if (!this.entrancePaymentConfirmed) {
-      this.toast.warn(this.t('confirm_entrance_payment_required'));
       return;
     }
 

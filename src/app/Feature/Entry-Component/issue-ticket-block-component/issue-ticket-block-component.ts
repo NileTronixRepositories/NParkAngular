@@ -278,8 +278,7 @@ export class IssueTicketBlockComponent {
     return (
       !!this.selectedPricingSchema &&
       this.selectedTariffAmount !== null &&
-      this.selectedTariffAmount >= 0 &&
-      this.entrancePaymentConfirmed
+      this.selectedTariffAmount >= 0
     );
   }
 

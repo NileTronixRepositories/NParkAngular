@@ -139,7 +139,7 @@ export class TicketsServices {
       req.expectedBasePrice !== null &&
       isValidNonNegativeMoney(req.expectedBasePrice)
     ) {
-      formData.append('ExpectedBasePrice', req.expectedBasePrice.toFixed(2));
+      formData.append('ExpectedBasePrice', String(Number(req.expectedBasePrice.toFixed(2))));
     }
 
     if (req.scannerPhoto) {

@@ -243,7 +243,7 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
     expect(authSvc.token).toBe('cashier-jwt-token');
   });
 
-  it('AddTicketV2 sends ExpectedBasePrice (including explicit 0.00) in Entrance mode and omits tariff/amount in Exit mode', () => {
+  it('AddTicketV2 sends ExpectedBasePrice (including explicit 0, without trailing .00 on whole numbers) in Entrance mode and omits tariff/amount in Exit mode', () => {
     // 1. Entrance Pricing with explicit 0 (free entrance tariff)
     ticketsSvc
       .addTicketV2({
@@ -259,10 +259,39 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
     const freeForm = freeReq.request.body as FormData;
     expect(freeForm.get('ClientRequestId')).toBe('req-free-1');
     expect(freeForm.get('PricingSchemaId')).toBe('free-schema-1');
-    expect(freeForm.get('ExpectedBasePrice')).toBe('0.00');
+    expect(freeForm.get('ExpectedBasePrice')).toBe('0');
     freeReq.flush({ entryRequestId: 'er-1', status: 'Pending', entryStatus: 'InProgress' }, { status: 202, statusText: 'Accepted' });
 
-    // 2. Exit Pricing omits PricingSchemaId and ExpectedBasePrice
+    // 2. Entrance Pricing with whole number and decimal amounts
+    ticketsSvc
+      .addTicketV2({
+        clientRequestId: 'req-whole-1',
+        isSubscriber: false,
+        vehicleNumber: 'DEF 456',
+        pricingSchemaId: 'paid-schema-1',
+        expectedBasePrice: 10,
+      })
+      .subscribe();
+
+    const wholeReq = httpMock.expectOne((r) => r.url.endsWith('/Ticket/AddTicketV2'));
+    expect((wholeReq.request.body as FormData).get('ExpectedBasePrice')).toBe('10');
+    wholeReq.flush({ entryRequestId: 'er-whole', status: 'Pending', entryStatus: 'InProgress' }, { status: 202, statusText: 'Accepted' });
+
+    ticketsSvc
+      .addTicketV2({
+        clientRequestId: 'req-frac-1',
+        isSubscriber: false,
+        vehicleNumber: 'GHI 789',
+        pricingSchemaId: 'paid-schema-2',
+        expectedBasePrice: 10.25,
+      })
+      .subscribe();
+
+    const fracReq = httpMock.expectOne((r) => r.url.endsWith('/Ticket/AddTicketV2'));
+    expect((fracReq.request.body as FormData).get('ExpectedBasePrice')).toBe('10.25');
+    fracReq.flush({ entryRequestId: 'er-frac', status: 'Pending', entryStatus: 'InProgress' }, { status: 202, statusText: 'Accepted' });
+
+    // 3. Exit Pricing omits PricingSchemaId and ExpectedBasePrice
     ticketsSvc
       .addTicketV2({
         clientRequestId: 'req-exit-1',
