@@ -35,6 +35,20 @@ import {
 import { FINANCE_V2_I18N } from '../finance.i18n';
 
 export type ReconciliationTab = 'payments' | 'employees' | 'unsettled';
+export type DatePreset = 'today' | 'yesterday' | 'last7' | 'month' | 'all' | 'custom';
+
+function shiftDateOnly(dateOnly: string, deltaDays: number): string {
+  const [y, m, d] = dateOnly.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yyyy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function startOfMonthDateOnly(dateOnly: string): string {
+  return `${dateOnly.slice(0, 7)}-01`;
+}
 
 @Component({
   selector: 'app-financial-overview-reconciliation',
@@ -63,6 +77,9 @@ export class FinancialOverviewReconciliationComponent implements OnInit, OnDestr
   readonly isRTL = computed(() => this.lang.isRTL());
 
   activeTab = signal<ReconciliationTab>('payments');
+  mobileFiltersOpen = signal(false);
+  showAccountingNote = signal(false);
+  copiedRefId = signal<string | null>(null);
 
   // Explicit Cairo business-date filters (default to today in Cairo for Payments; optional/open for all-date queries)
   filterFrom = signal<string>(getCairoTodayDateOnly());
@@ -85,6 +102,53 @@ export class FinancialOverviewReconciliationComponent implements OnInit, OnDestr
   paymentsVisibleSubtotal = computed(() =>
     sumMoneyAmounts(this.payments().map((p) => p.amount)),
   );
+  employeesVisibleSubtotal = computed(() =>
+    sumMoneyAmounts(this.employees().map((e) => e.totalAmount)),
+  );
+  unsettledVisibleSubtotal = computed(() =>
+    sumMoneyAmounts(this.unsettledRows().map((u) => u.amount)),
+  );
+  isAnyLoading = computed(
+    () => this.paymentsLoading() || this.employeesLoading() || this.unsettledLoading(),
+  );
+  activeDatePreset = computed<DatePreset>(() => {
+    const from = this.filterFrom().trim();
+    const to = this.filterTo().trim();
+    if (!from && !to) return 'all';
+    const today = getCairoTodayDateOnly();
+    if (from === today && to === today) return 'today';
+    const yesterday = shiftDateOnly(today, -1);
+    if (from === yesterday && to === yesterday) return 'yesterday';
+    if (from === shiftDateOnly(today, -6) && to === today) return 'last7';
+    if (from === startOfMonthDateOnly(today) && to === today) return 'month';
+    return 'custom';
+  });
+  activeFiltersCount = computed<number>(() => {
+    let count = 0;
+    if (this.filterFrom().trim() || this.filterTo().trim()) count++;
+    if (this.filterGateId().trim()) count++;
+    if (this.filterEmployeeUserId().trim()) count++;
+    if (this.filterCategory()) count++;
+    return count;
+  });
+  settlementProgress = computed<{
+    hasVolume: boolean;
+    settledPct: number;
+    unsettledPct: number;
+  }>(() => {
+    const totals = this.paymentsTotals();
+    if (!totals) {
+      return { hasVolume: false, settledPct: 0, unsettledPct: 0 };
+    }
+    const confirmedMinor = toMinorUnits(totals.confirmedRevenue);
+    if (confirmedMinor <= 0) {
+      return { hasVolume: false, settledPct: 0, unsettledPct: 0 };
+    }
+    const settledMinor = Math.max(0, toMinorUnits(totals.settledRevenue));
+    const settledPct = Math.min(100, Math.round((settledMinor / confirmedMinor) * 100));
+    const unsettledPct = Math.max(0, 100 - settledPct);
+    return { hasVolume: true, settledPct, unsettledPct };
+  });
 
   // Reconciliation equation verification on the exact same filtered payment population:
   // Confirmed Revenue = Settled Revenue + Unsettled Revenue
@@ -162,6 +226,7 @@ export class FinancialOverviewReconciliationComponent implements OnInit, OnDestr
   private employeesSub?: Subscription;
   private unsettledSub?: Subscription;
   private dashboardSub?: Subscription;
+  private copyResetTimer?: ReturnType<typeof setTimeout>;
 
   get isAdmin(): boolean {
     return this.auth.role === 'Admin';
@@ -182,6 +247,9 @@ export class FinancialOverviewReconciliationComponent implements OnInit, OnDestr
     this.employeesSub?.unsubscribe();
     this.unsettledSub?.unsubscribe();
     this.dashboardSub?.unsubscribe();
+    if (this.copyResetTimer) {
+      clearTimeout(this.copyResetTimer);
+    }
   }
 
   private loadAuthorizedLookups(): void {
@@ -251,6 +319,64 @@ export class FinancialOverviewReconciliationComponent implements OnInit, OnDestr
 
   switchTab(tab: ReconciliationTab): void {
     this.activeTab.set(tab);
+  }
+
+  applyDatePreset(preset: Exclude<DatePreset, 'custom'>): void {
+    const today = getCairoTodayDateOnly();
+    switch (preset) {
+      case 'today':
+        this.filterFrom.set(today);
+        this.filterTo.set(today);
+        break;
+      case 'yesterday': {
+        const yesterday = shiftDateOnly(today, -1);
+        this.filterFrom.set(yesterday);
+        this.filterTo.set(yesterday);
+        break;
+      }
+      case 'last7':
+        this.filterFrom.set(shiftDateOnly(today, -6));
+        this.filterTo.set(today);
+        break;
+      case 'month':
+        this.filterFrom.set(startOfMonthDateOnly(today));
+        this.filterTo.set(today);
+        break;
+      case 'all':
+        this.filterFrom.set('');
+        this.filterTo.set('');
+        break;
+    }
+    this.reloadAll();
+  }
+
+  toggleMobileFilters(): void {
+    this.mobileFiltersOpen.update((v) => !v);
+  }
+
+  toggleAccountingNote(): void {
+    this.showAccountingNote.update((v) => !v);
+  }
+
+  openUnsettledFromKpi(): void {
+    this.switchTab('unsettled');
+  }
+
+  copyReference(ref: string | null | undefined, event?: Event): void {
+    event?.stopPropagation();
+    const value = String(ref ?? '').trim();
+    if (!value) return;
+
+    const markCopied = () => {
+      this.copiedRefId.set(value);
+      if (this.copyResetTimer) clearTimeout(this.copyResetTimer);
+      this.copyResetTimer = setTimeout(() => this.copiedRefId.set(null), 1600);
+      this.toast.info(this.t('copiedReference'));
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(value).then(markCopied).catch(() => {});
+    }
   }
 
   loadPayments(): void {
@@ -434,5 +560,31 @@ export class FinancialOverviewReconciliationComponent implements OnInit, OnDestr
     if (category === 'Base') return this.t('catBase');
     if (category === 'Sanction') return this.t('catSanction');
     return this.t('catMembership');
+  }
+
+  sourceLabel(source: string | null | undefined): string {
+    switch (source) {
+      case 'PendingEntry':
+      case 'PendingEntryPayment':
+        return this.t('srcPendingEntry');
+      case 'Ticket':
+        return this.t('srcTicket');
+      case 'Archive':
+      case 'TicketArchive':
+        return this.t('srcArchive');
+      case 'Sanction':
+      case 'TicketExceedTransaction':
+        return this.t('srcSanction');
+      case 'Membership':
+        return this.t('srcMembership');
+      default:
+        return source || '—';
+    }
+  }
+
+  shortReference(id: string | null | undefined): string {
+    const raw = String(id ?? '').trim();
+    if (!raw) return '—';
+    return raw.length > 13 ? `${raw.slice(0, 8)}…${raw.slice(-4)}` : raw;
   }
 }

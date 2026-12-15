@@ -7,15 +7,15 @@
 >
   <div class="fin-sup-dialog" [class.fin-sup-dialog--wide]="isSettlementReady">
     <div class="fin-sup-header">
-      <div class="d-flex align-items-center gap-2 min-w-0">
+      <div class="d-flex align-items-center gap-2 gap-sm-3 min-w-0">
         <span class="fin-sup-icon">
           <i class="fa-solid fa-hand-holding-dollar"></i>
         </span>
         <div class="min-w-0">
           <h5 class="mb-0 fw-bold text-truncate">
-            {{ isRTL() ? 'تسوية وتحصيل البوابة (Finance V2)' : 'Gate Parking Settlement (Finance V2)' }}
+            {{ isRTL() ? 'تسوية وتحصيل البوابة' : 'Gate Parking Settlement' }}
           </h5>
-          <small class="text-white-50" *ngIf="gateNumber != null">
+          <small class="fin-sup-subtitle" *ngIf="gateNumber != null">
             {{ isRTL() ? 'البوابة رقم' : 'Gate #' }} {{ gateNumber }}
           </small>
         </div>
@@ -23,7 +23,7 @@
 
       <button
         type="button"
-        class="btn btn-sm btn-outline-light"
+        class="fin-sup-close"
         [disabled]="authenticating()"
         (click)="closeModal()"
         [attr.aria-label]="isRTL() ? 'إغلاق' : 'Close'"
@@ -34,23 +34,26 @@
 
     <!-- Step 1: Temporary Supervisor Authentication (when cashier is logged in) -->
     <div class="fin-sup-body" *ngIf="!isSettlementReady">
-      <p class="small text-muted mb-3">
-        {{
-          isRTL()
-            ? 'يرجى تسجيل دخول المشرف للمتابعة إلى تسوية مدفوعات المواقف. لن يتم تغيير جلسة الكاشير الحالية.'
-            : 'Authenticate as an authorized gate Supervisor to review and settle parking payments. The active cashier session will remain untouched.'
-        }}
-      </p>
+      <div class="fin-sup-hint mb-3">
+        <i class="fa-solid fa-shield-halved"></i>
+        <span>
+          {{
+            isRTL()
+              ? 'يرجى تسجيل دخول المشرف للمتابعة إلى تسوية مدفوعات المواقف. لن يتم تغيير جلسة الكاشير الحالية.'
+              : 'Authenticate as an authorized gate Supervisor to review and settle parking payments. The active cashier session will remain untouched.'
+          }}
+        </span>
+      </div>
 
       <form (ngSubmit)="authenticateSupervisor()" class="d-flex flex-column gap-3">
         <div>
-          <label class="form-label small fw-bold" for="finV2SupUser">
+          <label class="form-label fin-sup-label mb-1" for="finV2SupUser">
             {{ isRTL() ? 'اسم مستخدم المشرف' : 'Supervisor Username' }}
           </label>
           <input
             id="finV2SupUser"
             type="text"
-            class="form-control"
+            class="form-control fin-sup-input"
             dir="ltr"
             autocomplete="off"
             [(ngModel)]="username"
@@ -60,14 +63,14 @@
         </div>
 
         <div>
-          <label class="form-label small fw-bold" for="finV2SupPass">
+          <label class="form-label fin-sup-label mb-1" for="finV2SupPass">
             {{ isRTL() ? 'كلمة مرور المشرف' : 'Supervisor Password' }}
           </label>
           <div class="input-group">
             <input
               id="finV2SupPass"
               [type]="showPassword ? 'text' : 'password'"
-              class="form-control"
+              class="form-control fin-sup-input"
               dir="ltr"
               [(ngModel)]="password"
               name="finV2SupPass"
@@ -75,7 +78,7 @@
             />
             <button
               type="button"
-              class="btn btn-outline-secondary"
+              class="btn fin-sup-eye-btn"
               (click)="showPassword = !showPassword"
               tabindex="-1"
             >
@@ -84,23 +87,24 @@
           </div>
         </div>
 
-        <div *ngIf="authError() as err" class="alert alert-danger py-2 px-3 small mb-0" role="alert">
-          <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ err }}
+        <div *ngIf="authError() as err" class="fin-sup-error" role="alert">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span>{{ err }}</span>
         </div>
 
-        <div class="d-flex justify-content-end gap-2 mt-1">
+        <div class="d-flex justify-content-end gap-2 mt-1 pt-2 border-top">
           <button
             type="button"
-            class="btn btn-outline-secondary btn-sm"
+            class="btn fin-sup-btn-outline"
             [disabled]="authenticating()"
             (click)="closeModal()"
           >
             {{ isRTL() ? 'إلغاء' : 'Cancel' }}
           </button>
-          <button type="submit" class="btn btn-primary btn-sm fw-bold" [disabled]="authenticating()">
-            <span *ngIf="authenticating()" class="spinner-border spinner-border-sm me-1"></span>
-            <i *ngIf="!authenticating()" class="fa-solid fa-shield-halved me-1"></i>
-            {{ isRTL() ? 'دخول المشرف' : 'Authenticate Supervisor' }}
+          <button type="submit" class="btn fin-sup-btn-primary" [disabled]="authenticating()">
+            <span *ngIf="authenticating()" class="spinner-border spinner-border-sm"></span>
+            <i *ngIf="!authenticating()" class="fa-solid fa-shield-halved"></i>
+            <span>{{ isRTL() ? 'دخول المشرف' : 'Authenticate Supervisor' }}</span>
           </button>
         </div>
       </form>

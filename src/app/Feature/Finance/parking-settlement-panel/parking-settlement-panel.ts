@@ -1171,6 +1171,12 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     return '—';
   }
 
+  shortReference(id: string | null | undefined): string {
+    const raw = String(id ?? '').trim();
+    if (!raw) return '—';
+    return raw.length > 13 ? `${raw.slice(0, 8)}…${raw.slice(-4)}` : raw;
+  }
+
   receiptBreakdown(receipt: ParkingSettlementReceipt | null) {
     return deriveReceiptBreakdown(receipt);
   }
