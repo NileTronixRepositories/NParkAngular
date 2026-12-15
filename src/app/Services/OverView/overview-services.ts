@@ -196,6 +196,9 @@ export class OverviewServices {
       gateId: this.pick<string>(item, 'gateId', 'GateId') ?? '',
       gateNumber: this.number(item, 'gateNumber', 'GateNumber'),
       exitedTicketsCount: this.number(item, 'exitedTicketsCount', 'ExitedTicketsCount'),
+      totalBaseAmount: this.number(item, 'totalBaseAmount', 'TotalBaseAmount'),
+      collectedBaseAmount: this.number(item, 'collectedBaseAmount', 'CollectedBaseAmount'),
+      pendingBaseAmount: this.number(item, 'pendingBaseAmount', 'PendingBaseAmount'),
       exceedTransactionsCount: this.number(
         item,
         'exceedTransactionsCount',

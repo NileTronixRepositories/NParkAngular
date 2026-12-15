@@ -1,0 +1,410 @@
+export type FinanceUUID = string;
+export type FinanceDateOnly = string; // YYYY-MM-DD (Africa/Cairo)
+export type FinanceUtcIso = string; // ISO 8601 UTC with Z
+export type FinanceMoney = number;
+
+export type PaymentCategory = 'Base' | 'Sanction' | 'Membership';
+export type ParkingPaymentCategory = 'Base' | 'Sanction';
+export type FinancePricingMode = 'Enter' | 'Exit' | null;
+
+export type PaymentSourceRepresentation =
+  | 'PendingEntry'
+  | 'Ticket'
+  | 'Archive'
+  | 'Sanction'
+  | 'Membership';
+
+export type SettlementItemSource =
+  | 'PendingEntryPayment'
+  | 'Ticket'
+  | 'TicketArchive'
+  | 'TicketExceedTransaction';
+
+export type FinanceOperationState =
+  | 'Idle'
+  | 'Reviewing'
+  | 'Previewing'
+  | 'AwaitingConfirmation'
+  | 'Submitting'
+  | 'Confirmed'
+  | 'DefinitivelyRejected'
+  | 'OutcomeUnknown';
+
+export interface FinanceFilter {
+  employeeUserId?: FinanceUUID;
+  gateId?: FinanceUUID;
+  from?: FinanceDateOnly;
+  to?: FinanceDateOnly;
+  pageNumber?: number;
+  pageSize?: number;
+}
+
+export interface FinancePaymentFilter extends FinanceFilter {
+  category?: PaymentCategory;
+}
+
+export interface FinanceBreakdown {
+  baseCount: number;
+  baseAmount: FinanceMoney;
+  sanctionCount: number;
+  sanctionAmount: FinanceMoney;
+  membershipCount: number;
+  membershipAmount: FinanceMoney;
+  transactionCount: number;
+}
+
+export interface FinanceRevenue extends FinanceBreakdown {
+  confirmedRevenue: FinanceMoney;
+  settledRevenue: FinanceMoney;
+  unsettledRevenue: FinanceMoney;
+}
+
+export interface FinancePage<T> {
+  pageNumber: number;
+  pageSize: number;
+  totalItems: number;
+  totals: FinanceRevenue;
+  data: T[];
+}
+
+export interface EmployeeBalance extends FinanceBreakdown {
+  employeeUserId: FinanceUUID | null;
+  gateId: FinanceUUID | null;
+  totalAmount: FinanceMoney;
+}
+
+export interface FinancePaymentLine {
+  category: PaymentCategory;
+  sourceRecordId: FinanceUUID;
+  source: PaymentSourceRepresentation;
+  referenceId: FinanceUUID;
+  amount: FinanceMoney;
+  employeeUserId: FinanceUUID | null;
+  gateId: FinanceUUID | null;
+  paymentConfirmedAtUtc: FinanceUtcIso | null;
+  businessDate: FinanceDateOnly | null;
+  legacyDate: boolean;
+  pricingMode: FinancePricingMode;
+  settled: boolean;
+  settlementId: FinanceUUID | null;
+  ambiguous: boolean;
+}
+
+export interface FinancePaymentKey {
+  category: ParkingPaymentCategory;
+  sourceRecordId: FinanceUUID;
+}
+
+export interface ParkingSettlementSelection {
+  employeeUserId: FinanceUUID;
+  items: FinancePaymentKey[];
+}
+
+export interface ParkingSettlementPreview {
+  employeeUserId: FinanceUUID;
+  gateId: FinanceUUID;
+  eligible: boolean;
+  transactionCount: number;
+  totalAmount: FinanceMoney;
+  items: FinancePaymentLine[];
+  unavailable: FinancePaymentKey[];
+  alreadySettled: FinancePaymentKey[];
+}
+
+export interface ParkingSettlementConfirmation extends ParkingSettlementSelection {
+  requestId: FinanceUUID;
+  expectedTotalAmount: FinanceMoney;
+}
+
+export interface ParkingSettlementItem extends FinancePaymentKey {
+  ticketId: FinanceUUID;
+  source: SettlementItemSource;
+  amount: FinanceMoney;
+  paymentConfirmedAtUtc: FinanceUtcIso | null;
+  pricingMode: FinancePricingMode;
+}
+
+export interface ParkingSettlementReceipt {
+  settlementId: FinanceUUID;
+  requestId: FinanceUUID;
+  supervisorUserId: FinanceUUID;
+  employeeUserId: FinanceUUID;
+  gateId: FinanceUUID;
+  settledAtUtc: FinanceUtcIso;
+  businessDate: FinanceDateOnly;
+  transactionCount: number;
+  totalAmount: FinanceMoney;
+  items: ParkingSettlementItem[];
+}
+
+export interface ParkingSettlementHistory {
+  pageNumber: number;
+  pageSize: number;
+  totalItems: number;
+  totalAmount: FinanceMoney;
+  transactionCount: number;
+  data: ParkingSettlementReceipt[];
+}
+
+// ==================== Base Payment Verification & Recovery (WP D) ====================
+
+export interface BasePaymentVerificationRequest {
+  ticketId: FinanceUUID;
+  expectedBasePrice: FinanceMoney;
+}
+
+export interface BasePaymentReceipt {
+  ticketId: FinanceUUID;
+  status: 'Confirmed';
+  source: 'Ticket' | 'Archive';
+  amount: FinanceMoney;
+  cashierId: FinanceUUID;
+  gateId: FinanceUUID;
+  paymentConfirmedAtUtc: FinanceUtcIso;
+  pricingMode: 'Enter' | 'Exit';
+}
+
+export type BasePaymentAttemptStatus = 'Submitting' | 'OutcomeUnknown' | 'Confirmed';
+
+export interface BasePaymentRecoveryRecord {
+  ticketId: FinanceUUID;
+  expectedBasePrice: FinanceMoney;
+  cashierId: string;
+  gateId: string;
+  status: BasePaymentAttemptStatus;
+  createdAtUtc: FinanceUtcIso;
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
+  receipt?: BasePaymentReceipt | null;
+}
+
+// ==================== Sanction Payment Recovery (WP E) ====================
+
+export interface PendingSanctionRecoveryRecord {
+  ticketId: FinanceUUID;
+  sanctionIds: FinanceUUID[];
+  expectedAmount: FinanceMoney;
+  expectedValidExitDate: FinanceDateOnly;
+  idempotencyKey: string;
+  cashierId: string;
+  gateId: string;
+  status: 'Submitting' | 'OutcomeUnknown';
+  createdAtUtc: FinanceUtcIso;
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
+}
+
+// ==================== Parking Settlement Recovery (WP I) ====================
+
+export interface PendingSettlementRecoveryRecord {
+  requestId: FinanceUUID;
+  employeeUserId: FinanceUUID;
+  gateId: FinanceUUID;
+  supervisorUserId: string;
+  items: FinancePaymentKey[];
+  expectedTotalAmount: FinanceMoney;
+  status: 'Submitting' | 'OutcomeUnknown' | 'RequestConflict';
+  createdAtUtc: FinanceUtcIso;
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
+}
+
+// ==================== Temporary Supervisor Auth Context (WP J) ====================
+
+export interface TemporarySupervisorSession {
+  token: string;
+  supervisorUserId: string;
+  supervisorName: string | null;
+  gateId: string;
+  role: string;
+  permissions: string[];
+}
+
+// ==================== Constants & Exact Monetary Helpers ====================
+
+export const MAX_PARKING_SETTLEMENT_ITEMS = 100;
+export const MAX_FINANCE_PAGE_SIZE = 100;
+export const DEFAULT_FINANCE_PAGE_SIZE = 25;
+export const MAX_INT32 = 2_147_483_647;
+export const MAX_SANCTION_IDEMPOTENCY_KEY_LENGTH = 100;
+export const MAX_FINANCE_TO_DATE_EXCLUSIVE = '9999-12-31';
+
+export function makePaymentItemKey(category: PaymentCategory, sourceRecordId: string): string {
+  return `${category}:${String(sourceRecordId ?? '').trim().toLowerCase()}`;
+}
+
+export function isParkingCategory(category: PaymentCategory): category is ParkingPaymentCategory {
+  return category === 'Base' || category === 'Sanction';
+}
+
+export function isPaymentSelectableForParkingSettlement(
+  line: FinancePaymentLine,
+  selectedEmployeeId?: string | null,
+  selectedGateId?: string | null,
+): boolean {
+  if (!line || !isParkingCategory(line.category)) return false;
+  if (line.settled || line.ambiguous) return false;
+  if (!line.employeeUserId || !line.gateId) return false;
+  if (!line.sourceRecordId || !isPositiveMoney(line.amount)) return false;
+
+  if (
+    selectedEmployeeId &&
+    line.employeeUserId.toLowerCase() !== selectedEmployeeId.trim().toLowerCase()
+  ) {
+    return false;
+  }
+
+  if (selectedGateId && line.gateId.toLowerCase() !== selectedGateId.trim().toLowerCase()) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Converts a finite monetary number to integer minor units (piastres/cents) safely.
+ */
+export function toMinorUnits(amount: number | null | undefined): number {
+  const num = Number(amount ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Number.EPSILON) * 100);
+}
+
+/**
+ * Converts integer minor units back to a 2-decimal number.
+ */
+export function fromMinorUnits(minorUnits: number): number {
+  if (!Number.isFinite(minorUnits)) return 0;
+  return Math.round(minorUnits) / 100;
+}
+
+export function sumMoneyAmounts(amounts: readonly (number | null | undefined)[]): number {
+  const totalMinor = amounts.reduce<number>((sum, val) => sum + toMinorUnits(val), 0);
+  return fromMinorUnits(totalMinor);
+}
+
+export function moneyEquals(a: number | null | undefined, b: number | null | undefined): boolean {
+  if (a === null || a === undefined || b === null || b === undefined) return false;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  return toMinorUnits(a) === toMinorUnits(b);
+}
+
+export function isValidNonNegativeMoney(value: unknown): value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  if (value < 0) return false;
+  // Ensure at most 2 decimal places (decimal(18,2))
+  const scaled = value * 100;
+  return Math.abs(scaled - Math.round(scaled)) < 1e-6;
+}
+
+export function isPositiveMoney(value: unknown): value is number {
+  return isValidNonNegativeMoney(value) && toMinorUnits(value) > 0;
+}
+
+export function formatMoney(amount: number | null | undefined): string {
+  const safe = fromMinorUnits(toMinorUnits(amount));
+  return safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function isValidDateOnly(value: string | null | undefined): boolean {
+  if (!value) return false;
+  const trimmed = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function validateFinanceDateRange(
+  from?: string | null,
+  to?: string | null,
+): { valid: boolean; reason?: 'invalidFrom' | 'invalidTo' | 'toTooLarge' | 'fromAfterTo' } {
+  const f = from?.trim() || '';
+  const t = to?.trim() || '';
+
+  if (f && !isValidDateOnly(f)) {
+    return { valid: false, reason: 'invalidFrom' };
+  }
+  if (t && !isValidDateOnly(t)) {
+    return { valid: false, reason: 'invalidTo' };
+  }
+  if (t && t >= MAX_FINANCE_TO_DATE_EXCLUSIVE) {
+    return { valid: false, reason: 'toTooLarge' };
+  }
+  if (f && t && f > t) {
+    return { valid: false, reason: 'fromAfterTo' };
+  }
+  return { valid: true };
+}
+
+export function getCairoTodayDateOnly(now: Date = new Date()): FinanceDateOnly {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const parts = fmt.formatToParts(now);
+    const y = parts.find((p) => p.type === 'year')?.value ?? '1970';
+    const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+    const d = parts.find((p) => p.type === 'day')?.value ?? '01';
+    return `${y}-${m}-${d}`;
+  } catch {
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+}
+
+export function deriveReceiptBreakdown(receipt: ParkingSettlementReceipt | null | undefined): {
+  baseCount: number;
+  baseAmount: number;
+  sanctionCount: number;
+  sanctionAmount: number;
+} {
+  if (!receipt?.items?.length) {
+    return { baseCount: 0, baseAmount: 0, sanctionCount: 0, sanctionAmount: 0 };
+  }
+  let baseCount = 0;
+  let baseMinor = 0;
+  let sanctionCount = 0;
+  let sanctionMinor = 0;
+
+  for (const item of receipt.items) {
+    if (item.category === 'Base') {
+      baseCount += 1;
+      baseMinor += toMinorUnits(item.amount);
+    } else if (item.category === 'Sanction') {
+      sanctionCount += 1;
+      sanctionMinor += toMinorUnits(item.amount);
+    }
+  }
+
+  return {
+    baseCount,
+    baseAmount: fromMinorUnits(baseMinor),
+    sanctionCount,
+    sanctionAmount: fromMinorUnits(sanctionMinor),
+  };
+}
+
+export function isUncertainFinanceHttpOutcome(err: unknown): boolean {
+  const e = err as Record<string, any> | null | undefined;
+  const status = typeof e?.['status'] === 'number' ? e['status'] : null;
+  if (status === 0 || status === 429 || (status !== null && status >= 500)) {
+    return true;
+  }
+  if (e?.['name'] === 'TimeoutError') {
+    return true;
+  }
+  return false;
+}

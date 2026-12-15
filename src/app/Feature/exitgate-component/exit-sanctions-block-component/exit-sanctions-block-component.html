@@ -34,7 +34,21 @@
                   {{ getTicketType(ticket) | t }}
                 </span>
               </div>
-              <span class="ticket-price">{{ ticket.price | number: '1.0-2' }} {{ 'egp' | t }}</span>
+              <span class="ticket-price" *ngIf="(ticket.price || 0) > 0">
+                {{ ticket.price | number: '1.0-2' }} {{ 'egp' | t }}
+              </span>
+              <span
+                class="ticket-price-pill ticket-price-pill--subscriber"
+                *ngIf="!(ticket.price > 0) && ticket.isSubscribe"
+              >
+                {{ 'subscriber_no_fee' | t }}
+              </span>
+              <span
+                class="ticket-price-pill ticket-price-pill--pending"
+                *ngIf="!(ticket.price > 0) && !ticket.isSubscribe"
+              >
+                {{ 'calculated_at_exit' | t }}
+              </span>
             </div>
             <div class="ticket-row-meta">
               <span class="ticket-meta-chip" *ngIf="ticket.vehicleNumber">
@@ -99,6 +113,37 @@
     </div>
 
     <hr class="my-3 opacity-25" />
+
+    <!-- Finance V2: Frozen Sanction Payment Recovery Box (exact replay with persisted idempotencyKey) -->
+    <div
+      class="p-2 border border-warning rounded-3 bg-warning-subtle bg-opacity-25 mt-2 d-flex flex-column gap-2"
+      *ngIf="pendingSanctionRecovery as pendingSanction"
+      role="alert"
+    >
+      <div class="d-flex align-items-center justify-content-between gap-2 x-small fw-bold text-warning-emphasis">
+        <span>
+          <i class="fa-solid fa-triangle-exclamation me-1"></i>
+          {{ 'sanction_recovery_title' | t }}
+        </span>
+        <span class="mono" dir="ltr">
+          {{ pendingSanction.expectedAmount | number: '1.2-2' }} {{ 'egp' | t }}
+        </span>
+      </div>
+      <div class="x-small text-muted">{{ 'sanction_recovery_hint' | t }}</div>
+      <div class="x-small mono text-muted" dir="ltr">
+        {{ pendingSanction.ticketId }} · {{ pendingSanction.expectedValidExitDate }}
+      </div>
+      <button
+        type="button"
+        class="btn btn-warning btn-sm x-small fw-bold w-100"
+        [disabled]="registeringExceed"
+        (click)="onReplayPendingSanction()"
+      >
+        <span *ngIf="registeringExceed" class="spinner-border spinner-border-sm me-1"></span>
+        <i *ngIf="!registeringExceed" class="fa-solid fa-rotate-right me-1"></i>
+        <span>{{ 'replay_sanction_btn' | t }}</span>
+      </button>
+    </div>
 
     <div *ngIf="allSanctions.length > 0; else noSanctions">
       <label class="form-label x-small fw-bold text-np-red mb-1">

@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
@@ -123,6 +125,8 @@ describe('Exit Gate Financial Collection Workflow (AC-1 .. AC-10)', () => {
       'validateExitByText',
       'addExitTicket',
       'collectCashier',
+      'collectCashierV2',
+      'verifyBasePayment',
       'calculateTicketSalary',
       'searchTickets',
       'searchTicketLookup',
@@ -248,6 +252,8 @@ describe('Exit Gate Financial Collection Workflow (AC-1 .. AC-10)', () => {
           },
         },
         { provide: LocalHealthService, useValue: { checkPcHealth: () => of(true) } },
+        provideHttpClient(),
+        provideHttpClientTesting(),
       ],
     }).compileComponents();
 
@@ -256,6 +262,8 @@ describe('Exit Gate Financial Collection Workflow (AC-1 .. AC-10)', () => {
 
     fixture = TestBed.createComponent(ExitgateComponent);
     component = fixture.componentInstance;
+    // Preserve testing of legacy paired base + sanction transition mode in this regression suite
+    component.useFinanceV2Settlement = false;
     fixture.detectChanges();
     ticketsSvcSpy.getTicketsForExit.calls.reset();
     toastSpy.success.calls.reset();

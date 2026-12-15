@@ -28,7 +28,7 @@
       </label>
       <button
         type="button"
-        class="btn btn-outline-dark btn-xs camera-snapshot-btn"
+        class="btn btn-outline-dark btn-xs camera-snapshot-btn camera-snapshot-indicator"
         [class.capture-attention]="!cameraSnapshotDisabled"
         (click)="onCameraSnapshotClick()"
         [disabled]="cameraSnapshotLoading || cameraSnapshotDisabled"
@@ -39,20 +39,20 @@
       </button>
     </div>
 
-    <div class="scanned-card-premium rounded-3 border overflow-hidden" *ngIf="scannedFile">
+    <div class="scanned-card-premium rounded-3 border overflow-hidden">
       <div class="camera-bar text-white p-2 x-small d-flex align-items-center gap-2">
         <i class="fa-solid fa-video"></i>
         <span>{{ t('scanner_ready') }}</span>
       </div>
       <div class="p-2 bg-white">
         <button
-          *ngIf="scannedFile.type.startsWith('image/'); else scannedDocumentPreview"
+          *ngIf="scannedFile?.type?.startsWith('image/'); else scannedDocumentPreview"
           type="button"
           class="preview-box preview-box-button scanned-preview-box border rounded-2 bg-light d-flex align-items-center justify-content-center overflow-hidden w-100"
           (click)="openScannedPreview()"
-          [attr.aria-label]="scannedFile.name"
+          [attr.aria-label]="scannedFile?.name"
         >
-          <img [src]="scannedFile.safeUrl" class="preview-media" alt="Preview" />
+          <img [src]="scannedFile?.safeUrl" class="preview-media" alt="Preview" />
         </button>
 
         <ng-template #scannedDocumentPreview>
@@ -60,16 +60,26 @@
             class="preview-box scanned-preview-box border rounded-2 bg-light d-flex align-items-center justify-content-center overflow-hidden"
           >
             <iframe
-              *ngIf="scannedFile.type === 'application/pdf'"
-              [src]="scannedFile.safeUrl"
+              *ngIf="scannedFile?.type === 'application/pdf'"
+              [src]="scannedFile?.safeUrl"
               class="w-100 h-100 border-0"
             ></iframe>
             <div
-              *ngIf="!scannedFile.type.startsWith('image/') && scannedFile.type !== 'application/pdf'"
+              *ngIf="
+                scannedFile &&
+                !scannedFile.type.startsWith('image/') &&
+                scannedFile.type !== 'application/pdf'
+              "
               class="text-danger text-center py-2"
             >
               <i class="fa-solid fa-file-pdf fs-2"></i>
               <div class="x-small fw-bold text-uppercase">{{ scannedFile.type.split('/')[1] }}</div>
+            </div>
+            <div *ngIf="!scannedFile" class="camera-placeholder text-center">
+              <div class="camera-placeholder-icon">
+                <i class="fa-solid fa-camera"></i>
+              </div>
+              <div class="x-small text-muted mt-1">{{ t('take_snapshot') }}</div>
             </div>
           </div>
         </ng-template>
@@ -92,26 +102,25 @@
           </span>
         </div>
 
-        <div class="d-flex align-items-center gap-1">
-          <div class="input-group input-group-sm">
-            <textarea
-              rows="1"
-              class="form-control form-control-sm mono text-center plate-input"
-              [ngModel]="manualPlate"
-              (ngModelChange)="onManualPlateChange($event)"
-              (keydown)="onManualPlateKeydown($event)"
-              [placeholder]="t('plate')"
-            ></textarea>
-            <button
-              class="btn btn-np-navy btn-xs px-3"
-              type="button"
-              (click)="submitManualPlate()"
-              [disabled]="!canSubmitManualPlate"
-            >
-              <i class="fa-solid fa-paper-plane" *ngIf="!manualPlateSubmitting"></i>
-              <span *ngIf="manualPlateSubmitting" class="spinner-border spinner-border-sm"></span>
-            </button>
-          </div>
+        <div class="lpr-plate-group">
+          <textarea
+            rows="1"
+            class="form-control form-control-sm mono text-center plate-input"
+            [ngModel]="manualPlate"
+            (ngModelChange)="onManualPlateChange($event)"
+            (keydown)="onManualPlateKeydown($event)"
+            [attr.aria-label]="t('plate')"
+            [placeholder]="t('plate')"
+          ></textarea>
+          <button
+            class="btn btn-np-navy lpr-send-btn"
+            type="button"
+            (click)="submitManualPlate()"
+            [disabled]="!canSubmitManualPlate"
+          >
+            <i class="fa-solid fa-paper-plane" *ngIf="!manualPlateSubmitting"></i>
+            <span *ngIf="manualPlateSubmitting" class="spinner-border spinner-border-sm"></span>
+          </button>
         </div>
       </div>
 

@@ -1,8 +1,8 @@
-import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, Output, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LanguageService } from '../../../Services/i18n/language-service';
-import { CollectDailyTicketsResponse } from '../../../Domain/tickets/tickets.model';
+import { CollectDailyTicketsResponse, TicketDto } from '../../../Domain/tickets/tickets.model';
 import { CollectExceedTransactionsResponse } from '../../../Domain/TicketExceedTransaction/ticket-exceed-transaction.models';
 import { ExitGateSettlementResult } from '../../../Domain/tickets/exit-settlement.models';
 
@@ -13,7 +13,7 @@ import { ExitGateSettlementResult } from '../../../Domain/tickets/exit-settlemen
   templateUrl: './supervisor-modal-block-component.html',
   styleUrl: './supervisor-modal-block-component.css',
 })
-export class SupervisorModalBlockComponent {
+export class SupervisorModalBlockComponent implements OnDestroy {
   private readonly i18n = inject(LanguageService);
 
   @Input() show = false;
@@ -25,6 +25,8 @@ export class SupervisorModalBlockComponent {
   @Input() exceedSummary: CollectExceedTransactionsResponse | null = null;
   @Input() settlementResult: ExitGateSettlementResult | null = null;
   @Input() readyToCollect = false;
+  @Input() previewTickets: TicketDto[] = [];
+  @Input() previewTotalAmount: number | null = null;
   @Input() gateNumber: string | number | null = null;
   @Input() gateType: string | number | null = null;
 
@@ -78,6 +80,21 @@ export class SupervisorModalBlockComponent {
       total_after_exceed: 'الإجمالي بعد الغرامة',
       ready_to_collect: 'جاهز للتحصيل',
       collect_now: 'تحصيل',
+      confirm_collection: 'تأكيد التحصيل',
+      close_summary: 'إغلاق',
+      preview_exit_total: 'إجمالي تذاكر الخروج اليوم',
+      preview_exit_count: 'تذاكر الخروج اليوم',
+      preview_ticket_col: 'التذكرة / المركبة',
+      preview_time_col: 'الوقت',
+      preview_scope_note:
+        'سيتم تحصيل المدفوعات الأساسية ومعاملات الغرامات المتاحة على هذه البوابة وعرض الملخص المؤكد.',
+      preview_empty_note:
+        'لا توجد تذاكر خروج مسجلة في القائمة اليوم. عند التأكيد سيتم فحص وتحصيل أي مبالغ أو غرامات معلّقة على البوابة.',
+      responsible_user: 'المسؤول',
+      base_tx_id: 'معرّف معاملة التذاكر',
+      exceed_tx_id: 'معرّف معاملة الغرامات',
+      copied: 'تم النسخ',
+      copy_tx_id: 'نسخ',
       no_tickets_to_collect: 'لا توجد تذاكر للتحصيل',
       total_payments: 'إجمالي المدفوعات',
       pending_entry_payments: 'مدفوعات دخول معلّقة (لم تصدر تذكرة)',
@@ -137,6 +154,21 @@ export class SupervisorModalBlockComponent {
       total_after_exceed: 'Total after exceed',
       ready_to_collect: 'Ready to collect',
       collect_now: 'Collect',
+      confirm_collection: 'Confirm Collection',
+      close_summary: 'Close',
+      preview_exit_total: "Today's exit tickets total",
+      preview_exit_count: "Today's exit tickets",
+      preview_ticket_col: 'Ticket / Vehicle',
+      preview_time_col: 'Time',
+      preview_scope_note:
+        'All eligible base ticket payments and sanction transactions for this gate will be settled together.',
+      preview_empty_note:
+        'No exit tickets are listed for today yet. Confirming will still check and settle any pending payments or sanctions for this gate.',
+      responsible_user: 'Cashier',
+      base_tx_id: 'Tickets Tx ID',
+      exceed_tx_id: 'Sanctions Tx ID',
+      copied: 'Copied',
+      copy_tx_id: 'Copy',
       no_tickets_to_collect: 'No tickets to collect',
       total_payments: 'Total payments',
       pending_entry_payments: 'Pending entry payments (no ticket issued)',
@@ -166,8 +198,72 @@ export class SupervisorModalBlockComponent {
     return this.i18n.translate(this.dict as any, key);
   }
 
+  copiedTxId: string | null = null;
+  private copiedTimer?: ReturnType<typeof setTimeout>;
+
   get isSummaryMode(): boolean {
     return !!(this.summary || this.exceedSummary || this.readyToCollect || this.settlementResult);
+  }
+
+  get isExitPreviewMode(): boolean {
+    return !!(this.readyToCollect && !this.summary && !this.exceedSummary && !this.settlementResult);
+  }
+
+  get hasPreviewTickets(): boolean {
+    return (this.previewTickets?.length ?? 0) > 0;
+  }
+
+  get effectivePreviewTotal(): number {
+    if (this.previewTotalAmount !== null && this.previewTotalAmount !== undefined) {
+      return Number(this.previewTotalAmount) || 0;
+    }
+    return (this.previewTickets ?? []).reduce((sum, item) => sum + Number(item?.price ?? 0), 0);
+  }
+
+  get hasTicketVehicleColumn(): boolean {
+    return (this.summary?.ticketCollectDetails ?? []).some((t) => !!t.vehicleNumber);
+  }
+
+  get hasTicketCardColumn(): boolean {
+    return (this.summary?.ticketCollectDetails ?? []).some((t) => !!t.cardNumber);
+  }
+
+  get hasTicketStartDateColumn(): boolean {
+    return (this.summary?.ticketCollectDetails ?? []).some((t) => !!t.startDate);
+  }
+
+  get hasTicketCollectedAtColumn(): boolean {
+    return (
+      !this.hasTicketStartDateColumn &&
+      (this.summary?.ticketCollectDetails ?? []).some((t) => !!t.collectedAt)
+    );
+  }
+
+  get hasTicketResponsibleColumn(): boolean {
+    return (this.summary?.ticketCollectDetails ?? []).some((t) => !!t.responsibleUserName);
+  }
+
+  get isCompactTicketTable(): boolean {
+    const visibleCols =
+      2 +
+      (this.hasTicketVehicleColumn ? 1 : 0) +
+      (this.hasTicketCardColumn ? 1 : 0) +
+      (this.hasTicketStartDateColumn || this.hasTicketCollectedAtColumn ? 1 : 0) +
+      (this.hasTicketResponsibleColumn ? 1 : 0);
+    return visibleCols <= 4;
+  }
+
+  copyTransactionId(value: string | null | undefined): void {
+    const text = String(value ?? '').trim();
+    if (!text) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    this.copiedTxId = text;
+    if (this.copiedTimer) clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => {
+      this.copiedTxId = null;
+    }, 1800);
   }
 
   get showGateContext(): boolean {
@@ -189,6 +285,12 @@ export class SupervisorModalBlockComponent {
     if (numericGateType === 2) return this.t('gate_type_exit');
 
     return '--';
+  }
+
+  ngOnDestroy(): void {
+    if (this.copiedTimer) {
+      clearTimeout(this.copiedTimer);
+    }
   }
 
   onSubmit(): void {

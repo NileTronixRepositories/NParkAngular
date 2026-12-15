@@ -124,6 +124,8 @@ export interface SupervisorCollectionsReportResponse {
   period: SupervisorCollectionsReportPeriod;
   summary: SupervisorCollectionsReportSummary;
   pendingExceedSummaryIsGlobal?: boolean;
+  outstandingScope?: string | null;
+  outstandingGateId?: string | null;
   collectionTransactions: SupervisorCollectionTransaction[];
   ticketCollectorsSummary: SupervisorTicketCollectorSummary[];
   activeTicketCollections: SupervisorActiveTicketCollection[];

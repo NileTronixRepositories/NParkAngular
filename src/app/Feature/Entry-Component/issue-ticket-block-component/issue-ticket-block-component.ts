@@ -9,6 +9,10 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
+  OperationalConfigErrorKind,
+  OperationalConfigStatus,
+} from '../../../Domain/parking-config/parking-config.model';
+import {
   PrintRecoveryRecord,
   TicketIssuanceUiState,
   isTicketIssuanceProcessing,
@@ -41,7 +45,12 @@ export class IssueTicketBlockComponent {
     salary?: number | null;
   }[] = [];
   @Input() pricingSchemasLoading = false;
-  @Input() showPricingSchemas = true;
+  @Input() pricingSchemasError: string | null = null;
+  @Input() showPricingSchemas = false;
+  @Input() operationalConfigStatus: OperationalConfigStatus = 'Loading';
+  @Input() operationalConfigError: string | null = null;
+  @Input() operationalConfigErrorKind: OperationalConfigErrorKind | null = null;
+  @Input() entrancePaymentConfirmed = false;
   @Input() hasVehicleImages = false;
   @Input() showMissingLprVehicleHint = false;
 
@@ -81,6 +90,10 @@ export class IssueTicketBlockComponent {
   @Output() confirmCashierClicked = new EventEmitter<void>();
   @Output() clearCardSummaryClicked = new EventEmitter<Event>();
   @Output() selectedPricingSchemaIdChange = new EventEmitter<string>();
+  @Output() entrancePaymentConfirmedChange = new EventEmitter<boolean>();
+  @Output() retryOperationalConfigClicked = new EventEmitter<void>();
+  @Output() reauthenticateOperationalConfigClicked = new EventEmitter<void>();
+  @Output() retryPricingSchemasClicked = new EventEmitter<void>();
   @Output() retryEntryRequestClicked = new EventEmitter<void>();
   @Output() refreshEntryRequestClicked = new EventEmitter<void>();
   @Output() retryTransportSubmitClicked = new EventEmitter<void>();
@@ -219,8 +232,59 @@ export class IssueTicketBlockComponent {
     return `data:text/plain,${encodeURIComponent(text ?? '')}`;
   }
 
+  get isOperationalConfigLoading(): boolean {
+    return this.operationalConfigStatus === 'Loading';
+  }
+
+  get isOperationalConfigReady(): boolean {
+    return this.operationalConfigStatus === 'Ready';
+  }
+
+  get isOperationalConfigError(): boolean {
+    return this.operationalConfigStatus === 'Error';
+  }
+
+  get requiresReauthenticationForConfig(): boolean {
+    return (
+      this.operationalConfigErrorKind === 'Unauthorized' ||
+      this.operationalConfigErrorKind === 'Forbidden' ||
+      this.operationalConfigErrorKind === 'GateMismatch'
+    );
+  }
+
+  get selectedPricingSchema(): {
+    id: string;
+    name: string;
+    description?: string | null;
+    salary?: number | null;
+  } | null {
+    if (!this.selectedPricingSchemaId) return null;
+    return this.pricingSchemas.find((s) => s.id === this.selectedPricingSchemaId) ?? null;
+  }
+
+  get selectedTariffAmount(): number | null {
+    const raw = this.selectedPricingSchema?.salary;
+    if (raw === null || raw === undefined || Number.isNaN(Number(raw))) return null;
+    return Number(raw);
+  }
+
+  get isSelectedTariffFree(): boolean {
+    return this.selectedTariffAmount !== null && Math.round(this.selectedTariffAmount * 100) === 0;
+  }
+
+  get canSubmitEntranceVisitorTicket(): boolean {
+    if (!this.isOperationalConfigReady || this.adding) return false;
+    if (!this.showPricingSchemas) return true;
+    return (
+      !!this.selectedPricingSchema &&
+      this.selectedTariffAmount !== null &&
+      this.selectedTariffAmount >= 0 &&
+      this.entrancePaymentConfirmed
+    );
+  }
+
   onCreateTicket(): void {
-    if (this.adding) return;
+    if (this.adding || !this.canSubmitEntranceVisitorTicket) return;
     this.createTicketClicked.emit();
   }
 
@@ -235,5 +299,9 @@ export class IssueTicketBlockComponent {
 
   onPricingSchemaChange(value: string): void {
     this.selectedPricingSchemaIdChange.emit(value);
+  }
+
+  onEntrancePaymentConfirmedChange(checked: boolean): void {
+    this.entrancePaymentConfirmedChange.emit(checked);
   }
 }

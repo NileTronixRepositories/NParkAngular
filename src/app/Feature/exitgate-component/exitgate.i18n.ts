@@ -66,7 +66,11 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
           gate_session_invalid: 'الجلسة الحالية غير مرتبطة ببوابة صحيحة.',
           user_not_found: 'لم يتم العثور على المستخدم الحالي.',
           failed_register_exceed: 'فشل تحصيل مبلغ الغرامة.',
-          ticket_lookup_sanctions: 'التذاكر / الغرامات',
+          ticket_lookup_sanctions: 'التذاكر المفتوحة / الغرامات',
+          calculated_at_exit: 'يُحسب عند الخروج',
+          subscriber_no_fee: 'اشتراك',
+          payment_required_for_exit: 'مطلوب تحصيل الرسوم للخروج',
+          paid_amount: 'المدفوع',
           ticket_search_placeholder: 'ابحث برقم السيارة أو الكارت أو الرقم القومي أو كود التذكرة',
           from_date: 'من تاريخ',
           sort: 'الترتيب',
@@ -296,6 +300,53 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
           manual_validation: 'التحقق اليدوي',
           validation_result: 'نتيجة التحقق',
           match_type: 'نوع التطابق',
+          // Finance V2 Base Payment & Sanction Recovery
+          base_payment_recovery_title: 'نتيجة تحصيل الرسوم الأساسية غير مؤكدة',
+          base_payment_recovery_hint:
+            'تم تجميد المحاولة لمنع تحصيل المبلغ مرتين من العميل. اضغط "التحقق من الدفع" للتحقق من سجل الخادم دون إعادة الدفع.',
+          verify_payment_btn: 'التحقق من الدفع',
+          verifying_payment: 'جاري التحقق من الدفع...',
+          base_payment_verified_title: 'تم تأكيد إيصال الدفع الأساسي من الخادم',
+          base_payment_verified_source: 'المصدر',
+          base_payment_verified_amount: 'المبلغ المؤكد',
+          base_payment_verified_time: 'وقت التأكيد',
+          base_payment_no_exit_auth_note:
+            'التحقق يثبت تسجيل الدفع فقط ولا يفتح البوابة تلقائياً. أعد التحقق من أهلية الخروج.',
+          base_payment_unknown:
+            'لم يتم العثور على تذكرة مصدرة مطابقة بعد. عدم وجودها لا يعني السماح بإعادة التحصيل.',
+          base_payment_unpaid:
+            'لم يُرصد تأكيد للدفع في هذه القراءة. قد تكون المحاولة السابقة قيد التنفيذ؛ تبقى المحاولة مجمدة.',
+          base_payment_no_charge:
+            'التذكرة مجانية بدون إيصال نقدي. يرجى إعادة فحص حالة التذكرة التشغيلية.',
+          base_payment_amount_mismatch:
+            'يوجد اختلاف بين المبلغ المحفوظ والمبلغ المسجل على الخادم. يرجى التصعيد للمراجعة وعدم تخمين مبلغ آخر.',
+          base_payment_unverified:
+            'سجل الدفع غير مكتمل أو متضارب. يرجى التصعيد للمشرف للمراجعة والتسوية.',
+          base_payment_invalid:
+            'بيانات التحقق من الدفع غير صالحة.',
+          base_payment_forbidden:
+            'يتطلب التحقق تسجيل الدخول بنفس الكاشير وعلى نفس بوابة الدفع الأصلية.',
+          base_payment_storage_unavailable:
+            'تعذر حفظ بيانات الاسترجاع الآمنة قبل إرسال الدفع. تم إيقاف الإرسال لحماية العملية.',
+          base_payment_stale_quote:
+            'انتهت صلاحية عرض السعر أو تغيرت الجلسة/التذكرة. جاري إعادة تحميل السعر المعتمد.',
+          base_already_paid:
+            'تم تأكيد دفع الرسوم الأساسية لهذه التذكرة مسبقاً. جاري تحديث الحالة.',
+          sanction_recovery_title: 'نتيجة تسجيل الغرامة غير مؤكدة',
+          sanction_recovery_hint:
+            'تم حفظ الطلب الأصلي ومفتاح منع التكرار. أعد إرسال الطلب الأصلي فقط دون تحصيل مبلغ إضافي من العميل.',
+          replay_sanction_btn: 'إعادة إرسال طلب الغرامة الأصلي',
+          sanction_conflict_amount:
+            'تغيرت قيمة الغرامات المحددة. تم تحديث قائمة الغرامات؛ يرجى المراجعة والتأكيد من جديد.',
+          sanction_conflict_validity:
+            'تغير تاريخ صلاحية خروج التذكرة. يرجى إعادة فحص التذكرة قبل التأكيد.',
+          sanction_conflict_idempotency:
+            'تعارض في مفتاح منع التكرار مع طلب مختلف. يرجى مراجعة حالة التذكرة قبل بدء عملية جديدة.',
+          sanction_already_applied:
+            'تم تطبيق هذه الغرامة مسبقاً على التذكرة. جاري تحديث الحالة.',
+          sanction_amount_positive_required:
+            'يجب أن يكون إجمالي الغرامات المحددة مبلغاً موجباً.',
+          finance_v2_settlement_btn: 'تحصيل البوابة (Finance V2)',
         },
         en: {
           helpTour: 'Help Tour',
@@ -362,7 +413,11 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
           gate_session_invalid: 'Current session is not linked to a valid gate.',
           user_not_found: 'User was not found for the current session.',
           failed_register_exceed: 'Failed to Collection exceed amount.',
-          ticket_lookup_sanctions: 'Search Tickets / Sanctions',
+          ticket_lookup_sanctions: 'Active Tickets / Sanctions',
+          calculated_at_exit: 'Due at exit',
+          subscriber_no_fee: 'Subscriber',
+          payment_required_for_exit: 'Payment due for exit',
+          paid_amount: 'Paid',
           ticket_search_placeholder:
             'Search by vehicle number, card number, national ID, or ticket code',
           from_date: 'From Date',
@@ -599,5 +654,51 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
           manual_validation: 'Manual Validation',
           validation_result: 'Validation Result',
           match_type: 'Match Type',
+          // Finance V2 Base Payment & Sanction Recovery
+          base_payment_recovery_title: 'Base Payment Outcome Unknown',
+          base_payment_recovery_hint:
+            'This payment attempt is frozen to prevent charging the customer again. Click Verify Payment to check server evidence without re-charging.',
+          verify_payment_btn: 'Verify Payment',
+          verifying_payment: 'Verifying payment...',
+          base_payment_verified_title: 'Base Payment Verified from Server',
+          base_payment_verified_source: 'Source',
+          base_payment_verified_amount: 'Confirmed Amount',
+          base_payment_verified_time: 'Confirmed At',
+          base_payment_no_exit_auth_note:
+            'Verification confirms payment evidence only and does not open the gate. Revalidate exit eligibility separately.',
+          base_payment_unknown:
+            'No issued ticket found for this verification yet. Absence does not authorize charging again.',
+          base_payment_unpaid:
+            'No payment confirmation observed in this read. An earlier write may still commit; keep the attempt frozen.',
+          base_payment_no_charge:
+            'This ticket is free (no cash receipt). Re-check operational ticket status.',
+          base_payment_amount_mismatch:
+            'Saved amount does not match the recorded payment. Stop and reconcile with a supervisor; never guess another amount.',
+          base_payment_unverified:
+            'Payment evidence is incomplete or conflicting. Escalate to a supervisor for review.',
+          base_payment_invalid: 'Base payment verification input is invalid.',
+          base_payment_forbidden:
+            'Sign in as the original cashier at the original payment gate to verify this payment.',
+          base_payment_storage_unavailable:
+            'Could not safely persist recovery metadata before dispatching payment. Submission was prevented.',
+          base_payment_stale_quote:
+            'Displayed quote is missing, invalid, or bound to a different ticket/session. Reloading authoritative quote.',
+          base_already_paid:
+            'Base payment was already confirmed for this ticket. Refreshing ticket state.',
+          sanction_recovery_title: 'Sanction Payment Outcome Unknown',
+          sanction_recovery_hint:
+            'The original sanction payload and idempotency key are preserved. Replay only the original request without charging the customer again.',
+          replay_sanction_btn: 'Replay Original Sanction Request',
+          sanction_conflict_amount:
+            'Selected sanction amount changed. The sanction catalog has been refreshed; please review and confirm again.',
+          sanction_conflict_validity:
+            'Ticket validity date changed. Please revalidate the ticket before confirming.',
+          sanction_conflict_idempotency:
+            'Idempotency key conflict with a different sanction request. Refresh ticket state before starting a new action.',
+          sanction_already_applied:
+            'Selected sanction has already been applied to this ticket. Refreshing state.',
+          sanction_amount_positive_required:
+            'Selected sanctions must have a positive total amount.',
+          finance_v2_settlement_btn: 'Gate Settlement (Finance V2)',
         },
       };

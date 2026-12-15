@@ -45,6 +45,7 @@ export class ExitGateDevicesBlockComponent {
   @Input() cameraSnapshotLoading = false;
   @Input() cameraSnapshotDisabled = false;
   @Input() cameraSnapshotTitle = '';
+  @Input() detectedVehicleNumber = '';
   @Output() cameraSnapshotClick = new EventEmitter<void>();
 
   // Manual plate capture
@@ -87,7 +88,7 @@ export class ExitGateDevicesBlockComponent {
   }
 
   get headerVehicleNumber(): string {
-    return this.manualPlate?.trim() ?? '';
+    return this.manualPlate?.trim() || this.detectedVehicleNumber?.trim() || '';
   }
 
   get attachedVehicleImages(): {

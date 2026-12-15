@@ -1,6 +1,12 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable, of, map, catchError, throwError } from 'rxjs';
+import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
+import {
+  BasePaymentReceipt,
+  BasePaymentVerificationRequest,
+  isValidNonNegativeMoney,
+} from '../../Domain/finance/finance.models';
 
 import {
   TicketDto,
@@ -153,6 +159,27 @@ export class TicketCoreService {
       );
   }
 
+  addTicketV2(body: FormData): Observable<HttpResponse<EntryRequestResponse>> {
+    return this.http
+      .post<any>(this.endpoint('AddTicketV2'), body, { observe: 'response' })
+      .pipe(
+        map(
+          (res) =>
+            new HttpResponse<EntryRequestResponse>({
+              body: normalizeEntryRequestResponse(res.body),
+              headers: res.headers,
+              status: res.status,
+              statusText: res.statusText,
+              url: res.url ?? undefined,
+            }),
+        ),
+        catchError((err) => {
+          this.logError('POST /Ticket/AddTicketV2', err);
+          return throwError(() => err);
+        }),
+      );
+  }
+
   getEntryRequest(entryRequestId: string): Observable<EntryRequestResponse> {
     return this.http
       .get<any>(this.endpoint(`EntryRequests/${encodeURIComponent(entryRequestId)}`))
@@ -210,6 +237,86 @@ export class TicketCoreService {
       map(() => true),
       catchError((err) => {
         this.logError('POST /Ticket/CollectCashier', err);
+        return throwError(() => err);
+      }),
+    );
+  }
+
+  /**
+   * Finance V2 strict base payment confirmation.
+   * Requires authoritative non-negative decimal(18,2) expectedBasePrice (explicit 0 allowed for free tickets).
+   * Handles HTTP 204 as successful confirmation.
+   */
+  collectCashierV2(
+    ticketId: string,
+    expectedBasePrice: number,
+    skipErrorToast = true,
+  ): Observable<boolean> {
+    const trimmedTicketId = String(ticketId ?? '').trim();
+    if (!trimmedTicketId || !isValidNonNegativeMoney(expectedBasePrice)) {
+      return throwError(
+        () => new Error('CollectCashierV2 requires a valid ticketId and non-negative decimal(18,2) expectedBasePrice.'),
+      );
+    }
+
+    const body: BasePaymentVerificationRequest = {
+      ticketId: trimmedTicketId,
+      expectedBasePrice: Number(expectedBasePrice.toFixed(2)),
+    };
+    const context = skipErrorToast ? new HttpContext().set(SKIP_ERROR_TOAST, true) : undefined;
+
+    return this.http
+      .post<void>(this.endpoint('CollectCashierV2'), body, { observe: 'response', context })
+      .pipe(
+        map((res) => res.status === 204 || res.status === 200),
+        catchError((err) => {
+          this.logError('POST /Ticket/CollectCashierV2', err);
+          return throwError(() => err);
+        }),
+      );
+  }
+
+  /**
+   * Finance V2 read-only base payment recovery verification for an issued/archived ticket.
+   * Never charges, settles, recalculates, archives, extends validity, or opens a gate.
+   */
+  verifyBasePayment(
+    ticketId: string,
+    expectedBasePrice: number,
+    skipErrorToast = true,
+  ): Observable<BasePaymentReceipt> {
+    const trimmedTicketId = String(ticketId ?? '').trim();
+    if (!trimmedTicketId || !isValidNonNegativeMoney(expectedBasePrice)) {
+      return throwError(
+        () => new Error('VerifyBasePayment requires a valid ticketId and non-negative decimal(18,2) expectedBasePrice.'),
+      );
+    }
+
+    const body: BasePaymentVerificationRequest = {
+      ticketId: trimmedTicketId,
+      expectedBasePrice: Number(expectedBasePrice.toFixed(2)),
+    };
+    const context = skipErrorToast ? new HttpContext().set(SKIP_ERROR_TOAST, true) : undefined;
+
+    return this.http.post<any>(this.endpoint('VerifyBasePayment'), body, { context }).pipe(
+      map((res): BasePaymentReceipt => {
+        const rawSource = String(res?.source ?? res?.Source ?? '').trim().toLowerCase();
+        const rawMode = String(res?.pricingMode ?? res?.PricingMode ?? '').trim().toLowerCase();
+        return {
+          ticketId: String(res?.ticketId ?? res?.TicketId ?? ''),
+          status: 'Confirmed',
+          source: rawSource === 'archive' ? 'Archive' : 'Ticket',
+          amount: Number(res?.amount ?? res?.Amount ?? 0),
+          cashierId: String(res?.cashierId ?? res?.CashierId ?? ''),
+          gateId: String(res?.gateId ?? res?.GateId ?? ''),
+          paymentConfirmedAtUtc: String(
+            res?.paymentConfirmedAtUtc ?? res?.PaymentConfirmedAtUtc ?? '',
+          ),
+          pricingMode: rawMode === 'enter' || rawMode === 'entrance' ? 'Enter' : 'Exit',
+        };
+      }),
+      catchError((err) => {
+        this.logError('POST /Ticket/VerifyBasePayment', err);
         return throwError(() => err);
       }),
     );

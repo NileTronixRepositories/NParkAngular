@@ -1,0 +1,51 @@
+.fin-sup-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 36, 59, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 1055;
+}
+
+.fin-sup-dialog {
+  width: min(460px, 100%);
+  max-height: 92vh;
+  background: #f8fafc;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 56px rgba(15, 36, 59, 0.35);
+}
+
+.fin-sup-dialog--wide {
+  width: min(1140px, 100%);
+}
+
+.fin-sup-header {
+  background: linear-gradient(135deg, #0f243b 0%, #1b3b5c 100%);
+  color: #ffffff;
+  padding: 0.9rem 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fin-sup-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fin-sup-body {
+  padding: 1rem 1.15rem;
+  overflow: auto;
+}

@@ -266,6 +266,10 @@ textarea[dir='ltr'] {
   border-color: #a7f3d0;
 }
 
+.result-card--pending {
+  border-color: #fde68a;
+}
+
 .result-card--invalid {
   border-color: #fecaca;
 }
@@ -282,6 +286,11 @@ textarea[dir='ltr'] {
 .result-card--valid .result-card-header {
   background: #f0fdf4;
   border-bottom-color: #dcfce7;
+}
+
+.result-card--pending .result-card-header {
+  background: #fffbeb;
+  border-bottom-color: #fef3c7;
 }
 
 .result-card--invalid .result-card-header {
@@ -312,6 +321,11 @@ textarea[dir='ltr'] {
   color: #059669;
 }
 
+.result-card--pending .result-status-icon {
+  background: #fef3c7;
+  color: #b45309;
+}
+
 .result-card--invalid .result-status-icon {
   background: #fee2e2;
   color: #dc2626;
@@ -324,6 +338,10 @@ textarea[dir='ltr'] {
 
 .result-card--valid .result-status-title {
   color: #047857;
+}
+
+.result-card--pending .result-status-title {
+  color: #92400e;
 }
 
 .result-card--invalid .result-status-title {
@@ -474,6 +492,24 @@ textarea[dir='ltr'] {
 .result-collect-btn:disabled {
   opacity: 0.65;
   cursor: not-allowed;
+}
+
+.result-collect-amount {
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.text-amber {
+  color: #b45309;
+}
+
+.result-finance-row--due {
+  padding-top: 0.2rem;
+  border-top: 1px dashed #e2e8f0;
+  font-weight: 700;
 }
 
 .result-finance-box {

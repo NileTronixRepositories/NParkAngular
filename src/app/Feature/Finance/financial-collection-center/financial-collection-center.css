@@ -1,0 +1,13 @@
+.fin-page-header {
+  background: linear-gradient(135deg, #0f243b 0%, #1b3b5c 100%);
+  color: #ffffff;
+}
+
+.fin-header-icon {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.fin-page-header .page-subtitle {
+  color: rgba(255, 255, 255, 0.8);
+}

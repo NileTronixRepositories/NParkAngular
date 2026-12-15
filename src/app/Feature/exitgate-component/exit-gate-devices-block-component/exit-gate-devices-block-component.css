@@ -59,6 +59,10 @@
   justify-content: center;
 }
 
+.camera-snapshot-indicator {
+  cursor: pointer;
+}
+
 .camera-snapshot-btn.capture-attention:not(:disabled) {
   animation: captureBlink 1s ease-in-out infinite;
   border-color: #dc2626 !important;
@@ -116,12 +120,35 @@
   height: auto;
   aspect-ratio: 4 / 3;
   max-height: min(48vh, 420px);
+  background: linear-gradient(180deg, #f8fbff 0%, #f0f7ff 100%) !important;
+  border-color: #dbeafe !important;
 }
 
 .preview-media {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.camera-placeholder {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.camera-placeholder-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #e0f2fe;
+  color: #0284c7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  margin-inline: auto;
 }
 
 .scan-preview-modal {
@@ -437,4 +464,46 @@
 :host .btn-np-navy:hover:not(:disabled) {
   background: #0a1929 !important;
   border-color: #0a1929 !important;
+}
+
+/* Unified RTL/LTR-safe LPR plate input group (matching Entry) */
+:host .lpr-plate-group {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 100%;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+:host .lpr-plate-group:focus-within {
+  border-color: #1e40af;
+  box-shadow: 0 0 0 3px rgba(30, 64, 175, 0.12);
+}
+
+:host .lpr-plate-group > .plate-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.92rem;
+  min-height: 36px;
+}
+
+:host .lpr-plate-group > .lpr-send-btn {
+  flex: 0 0 auto;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 1rem;
+  min-width: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
 }

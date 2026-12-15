@@ -1,4 +1,5 @@
-import { HttpResponse } from '@angular/common/http';
+import { HttpResponse, provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -108,6 +109,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
 
     ticketsSvcSpy = jasmine.createSpyObj<TicketsServices>('TicketsServices', [
       'addTicket',
+      'addTicketV2',
       'getEntryRequest',
       'retryEntryRequest',
       'getTicketsForEntry',
@@ -185,6 +187,8 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
       imports: [TicketComponent],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: TicketsServices, useValue: ticketsSvcSpy },
         { provide: TicketPrintService, useValue: printSvcSpy },
         { provide: GateOperationService, useValue: gateOpSvcSpy },
@@ -215,6 +219,8 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
           useValue: {
             get: () => of({ priceType: PriceType.Entry }),
             getConfiguration: () => of({ priceType: PriceType.Entry }),
+            getOperationalConfiguration: () =>
+              of({ gateId: currentGateId, priceType: PriceType.Entry }),
           },
         },
         { provide: LocalHealthService, useValue: { checkPcHealth: () => of(true) } },
@@ -292,7 +298,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
   it('UX-PRINT-001, 002, 003, 007, 012: delays success until both QR & Receipt finish, keeps processing state & blocks duplicate clicks during slow print, then shows one consolidated success', () => {
     const addTicket$ = new Subject<HttpResponse<EntryRequestResponse>>();
     const print$ = new Subject<PrintJobExecutionResult[]>();
-    ticketsSvcSpy.addTicket.and.returnValue(addTicket$.asObservable());
+    ticketsSvcSpy.addTicketV2.and.returnValue(addTicket$.asObservable());
     printSvcSpy.printHtmlJobsDetailed.and.returnValue(print$.asObservable());
 
     // Start ticket issuance
@@ -330,7 +336,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
     // UX-PRINT-012: Repeated issuance clicks while printing must NOT create duplicate ticket
     component.onManualLprPlateChange('DUP999');
     component.createTicket();
-    expect(ticketsSvcSpy.addTicket.calls.count()).toBe(1);
+    expect(ticketsSvcSpy.addTicketV2.calls.count()).toBe(1);
 
     // Local print service completes both QR & Receipt -> ONE consolidated success notification
     print$.next([
@@ -418,7 +424,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
     component.reprintIssuedTicket();
     expect(printSvcSpy.printHtmlJobsDetailed.calls.mostRecent().args[0]).toEqual([rec1]);
     expect(component.issuanceUiState).toBe('Completed');
-    expect(ticketsSvcSpy.addTicket).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
     expect(gateOpSvcSpy.openGate).not.toHaveBeenCalled();
 
     // UX-PRINT-009: Receipt succeeds, QR fails
@@ -581,7 +587,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
 
   it('UX-PRINT-018 & UX-PRINT-019: backend issuance failure and gate ACK timeout never initiate printing or show issuance success', () => {
     // UX-PRINT-018: Backend 400 failure
-    ticketsSvcSpy.addTicket.and.returnValue(
+    ticketsSvcSpy.addTicketV2.and.returnValue(
       throwError(() => ({ status: 400, error: { detail: 'Bad pricing schema' } })),
     );
     (component as any).createNormalTicket('ERR111', false, 'schema-1');
@@ -671,7 +677,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
 
     // Ticket B starts and completes printing cleanly
     const printB$ = new Subject<PrintJobExecutionResult[]>();
-    ticketsSvcSpy.addTicket.and.returnValue(
+    ticketsSvcSpy.addTicketV2.and.returnValue(
       of(
         new HttpResponse({
           status: 200,

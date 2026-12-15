@@ -4,15 +4,39 @@ import { Observable, map } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
 import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import {
+  OperationalPricingConfiguration,
   ParkingConfigurationUpdateCommand,
   ParkingConfigurationView,
+  parseStrictOperationalPriceType,
 } from '../../Domain/parking-config/parking-config.model';
+
+export class InvalidOperationalConfigurationError extends Error {
+  readonly code = 'Configuration.InvalidOperationalPayload';
+  constructor(message = 'Operational parking configuration response is invalid.') {
+    super(message);
+    this.name = 'InvalidOperationalConfigurationError';
+  }
+}
 
 @Injectable({ providedIn: 'root' })
 export class Configurationervices {
   private base = `${environment.baseUrl}/ParkingConfiguration`;
 
   constructor(private http: HttpClient) {}
+
+  /**
+   * Operational pricing mode for EntranceCashier, ExitCashier, or gate-scoped Supervisor.
+   * Calls GET /api/ParkingConfiguration/Operational (never requires administrative Read).
+   * Strictly validates gateId and numeric priceType (0 = Entry, 1 = Exit).
+   */
+  getOperationalConfiguration(silent = true): Observable<OperationalPricingConfiguration> {
+    const options = silent
+      ? { context: new HttpContext().set(SKIP_ERROR_TOAST, true) }
+      : {};
+    return this.http.get<any>(`${this.base}/Operational`, options).pipe(
+      map((res) => this.normalizeOperationalConfiguration(res)),
+    );
+  }
 
   getConfiguration(silent = false): Observable<ParkingConfigurationView> {
     const options = silent
@@ -25,6 +49,23 @@ export class Configurationervices {
 
   updateConfig(dto: ParkingConfigurationUpdateCommand): Observable<void> {
     return this.http.post<void>(`${this.base}/Update`, dto);
+  }
+
+  private normalizeOperationalConfiguration(res: any): OperationalPricingConfiguration {
+    if (!res || typeof res !== 'object') {
+      throw new InvalidOperationalConfigurationError();
+    }
+
+    const rawGateId = res.gateId ?? res.GateId;
+    const gateId = typeof rawGateId === 'string' ? rawGateId.trim() : '';
+    const rawPriceType = res.priceType !== undefined ? res.priceType : res.PriceType;
+    const priceType = parseStrictOperationalPriceType(rawPriceType);
+
+    if (!gateId || priceType === null) {
+      throw new InvalidOperationalConfigurationError();
+    }
+
+    return { gateId, priceType };
   }
 
   private normalizeConfiguration(res: any): ParkingConfigurationView {

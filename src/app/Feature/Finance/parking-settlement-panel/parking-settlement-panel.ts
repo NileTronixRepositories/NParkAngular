@@ -1,0 +1,1213 @@
+import { CommonModule } from '@angular/common';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  OnChanges,
+  OnDestroy,
+  OnInit,
+  Output,
+  SimpleChanges,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
+import { finalize } from 'rxjs/operators';
+import {
+  EmployeeBalance,
+  FinanceOperationState,
+  FinancePaymentKey,
+  FinancePaymentLine,
+  FinanceRevenue,
+  MAX_PARKING_SETTLEMENT_ITEMS,
+  ParkingSettlementConfirmation,
+  ParkingSettlementPreview,
+  ParkingSettlementReceipt,
+  PaymentCategory,
+  PendingSettlementRecoveryRecord,
+  deriveReceiptBreakdown,
+  formatMoney,
+  isPaymentSelectableForParkingSettlement,
+  isPositiveMoney,
+  isUncertainFinanceHttpOutcome,
+  makePaymentItemKey,
+  sumMoneyAmounts,
+  validateFinanceDateRange,
+} from '../../../Domain/finance/finance.models';
+import { FinanceRequestOptions, FinanceService } from '../../../Services/Finance/finance.service';
+import { FinanceRecoveryService } from '../../../Services/Finance/finance-recovery.service';
+import { AuthService } from '../../../Services/Auth/auth-service';
+import { LanguageService } from '../../../Services/i18n/language-service';
+import { I18N_DICT } from '../../../Services/i18n/i18n.tokens';
+import { TranslatePipePipe } from '../../../Services/i18n/translate-pipe-pipe';
+import { ErrorExtractorService } from '../../../Services/Shared/error-extractor.service';
+import { ToastServices } from '../../../Services/Toster/toast-services';
+import {
+  formatBusinessDate,
+  formatUtcInCairo,
+  generateRequestId,
+} from '../../../Services/Membership/membership-date.util';
+import { FINANCE_V2_I18N } from '../finance.i18n';
+
+export type SettlementPanelTab = 'employees' | 'unsettled' | 'history';
+
+@Component({
+  selector: 'app-parking-settlement-panel',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterModule, TranslatePipePipe],
+  templateUrl: './parking-settlement-panel.html',
+  styleUrl: './parking-settlement-panel.css',
+  providers: [
+    {
+      provide: I18N_DICT,
+      useValue: FINANCE_V2_I18N,
+    },
+  ],
+})
+export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDestroy {
+  readonly lang = inject(LanguageService);
+  private readonly financeSvc = inject(FinanceService);
+  private readonly recoverySvc = inject(FinanceRecoveryService);
+  private readonly auth = inject(AuthService);
+  private readonly errorExtractor = inject(ErrorExtractorService);
+  private readonly toast = inject(ToastServices);
+
+  /** Optional temporary supervisor JWT (when launched from Entry/Exit gate modal without touching cashier auth). */
+  @Input() supervisorToken: string | null = null;
+  @Input() supervisorUserId: string | null = null;
+  @Input() supervisorName: string | null = null;
+  @Input() gateId: string | null = null;
+  @Input() gateNumber: string | number | null = null;
+  @Input() gateType: number | string | null = null;
+  @Input() compact = false;
+  @Input() canSettleParking = true;
+  @Input() canReadMemberships = false;
+  @Input() userDirectory: ReadonlyMap<string, string> = new Map();
+  @Input() gateDirectory: ReadonlyMap<string, string> = new Map();
+
+  @Output() receiptConfirmed = new EventEmitter<ParkingSettlementReceipt>();
+  @Output() reauthRequired = new EventEmitter<void>();
+
+  readonly maxSelectionItems = MAX_PARKING_SETTLEMENT_ITEMS;
+  readonly dir = computed(() => this.lang.dir());
+  readonly isRTL = computed(() => this.lang.isRTL());
+
+  // ==================== OPERATION STATE MACHINE (WP I) ====================
+  operationState = signal<FinanceOperationState>('Idle');
+  activeTab = signal<SettlementPanelTab>('employees');
+
+  // ==================== EMPLOYEES TAB ====================
+  employeesLoading = signal(false);
+  employeesError = signal<string | null>(null);
+  employees = signal<EmployeeBalance[]>([]);
+  employeesTotals = signal<FinanceRevenue | null>(null);
+  employeesPage = signal(1);
+  employeesPageSize = signal(25);
+  employeesTotalItems = signal<number | null>(null);
+  employeesTotalPages = computed(() =>
+    Math.max(1, Math.ceil((this.employeesTotalItems() ?? 0) / this.employeesPageSize())),
+  );
+  employeesVisibleSubtotal = computed(() =>
+    sumMoneyAmounts(this.employees().map((e) => e.totalAmount)),
+  );
+
+  // ==================== UNSETTLED PAYMENTS TAB ====================
+  unsettledLoading = signal(false);
+  unsettledError = signal<string | null>(null);
+  unsettledRows = signal<FinancePaymentLine[]>([]);
+  unsettledTotals = signal<FinanceRevenue | null>(null);
+  unsettledPage = signal(1);
+  unsettledPageSize = signal(25);
+  unsettledTotalItems = signal<number | null>(null);
+  unsettledTotalPages = computed(() =>
+    Math.max(1, Math.ceil((this.unsettledTotalItems() ?? 0) / this.unsettledPageSize())),
+  );
+  unsettledVisibleSubtotal = computed(() =>
+    sumMoneyAmounts(this.unsettledRows().map((r) => r.amount)),
+  );
+
+  // Filters (default to ALL outstanding dates per WP G)
+  filterEmployeeUserId = signal<string>('');
+  filterCategory = signal<PaymentCategory | ''>('');
+  filterFrom = signal<string>('');
+  filterTo = signal<string>('');
+
+  // ==================== CROSS-PAGE SELECTION (WP H) ====================
+  selectedEmployeeId = signal<string | null>(null);
+  selectedEmployeeGateId = signal<string | null>(null);
+  selectedKeysMap = signal<Map<string, FinancePaymentKey>>(new Map());
+  selectedCount = computed(() => this.selectedKeysMap().size);
+  selectedKeysList = computed(() => Array.from(this.selectedKeysMap().values()));
+  hasSelection = computed(() => this.selectedCount() > 0);
+
+  // ==================== PREVIEW & CONFIRMATION (WP H) ====================
+  previewLoading = signal(false);
+  previewError = signal<string | null>(null);
+  previewResult = signal<ParkingSettlementPreview | null>(null);
+  showPreviewModal = signal(false);
+  physicalHandoverConfirmed = signal(false);
+  submittingSettlement = signal(false);
+  confirmationError = signal<string | null>(null);
+  private activeConfirmationRequestId: string | null = null;
+  private previewRequestSeq = 0;
+
+  // ==================== RECOVERY & RECEIPT (WP I) ====================
+  pendingRecovery = signal<PendingSettlementRecoveryRecord | null>(null);
+  checkingPendingRequest = signal(false);
+  recoveryInfoMessage = signal<string | null>(null);
+  confirmedReceipt = signal<ParkingSettlementReceipt | null>(null);
+  showReceiptModal = signal(false);
+
+  // ==================== HISTORY TAB (WP I) ====================
+  historyLoading = signal(false);
+  historyError = signal<string | null>(null);
+  historyRows = signal<ParkingSettlementReceipt[]>([]);
+  historyTotalAmount = signal<number | null>(null);
+  historyTransactionCount = signal<number | null>(null);
+  historyPage = signal(1);
+  historyPageSize = signal(25);
+  historyTotalItems = signal<number | null>(null);
+  historyTotalPages = computed(() =>
+    Math.max(1, Math.ceil((this.historyTotalItems() ?? 0) / this.historyPageSize())),
+  );
+  historyFrom = signal<string>('');
+  historyTo = signal<string>('');
+  historyEmployeeUserId = signal<string>('');
+  detailReceipt = signal<ParkingSettlementReceipt | null>(null);
+  detailLoading = signal(false);
+
+  private activeContextVersion = 0;
+  private employeesSub?: Subscription;
+  private unsettledSub?: Subscription;
+  private previewSub?: Subscription;
+  private historySub?: Subscription;
+  private detailSub?: Subscription;
+
+  // ==================== COMPUTED HELPERS ====================
+
+  effectiveSupervisorUserId(): string {
+    if (this.supervisorToken) {
+      return String(this.supervisorUserId ?? '').trim();
+    }
+    return String(this.auth.userId || this.auth.userName || '').trim();
+  }
+
+  effectiveGateId(): string {
+    if (this.supervisorToken) {
+      return String(this.gateId ?? '').trim();
+    }
+    return String(this.gateId ?? this.auth.getGateId() ?? '').trim();
+  }
+
+  get canSubmitParkingSettlement(): boolean {
+    if (!this.canSettleParking) return false;
+    if (this.supervisorToken) {
+      return !!this.effectiveSupervisorUserId() && !!this.effectiveGateId();
+    }
+    return (
+      this.auth.isSupervisor &&
+      this.auth.hasPermission('CollectTickets') &&
+      !!this.effectiveGateId()
+    );
+  }
+
+  get isSelectionFrozen(): boolean {
+    return (
+      !!this.pendingRecovery() ||
+      this.submittingSettlement() ||
+      this.operationState() === 'OutcomeUnknown' ||
+      this.operationState() === 'Submitting'
+    );
+  }
+
+  get canConfirmPreview(): boolean {
+    const preview = this.previewResult();
+    return (
+      !!preview &&
+      preview.eligible &&
+      isPositiveMoney(preview.totalAmount) &&
+      this.physicalHandoverConfirmed() &&
+      !this.submittingSettlement() &&
+      !this.pendingRecovery()
+    );
+  }
+
+  get activeScopeOptions(): FinanceRequestOptions {
+    return {
+      token: this.supervisorToken || undefined,
+      skipErrorToast: true,
+    };
+  }
+
+  t(key: string): string {
+    return this.lang.translate(FINANCE_V2_I18N, key);
+  }
+
+  ngOnInit(): void {
+    this.onScopeChanged();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      changes['supervisorToken'] ||
+      changes['supervisorUserId'] ||
+      changes['gateId']
+    ) {
+      if (
+        !changes['supervisorToken']?.firstChange ||
+        !changes['supervisorUserId']?.firstChange ||
+        !changes['gateId']?.firstChange
+      ) {
+        this.onScopeChanged();
+      }
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.cancelInFlightReads();
+  }
+
+  // ==================== SCOPE LIFECYCLE ====================
+
+  private onScopeChanged(): void {
+    this.activeContextVersion += 1;
+    this.cancelInFlightReads();
+    this.clearSelectionAndPreview();
+    this.confirmedReceipt.set(null);
+    this.showReceiptModal.set(false);
+    this.detailReceipt.set(null);
+    this.recoveryInfoMessage.set(null);
+    this.restorePendingSettlementForCurrentScope();
+    this.loadEmployees();
+  }
+
+  private cancelInFlightReads(): void {
+    this.employeesSub?.unsubscribe();
+    this.unsettledSub?.unsubscribe();
+    this.previewSub?.unsubscribe();
+    this.historySub?.unsubscribe();
+    this.detailSub?.unsubscribe();
+  }
+
+  private restorePendingSettlementForCurrentScope(): void {
+    const actorId = this.effectiveSupervisorUserId();
+    const gateId = this.effectiveGateId();
+    if (!actorId || !gateId) {
+      this.pendingRecovery.set(null);
+      this.operationState.set('Idle');
+      return;
+    }
+
+    const pendingList = this.recoverySvc.getPendingSettlementsForScope({ actorId, gateId });
+    const latest = pendingList[pendingList.length - 1] ?? null;
+    this.pendingRecovery.set(latest);
+
+    if (latest) {
+      this.operationState.set('OutcomeUnknown');
+      // Freeze the original selection visually for transparency
+      this.selectedEmployeeId.set(latest.employeeUserId);
+      this.selectedEmployeeGateId.set(latest.gateId);
+      const frozenMap = new Map<string, FinancePaymentKey>();
+      for (const item of latest.items) {
+        frozenMap.set(makePaymentItemKey(item.category, item.sourceRecordId), item);
+      }
+      this.selectedKeysMap.set(frozenMap);
+    } else {
+      this.operationState.set('Idle');
+    }
+  }
+
+  // ==================== TAB NAVIGATION ====================
+
+  switchTab(tab: SettlementPanelTab): void {
+    if (tab === 'history' && !this.canSubmitParkingSettlement) return;
+    this.activeTab.set(tab);
+    if (tab === 'employees') {
+      this.loadEmployees();
+    } else if (tab === 'unsettled') {
+      this.loadUnsettled();
+    } else if (tab === 'history') {
+      this.loadHistory();
+    }
+  }
+
+  // ==================== EMPLOYEES TAB ====================
+
+  loadEmployees(): void {
+    const range = validateFinanceDateRange(this.filterFrom(), this.filterTo());
+    if (!range.valid) {
+      this.toast.warn(this.t('invalidDateRange'));
+      return;
+    }
+
+    this.employeesSub?.unsubscribe();
+    const ctxVer = this.activeContextVersion;
+    this.employeesLoading.set(true);
+    this.employeesError.set(null);
+
+    this.employeesSub = this.financeSvc
+      .getEmployeeBalances(
+        {
+          employeeUserId: this.filterEmployeeUserId().trim() || undefined,
+          gateId: this.effectiveGateId() || undefined,
+          category: this.filterCategory() || undefined,
+          from: this.filterFrom().trim() || undefined,
+          to: this.filterTo().trim() || undefined,
+          pageNumber: this.employeesPage(),
+          pageSize: this.employeesPageSize(),
+        },
+        this.activeScopeOptions,
+      )
+      .pipe(
+        finalize(() => {
+          if (ctxVer === this.activeContextVersion) {
+            this.employeesLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (page) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.employees.set(page.data);
+          this.employeesTotals.set(page.totals);
+          this.employeesTotalItems.set(page.totalItems);
+        },
+        error: (err) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.employees.set([]);
+          this.employeesTotals.set(null);
+          this.employeesTotalItems.set(null);
+          this.employeesError.set(this.extractReadableError(err));
+          this.checkReauthNeeded(err);
+        },
+      });
+  }
+
+  inspectEmployee(row: EmployeeBalance): void {
+    if (this.isSelectionFrozen) return;
+    if (!row.employeeUserId || !row.gateId) return;
+
+    this.filterEmployeeUserId.set(row.employeeUserId);
+    this.unsettledPage.set(1);
+
+    if (
+      this.selectedEmployeeId() &&
+      this.selectedEmployeeId()!.toLowerCase() !== row.employeeUserId.toLowerCase()
+    ) {
+      this.clearSelectionAndPreview();
+    }
+
+    this.selectedEmployeeId.set(row.employeeUserId);
+    this.selectedEmployeeGateId.set(row.gateId);
+    this.activeTab.set('unsettled');
+    this.operationState.set('Reviewing');
+    this.loadUnsettled();
+  }
+
+  canInspectEmployeeForParking(row: EmployeeBalance): boolean {
+    if (!row.employeeUserId || !row.gateId) return false;
+    return row.baseCount > 0 || row.sanctionCount > 0;
+  }
+
+  onEmployeesPageChange(nextPage: number): void {
+    if (nextPage < 1 || nextPage > this.employeesTotalPages()) return;
+    this.employeesPage.set(nextPage);
+    this.loadEmployees();
+  }
+
+  // ==================== UNSETTLED PAYMENTS TAB ====================
+
+  loadUnsettled(): void {
+    const range = validateFinanceDateRange(this.filterFrom(), this.filterTo());
+    if (!range.valid) {
+      this.toast.warn(this.t('invalidDateRange'));
+      return;
+    }
+
+    this.unsettledSub?.unsubscribe();
+    const ctxVer = this.activeContextVersion;
+    this.unsettledLoading.set(true);
+    this.unsettledError.set(null);
+
+    this.unsettledSub = this.financeSvc
+      .getUnsettledPayments(
+        {
+          employeeUserId: this.filterEmployeeUserId().trim() || undefined,
+          gateId: this.effectiveGateId() || undefined,
+          category: this.filterCategory() || undefined,
+          from: this.filterFrom().trim() || undefined,
+          to: this.filterTo().trim() || undefined,
+          pageNumber: this.unsettledPage(),
+          pageSize: this.unsettledPageSize(),
+        },
+        this.activeScopeOptions,
+      )
+      .pipe(
+        finalize(() => {
+          if (ctxVer === this.activeContextVersion) {
+            this.unsettledLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (page) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.unsettledRows.set(page.data);
+          this.unsettledTotals.set(page.totals);
+          this.unsettledTotalItems.set(page.totalItems);
+        },
+        error: (err) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.unsettledRows.set([]);
+          this.unsettledTotals.set(null);
+          this.unsettledTotalItems.set(null);
+          this.unsettledError.set(this.extractReadableError(err));
+          this.checkReauthNeeded(err);
+        },
+      });
+  }
+
+  applyUnsettledFilters(): void {
+    this.employeesPage.set(1);
+    this.unsettledPage.set(1);
+    if (this.activeTab() === 'employees') {
+      this.loadEmployees();
+    } else {
+      this.loadUnsettled();
+    }
+  }
+
+  clearUnsettledFilters(): void {
+    this.filterEmployeeUserId.set('');
+    this.filterCategory.set('');
+    this.filterFrom.set('');
+    this.filterTo.set('');
+    this.employeesPage.set(1);
+    this.unsettledPage.set(1);
+    if (this.activeTab() === 'employees') {
+      this.loadEmployees();
+    } else {
+      this.loadUnsettled();
+    }
+  }
+
+  onUnsettledPageChange(nextPage: number): void {
+    if (nextPage < 1 || nextPage > this.unsettledTotalPages()) return;
+    this.unsettledPage.set(nextPage);
+    this.loadUnsettled();
+  }
+
+  onPageSizeChange(size: number): void {
+    const clamped = Math.min(100, Math.max(1, Number(size) || 25));
+    this.employeesPageSize.set(clamped);
+    this.unsettledPageSize.set(clamped);
+    this.historyPageSize.set(clamped);
+    this.employeesPage.set(1);
+    this.unsettledPage.set(1);
+    this.historyPage.set(1);
+    if (this.activeTab() === 'employees') this.loadEmployees();
+    else if (this.activeTab() === 'unsettled') this.loadUnsettled();
+    else this.loadHistory();
+  }
+
+  // ==================== CROSS-PAGE SELECTION (WP H) ====================
+
+  isRowSelectable(row: FinancePaymentLine): boolean {
+    if (!this.canSubmitParkingSettlement || this.isSelectionFrozen) return false;
+    const activeGate = this.effectiveGateId() || this.selectedEmployeeGateId();
+    return isPaymentSelectableForParkingSettlement(
+      row,
+      this.selectedCount() > 0 ? this.selectedEmployeeId() : null,
+      activeGate || null,
+    );
+  }
+
+  isRowSelected(row: FinancePaymentLine): boolean {
+    const key = makePaymentItemKey(row.category, row.sourceRecordId);
+    return this.selectedKeysMap().has(key);
+  }
+
+  toggleRowSelection(row: FinancePaymentLine): void {
+    if (this.isSelectionFrozen || !this.canSubmitParkingSettlement) return;
+    if (row.category === 'Membership') return;
+
+    const mapKey = makePaymentItemKey(row.category, row.sourceRecordId);
+    const next = new Map(this.selectedKeysMap());
+
+    if (next.has(mapKey)) {
+      next.delete(mapKey);
+      this.selectedKeysMap.set(next);
+      if (next.size === 0) {
+        this.selectedEmployeeId.set(null);
+        this.selectedEmployeeGateId.set(null);
+        this.operationState.set('Idle');
+      } else {
+        this.operationState.set('Reviewing');
+      }
+      this.invalidatePreview();
+      return;
+    }
+
+    if (!this.isRowSelectable(row)) {
+      if (
+        this.selectedCount() > 0 &&
+        row.employeeUserId &&
+        this.selectedEmployeeId() &&
+        row.employeeUserId.toLowerCase() !== this.selectedEmployeeId()!.toLowerCase()
+      ) {
+        this.toast.warn(this.t('singleEmployeeGateHint'));
+      }
+      return;
+    }
+
+    if (next.size >= this.maxSelectionItems) {
+      this.toast.warn(this.t('maxSelectionWarning'));
+      return;
+    }
+
+    if (next.size === 0) {
+      this.selectedEmployeeId.set(row.employeeUserId);
+      this.selectedEmployeeGateId.set(row.gateId);
+    }
+
+    next.set(mapKey, {
+      category: row.category,
+      sourceRecordId: row.sourceRecordId,
+    });
+    this.selectedKeysMap.set(next);
+    this.operationState.set('Reviewing');
+    this.invalidatePreview();
+  }
+
+  selectEligibleOnCurrentPage(): void {
+    if (this.isSelectionFrozen || !this.canSubmitParkingSettlement) return;
+    const rows = this.unsettledRows();
+    const next = new Map(this.selectedKeysMap());
+    let targetEmployee = this.selectedEmployeeId();
+    let targetGate = this.selectedEmployeeGateId() || this.effectiveGateId();
+
+    for (const row of rows) {
+      if (next.size >= this.maxSelectionItems) {
+        this.toast.warn(this.t('maxSelectionWarning'));
+        break;
+      }
+      if (
+        !isPaymentSelectableForParkingSettlement(row, targetEmployee, targetGate || null)
+      ) {
+        continue;
+      }
+      if (!targetEmployee) {
+        targetEmployee = row.employeeUserId;
+        targetGate = row.gateId ?? targetGate;
+      }
+      const key = makePaymentItemKey(row.category, row.sourceRecordId);
+      if (!next.has(key) && (row.category === 'Base' || row.category === 'Sanction')) {
+        next.set(key, { category: row.category, sourceRecordId: row.sourceRecordId });
+      }
+    }
+
+    if (next.size > 0) {
+      this.selectedEmployeeId.set(targetEmployee);
+      this.selectedEmployeeGateId.set(targetGate || null);
+      this.selectedKeysMap.set(next);
+      this.operationState.set('Reviewing');
+      this.invalidatePreview();
+    }
+  }
+
+  clearSelectionAndPreview(): void {
+    if (this.isSelectionFrozen) return;
+    this.selectedKeysMap.set(new Map());
+    this.selectedEmployeeId.set(null);
+    this.selectedEmployeeGateId.set(null);
+    this.invalidatePreview();
+    this.operationState.set('Idle');
+  }
+
+  private invalidatePreview(): void {
+    this.previewRequestSeq += 1;
+    this.previewSub?.unsubscribe();
+    this.previewLoading.set(false);
+    this.previewResult.set(null);
+    this.previewError.set(null);
+    this.showPreviewModal.set(false);
+    this.physicalHandoverConfirmed.set(false);
+    this.confirmationError.set(null);
+    this.activeConfirmationRequestId = null;
+  }
+
+  // ==================== PREVIEW SETTLEMENT (WP H) ====================
+
+  requestPreview(): void {
+    if (this.isSelectionFrozen || !this.canSubmitParkingSettlement) return;
+
+    const employeeUserId = this.selectedEmployeeId()?.trim();
+    const items = this.selectedKeysList();
+    if (!employeeUserId || items.length === 0) return;
+
+    if (items.length > this.maxSelectionItems) {
+      this.toast.warn(this.t('maxSelectionWarning'));
+      return;
+    }
+
+    // Never allow Membership in parking settlement payload
+    if (items.some((i) => i.category !== 'Base' && i.category !== 'Sanction')) {
+      this.toast.error(this.t('membershipSeparateNote'));
+      return;
+    }
+
+    this.previewSub?.unsubscribe();
+    const reqSeq = ++this.previewRequestSeq;
+    const ctxVer = this.activeContextVersion;
+
+    this.previewLoading.set(true);
+    this.previewError.set(null);
+    this.previewResult.set(null);
+    this.physicalHandoverConfirmed.set(false);
+    this.confirmationError.set(null);
+    this.activeConfirmationRequestId = null;
+    this.operationState.set('Previewing');
+    this.showPreviewModal.set(true);
+
+    this.previewSub = this.financeSvc
+      .previewSettlement({ employeeUserId, items }, this.activeScopeOptions)
+      .pipe(
+        finalize(() => {
+          if (reqSeq === this.previewRequestSeq && ctxVer === this.activeContextVersion) {
+            this.previewLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (preview) => {
+          // Discard outdated preview responses!
+          if (reqSeq !== this.previewRequestSeq || ctxVer !== this.activeContextVersion) {
+            return;
+          }
+          this.previewResult.set(preview);
+          this.operationState.set(preview.eligible ? 'AwaitingConfirmation' : 'DefinitivelyRejected');
+        },
+        error: (err) => {
+          if (reqSeq !== this.previewRequestSeq || ctxVer !== this.activeContextVersion) {
+            return;
+          }
+          this.previewError.set(this.extractReadableError(err));
+          this.operationState.set('DefinitivelyRejected');
+          this.checkReauthNeeded(err);
+        },
+      });
+  }
+
+  closePreviewModal(): void {
+    if (this.submittingSettlement()) return;
+    this.showPreviewModal.set(false);
+    this.physicalHandoverConfirmed.set(false);
+    this.confirmationError.set(null);
+    if (!this.pendingRecovery()) {
+      this.operationState.set(this.hasSelection() ? 'Reviewing' : 'Idle');
+    }
+  }
+
+  // ==================== CONFIRM SETTLEMENT (WP H & I) ====================
+
+  confirmSettlement(): void {
+    const preview = this.previewResult();
+    if (!this.canConfirmPreview || !preview) return;
+
+    const supervisorUserId = this.effectiveSupervisorUserId();
+    const gateId = preview.gateId || this.effectiveGateId();
+    const items = this.selectedKeysList();
+
+    if (!supervisorUserId || !gateId || !items.length) {
+      this.confirmationError.set(this.t('unauthorizedError'));
+      return;
+    }
+
+    // Generate requestId ONCE per confirmation attempt and persist BEFORE HTTP dispatch
+    const requestId = this.activeConfirmationRequestId ?? generateRequestId();
+    this.activeConfirmationRequestId = requestId;
+
+    const payload: ParkingSettlementConfirmation = {
+      requestId,
+      employeeUserId: preview.employeeUserId,
+      items,
+      expectedTotalAmount: Number(preview.totalAmount.toFixed(2)),
+    };
+
+    this.dispatchSettlementConfirmation(payload, supervisorUserId, gateId);
+  }
+
+  private dispatchSettlementConfirmation(
+    payload: ParkingSettlementConfirmation,
+    supervisorUserId: string,
+    gateId: string,
+  ): void {
+    if (this.submittingSettlement()) return;
+
+    const persisted = this.recoverySvc.savePendingSettlement({
+      requestId: payload.requestId,
+      employeeUserId: payload.employeeUserId,
+      gateId,
+      supervisorUserId,
+      items: payload.items,
+      expectedTotalAmount: payload.expectedTotalAmount,
+      status: 'Submitting',
+    });
+
+    if (!persisted) {
+      this.confirmationError.set(this.t('storageFailedError'));
+      this.toast.error(this.t('storageFailedError'));
+      return;
+    }
+
+    const ctxVer = this.activeContextVersion;
+    this.submittingSettlement.set(true);
+    this.confirmationError.set(null);
+    this.recoveryInfoMessage.set(null);
+    this.operationState.set('Submitting');
+
+    this.financeSvc
+      .confirmSettlement(payload, this.activeScopeOptions)
+      .pipe(
+        finalize(() => {
+          this.submittingSettlement.set(false);
+        }),
+      )
+      .subscribe({
+        next: (receipt) => {
+          this.recoverySvc.clearPendingSettlement(
+            { actorId: supervisorUserId, gateId },
+            payload.requestId,
+          );
+          if (ctxVer !== this.activeContextVersion) return;
+
+          this.pendingRecovery.set(null);
+          this.activeConfirmationRequestId = null;
+          this.showPreviewModal.set(false);
+          this.physicalHandoverConfirmed.set(false);
+          this.previewResult.set(null);
+          this.selectedKeysMap.set(new Map());
+          this.selectedEmployeeId.set(null);
+          this.selectedEmployeeGateId.set(null);
+          this.confirmedReceipt.set(receipt);
+          this.showReceiptModal.set(true);
+          this.operationState.set('Confirmed');
+
+          this.toast.success(this.t('receiptTitle'));
+          this.receiptConfirmed.emit(receipt);
+
+          // Refresh authoritative balances and history
+          this.loadEmployees();
+          this.loadUnsettled();
+          if (this.canSubmitParkingSettlement) {
+            this.loadHistory();
+          }
+        },
+        error: (err) => {
+          this.handleSettlementConfirmationError(err, payload, supervisorUserId, gateId, ctxVer);
+        },
+      });
+  }
+
+  private handleSettlementConfirmationError(
+    err: any,
+    payload: ParkingSettlementConfirmation,
+    supervisorUserId: string,
+    gateId: string,
+    ctxVer: number,
+  ): void {
+    const status = Number(err?.status ?? 0);
+    const codes = this.errorExtractor.extractErrorCodes(err);
+    const primaryCode = codes[0] ?? null;
+
+    // 1. Finance.RequestConflict -> STOP, investigate original request, NEVER auto-submit new UUID
+    if (codes.includes('Finance.RequestConflict')) {
+      const msg = this.errorExtractor.extractErrorMessage(err, this.t('requestConflictDesc'));
+      this.recoverySvc.savePendingSettlement({
+        requestId: payload.requestId,
+        employeeUserId: payload.employeeUserId,
+        gateId,
+        supervisorUserId,
+        items: payload.items,
+        expectedTotalAmount: payload.expectedTotalAmount,
+        status: 'RequestConflict',
+        lastErrorCode: 'Finance.RequestConflict',
+        lastErrorMessage: msg,
+      });
+      if (ctxVer === this.activeContextVersion) {
+        this.pendingRecovery.set(
+          this.recoverySvc.getPendingSettlementsForScope({ actorId: supervisorUserId, gateId }).find(
+            (r) => r.requestId === payload.requestId,
+          ) ?? null,
+        );
+        this.showPreviewModal.set(false);
+        this.operationState.set('OutcomeUnknown');
+        this.confirmationError.set(msg);
+        this.toast.error(this.t('requestConflictTitle'));
+      }
+      return;
+    }
+
+    // 2. Uncertain HTTP / 429 / 5xx / timeout / 401 / 403 -> OutcomeUnknown, freeze original request
+    if (isUncertainFinanceHttpOutcome(err) || status === 401 || status === 403) {
+      const msg = this.errorExtractor.extractErrorMessage(err, this.t('outcomeUnknownDesc'));
+      this.recoverySvc.savePendingSettlement({
+        requestId: payload.requestId,
+        employeeUserId: payload.employeeUserId,
+        gateId,
+        supervisorUserId,
+        items: payload.items,
+        expectedTotalAmount: payload.expectedTotalAmount,
+        status: 'OutcomeUnknown',
+        lastErrorCode: primaryCode,
+        lastErrorMessage: msg,
+      });
+      if (ctxVer === this.activeContextVersion) {
+        this.pendingRecovery.set(
+          this.recoverySvc.getPendingSettlementsForScope({ actorId: supervisorUserId, gateId }).find(
+            (r) => r.requestId === payload.requestId,
+          ) ?? null,
+        );
+        this.showPreviewModal.set(false);
+        this.operationState.set('OutcomeUnknown');
+        this.confirmationError.set(msg);
+        this.toast.warn(this.t('outcomeUnknownTitle'));
+        this.checkReauthNeeded(err);
+      }
+      return;
+    }
+
+    // 3. Definitive atomic 4xx rejection (Unavailable / AlreadySettled / TotalChanged / SelectionChanged / 422 / 400)
+    // Batch failed as a whole — NEVER show partial success; clear pending record, invalidate preview, refresh balances
+    this.recoverySvc.clearPendingSettlement(
+      { actorId: supervisorUserId, gateId },
+      payload.requestId,
+    );
+    if (ctxVer !== this.activeContextVersion) return;
+
+    this.pendingRecovery.set(null);
+    this.activeConfirmationRequestId = null;
+    this.physicalHandoverConfirmed.set(false);
+    this.operationState.set('DefinitivelyRejected');
+
+    const msg = this.errorExtractor.extractErrorMessage(err, this.t('batchRejectedAtomicNote'));
+    this.confirmationError.set(msg);
+    this.toast.error(msg);
+
+    if (
+      codes.includes('Finance.Unavailable') ||
+      codes.includes('Finance.AlreadySettled') ||
+      codes.includes('Finance.TotalChanged') ||
+      codes.includes('Finance.SelectionChanged')
+    ) {
+      this.previewResult.set(null);
+      this.loadEmployees();
+      this.loadUnsettled();
+    }
+  }
+
+  // ==================== SETTLEMENT RECOVERY ACTIONS (WP I) ====================
+
+  checkPendingSettlementByRequestId(): void {
+    const pending = this.pendingRecovery();
+    if (!pending || this.checkingPendingRequest() || this.submittingSettlement()) return;
+
+    const supervisorUserId = this.effectiveSupervisorUserId();
+    const gateId = this.effectiveGateId();
+    if (!supervisorUserId || !gateId) {
+      this.reauthRequired.emit();
+      return;
+    }
+
+    const ctxVer = this.activeContextVersion;
+    this.checkingPendingRequest.set(true);
+    this.recoveryInfoMessage.set(null);
+
+    this.financeSvc
+      .getSettlementByRequestId(pending.requestId, this.activeScopeOptions)
+      .pipe(
+        finalize(() => {
+          if (ctxVer === this.activeContextVersion) {
+            this.checkingPendingRequest.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (receipt) => {
+          this.recoverySvc.clearPendingSettlement(
+            { actorId: supervisorUserId, gateId },
+            pending.requestId,
+          );
+          if (ctxVer !== this.activeContextVersion) return;
+
+          this.pendingRecovery.set(null);
+          this.selectedKeysMap.set(new Map());
+          this.selectedEmployeeId.set(null);
+          this.selectedEmployeeGateId.set(null);
+          this.confirmedReceipt.set(receipt);
+          this.showReceiptModal.set(true);
+          this.operationState.set('Confirmed');
+          this.toast.success(this.t('receiptTitle'));
+          this.receiptConfirmed.emit(receipt);
+          this.loadEmployees();
+          this.loadUnsettled();
+          this.loadHistory();
+        },
+        error: (err) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          const status = Number(err?.status ?? 0);
+          if (status === 404) {
+            // A 404 is NOT proof of failure; keep frozen and guide supervisor to exact replay
+            this.recoveryInfoMessage.set(this.t('byRequestNotFoundHint'));
+            this.toast.warn(this.t('byRequestNotFoundHint'));
+            return;
+          }
+          const msg = this.extractReadableError(err);
+          this.recoveryInfoMessage.set(msg);
+          this.toast.error(msg);
+          this.checkReauthNeeded(err);
+        },
+      });
+  }
+
+  replayPendingSettlement(): void {
+    const pending = this.pendingRecovery();
+    if (!pending || this.submittingSettlement() || pending.status === 'RequestConflict') return;
+
+    const supervisorUserId = this.effectiveSupervisorUserId();
+    const gateId = this.effectiveGateId();
+    if (
+      !supervisorUserId ||
+      !gateId ||
+      supervisorUserId.toLowerCase() !== pending.supervisorUserId.toLowerCase() ||
+      gateId.toLowerCase() !== pending.gateId.toLowerCase()
+    ) {
+      this.toast.error(this.t('unauthorizedError'));
+      this.reauthRequired.emit();
+      return;
+    }
+
+    // Exact replay ONLY with original requestId, original employeeUserId, original items, original expectedTotalAmount
+    const replayPayload: ParkingSettlementConfirmation = {
+      requestId: pending.requestId,
+      employeeUserId: pending.employeeUserId,
+      items: pending.items.map((i) => ({ category: i.category, sourceRecordId: i.sourceRecordId })),
+      expectedTotalAmount: pending.expectedTotalAmount,
+    };
+
+    this.dispatchSettlementConfirmation(replayPayload, supervisorUserId, pending.gateId);
+  }
+
+  dismissConflictAfterInvestigation(): void {
+    const pending = this.pendingRecovery();
+    if (!pending || pending.status !== 'RequestConflict' || this.submittingSettlement()) return;
+
+    this.recoverySvc.clearPendingSettlement(
+      { actorId: this.effectiveSupervisorUserId(), gateId: this.effectiveGateId() },
+      pending.requestId,
+    );
+    this.pendingRecovery.set(null);
+    this.clearSelectionAndPreview();
+    this.loadEmployees();
+    this.loadUnsettled();
+  }
+
+  closeReceiptModal(): void {
+    this.showReceiptModal.set(false);
+  }
+
+  // ==================== SETTLEMENT HISTORY TAB (WP I) ====================
+
+  loadHistory(): void {
+    if (!this.canSubmitParkingSettlement) return;
+    const range = validateFinanceDateRange(this.historyFrom(), this.historyTo());
+    if (!range.valid) {
+      this.toast.warn(this.t('invalidDateRange'));
+      return;
+    }
+
+    this.historySub?.unsubscribe();
+    const ctxVer = this.activeContextVersion;
+    this.historyLoading.set(true);
+    this.historyError.set(null);
+
+    this.historySub = this.financeSvc
+      .getSettlements(
+        {
+          employeeUserId: this.historyEmployeeUserId().trim() || undefined,
+          from: this.historyFrom().trim() || undefined,
+          to: this.historyTo().trim() || undefined,
+          pageNumber: this.historyPage(),
+          pageSize: this.historyPageSize(),
+        },
+        this.activeScopeOptions,
+      )
+      .pipe(
+        finalize(() => {
+          if (ctxVer === this.activeContextVersion) {
+            this.historyLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.historyRows.set(res.data);
+          this.historyTotalAmount.set(res.totalAmount);
+          this.historyTransactionCount.set(res.transactionCount);
+          this.historyTotalItems.set(res.totalItems);
+        },
+        error: (err) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.historyRows.set([]);
+          this.historyTotalAmount.set(null);
+          this.historyTransactionCount.set(null);
+          this.historyTotalItems.set(null);
+          this.historyError.set(this.extractReadableError(err));
+          this.checkReauthNeeded(err);
+        },
+      });
+  }
+
+  openHistoryDetails(settlementId: string): void {
+    if (!settlementId || !this.canSubmitParkingSettlement) return;
+    this.detailSub?.unsubscribe();
+    const ctxVer = this.activeContextVersion;
+    this.detailLoading.set(true);
+    this.detailReceipt.set(null);
+
+    this.detailSub = this.financeSvc
+      .getSettlementById(settlementId, this.activeScopeOptions)
+      .pipe(
+        finalize(() => {
+          if (ctxVer === this.activeContextVersion) {
+            this.detailLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (receipt) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.detailReceipt.set(receipt);
+        },
+        error: (err) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.toast.error(this.extractReadableError(err));
+        },
+      });
+  }
+
+  closeHistoryDetails(): void {
+    this.detailReceipt.set(null);
+  }
+
+  onHistoryPageChange(nextPage: number): void {
+    if (nextPage < 1 || nextPage > this.historyTotalPages()) return;
+    this.historyPage.set(nextPage);
+    this.loadHistory();
+  }
+
+  // ==================== DISPLAY FORMATTERS ====================
+
+  formatMoneyValue(amount: number | null | undefined): string {
+    if (amount === null || amount === undefined) return this.t('unavailableValue');
+    return `${formatMoney(amount)} ${this.t('egp')}`;
+  }
+
+  formatDate(dateOnly: string | null | undefined): string {
+    return formatBusinessDate(dateOnly);
+  }
+
+  formatUtc(utcIso: string | null | undefined): string {
+    return formatUtcInCairo(utcIso, true);
+  }
+
+  employeeLabel(userId: string | null | undefined): string {
+    if (!userId) return this.t('unknownAttribution');
+    const lookup = this.userDirectory.get(userId.toLowerCase());
+    return lookup || userId;
+  }
+
+  gateLabel(gateId: string | null | undefined, category?: PaymentCategory): string {
+    if (!gateId) {
+      return category === 'Membership' ? this.t('officeScope') : this.t('unknownGate');
+    }
+    const lookup = this.gateDirectory.get(gateId.toLowerCase());
+    return lookup || gateId;
+  }
+
+  categoryLabel(category: PaymentCategory): string {
+    if (category === 'Base') return this.t('catBase');
+    if (category === 'Sanction') return this.t('catSanction');
+    return this.t('catMembership');
+  }
+
+  sourceLabel(source: string): string {
+    switch (source) {
+      case 'PendingEntry':
+      case 'PendingEntryPayment':
+        return this.t('srcPendingEntry');
+      case 'Ticket':
+        return this.t('srcTicket');
+      case 'Archive':
+      case 'TicketArchive':
+        return this.t('srcArchive');
+      case 'Sanction':
+      case 'TicketExceedTransaction':
+        return this.t('srcSanction');
+      case 'Membership':
+        return this.t('srcMembership');
+      default:
+        return source;
+    }
+  }
+
+  pricingModeLabel(mode: string | null | undefined): string {
+    if (mode === 'Enter') return this.t('modeEnter');
+    if (mode === 'Exit') return this.t('modeExit');
+    return '—';
+  }
+
+  receiptBreakdown(receipt: ParkingSettlementReceipt | null) {
+    return deriveReceiptBreakdown(receipt);
+  }
+
+  operationStateLabel(): string {
+    switch (this.operationState()) {
+      case 'Idle':
+        return this.t('stateIdle');
+      case 'Reviewing':
+        return this.t('stateReviewing');
+      case 'Previewing':
+        return this.t('statePreviewing');
+      case 'AwaitingConfirmation':
+        return this.t('stateAwaitingConfirmation');
+      case 'Submitting':
+        return this.t('stateSubmitting');
+      case 'Confirmed':
+        return this.t('stateConfirmed');
+      case 'DefinitivelyRejected':
+        return this.t('stateDefinitivelyRejected');
+      case 'OutcomeUnknown':
+        return this.t('stateOutcomeUnknown');
+    }
+  }
+
+  private extractReadableError(err: any): string {
+    const status = Number(err?.status ?? 0);
+    if (status === 401 || status === 403) {
+      return this.t('unauthorizedError');
+    }
+    return this.errorExtractor.extractErrorMessage(err, this.t('loadError'));
+  }
+
+  private checkReauthNeeded(err: any): void {
+    const status = Number(err?.status ?? 0);
+    if (status === 401 || status === 403) {
+      this.reauthRequired.emit();
+    }
+  }
+}

@@ -362,6 +362,14 @@ export class AuthService {
     return this.isSupervisor && this.hasPermission('SettleMemberships');
   }
 
+  get canAccessParkingSettlement(): boolean {
+    return this.isSupervisor && this.hasPermission('CollectTickets') && this.hasGateScope();
+  }
+
+  get canAccessFinanceReconciliation(): boolean {
+    return this.role === 'Admin' && this.hasPermission('ViewMembershipFinance');
+  }
+
   hasActiveGateSession(): boolean {
     return this.isLoggedIn() && this.hasGateScope();
   }

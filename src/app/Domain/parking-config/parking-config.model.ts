@@ -3,6 +3,30 @@ export enum PriceType {
   Exit = 1,
 }
 
+export type OperationalConfigStatus = 'Loading' | 'Ready' | 'Error';
+
+export type OperationalConfigErrorKind =
+  | 'Unauthorized'
+  | 'Forbidden'
+  | 'Unavailable'
+  | 'GateMismatch'
+  | 'InvalidPayload'
+  | 'Network';
+
+export interface OperationalPricingConfiguration {
+  gateId: string;
+  priceType: PriceType;
+}
+
+export function parseStrictOperationalPriceType(raw: unknown): PriceType | null {
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) {
+    return null;
+  }
+  if (raw === PriceType.Entry) return PriceType.Entry; // Explicit 0 check
+  if (raw === PriceType.Exit) return PriceType.Exit; // Explicit 1 check
+  return null;
+}
+
 export enum VehiclePassengerData {
   VehiclePlate = 0,
   ScannerId = 1,

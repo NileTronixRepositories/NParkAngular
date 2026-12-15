@@ -1,0 +1,126 @@
+<div
+  class="fin-sup-backdrop"
+  *ngIf="show"
+  [attr.dir]="dir()"
+  role="dialog"
+  aria-modal="true"
+>
+  <div class="fin-sup-dialog" [class.fin-sup-dialog--wide]="isSettlementReady">
+    <div class="fin-sup-header">
+      <div class="d-flex align-items-center gap-2 min-w-0">
+        <span class="fin-sup-icon">
+          <i class="fa-solid fa-hand-holding-dollar"></i>
+        </span>
+        <div class="min-w-0">
+          <h5 class="mb-0 fw-bold text-truncate">
+            {{ isRTL() ? 'تسوية وتحصيل البوابة (Finance V2)' : 'Gate Parking Settlement (Finance V2)' }}
+          </h5>
+          <small class="text-white-50" *ngIf="gateNumber != null">
+            {{ isRTL() ? 'البوابة رقم' : 'Gate #' }} {{ gateNumber }}
+          </small>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-light"
+        [disabled]="authenticating()"
+        (click)="closeModal()"
+        [attr.aria-label]="isRTL() ? 'إغلاق' : 'Close'"
+      >
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <!-- Step 1: Temporary Supervisor Authentication (when cashier is logged in) -->
+    <div class="fin-sup-body" *ngIf="!isSettlementReady">
+      <p class="small text-muted mb-3">
+        {{
+          isRTL()
+            ? 'يرجى تسجيل دخول المشرف للمتابعة إلى تسوية مدفوعات المواقف. لن يتم تغيير جلسة الكاشير الحالية.'
+            : 'Authenticate as an authorized gate Supervisor to review and settle parking payments. The active cashier session will remain untouched.'
+        }}
+      </p>
+
+      <form (ngSubmit)="authenticateSupervisor()" class="d-flex flex-column gap-3">
+        <div>
+          <label class="form-label small fw-bold" for="finV2SupUser">
+            {{ isRTL() ? 'اسم مستخدم المشرف' : 'Supervisor Username' }}
+          </label>
+          <input
+            id="finV2SupUser"
+            type="text"
+            class="form-control"
+            dir="ltr"
+            autocomplete="off"
+            [(ngModel)]="username"
+            name="finV2SupUser"
+            required
+          />
+        </div>
+
+        <div>
+          <label class="form-label small fw-bold" for="finV2SupPass">
+            {{ isRTL() ? 'كلمة مرور المشرف' : 'Supervisor Password' }}
+          </label>
+          <div class="input-group">
+            <input
+              id="finV2SupPass"
+              [type]="showPassword ? 'text' : 'password'"
+              class="form-control"
+              dir="ltr"
+              [(ngModel)]="password"
+              name="finV2SupPass"
+              required
+            />
+            <button
+              type="button"
+              class="btn btn-outline-secondary"
+              (click)="showPassword = !showPassword"
+              tabindex="-1"
+            >
+              <i class="fa-regular" [class.fa-eye]="!showPassword" [class.fa-eye-slash]="showPassword"></i>
+            </button>
+          </div>
+        </div>
+
+        <div *ngIf="authError() as err" class="alert alert-danger py-2 px-3 small mb-0" role="alert">
+          <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ err }}
+        </div>
+
+        <div class="d-flex justify-content-end gap-2 mt-1">
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm"
+            [disabled]="authenticating()"
+            (click)="closeModal()"
+          >
+            {{ isRTL() ? 'إلغاء' : 'Cancel' }}
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm fw-bold" [disabled]="authenticating()">
+            <span *ngIf="authenticating()" class="spinner-border spinner-border-sm me-1"></span>
+            <i *ngIf="!authenticating()" class="fa-solid fa-shield-halved me-1"></i>
+            {{ isRTL() ? 'دخول المشرف' : 'Authenticate Supervisor' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Step 2: Embedded Finance V2 Parking Settlement Panel -->
+    <div class="fin-sup-body" *ngIf="isSettlementReady">
+      <app-parking-settlement-panel
+        [compact]="true"
+        [supervisorToken]="tempSupervisor()?.token ?? null"
+        [supervisorUserId]="effectiveSupervisorUserId"
+        [supervisorName]="effectiveSupervisorName"
+        [gateId]="effectiveGateId"
+        [gateNumber]="gateNumber"
+        [gateType]="gateType"
+        [canSettleParking]="true"
+        [canReadMemberships]="effectiveCanReadMemberships"
+        (receiptConfirmed)="onReceiptConfirmed($event)"
+        (reauthRequired)="onReauthRequested()"
+      ></app-parking-settlement-panel>
+    </div>
+  </div>
+</div>

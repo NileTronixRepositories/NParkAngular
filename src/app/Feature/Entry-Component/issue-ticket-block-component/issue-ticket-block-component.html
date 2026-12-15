@@ -50,7 +50,46 @@
       </div>
     </div>
 
-    <div class="w-100" *ngIf="!cardSummary && showPricingSchemas">
+    <!-- FIN-021: Operational Pricing Configuration Loading State -->
+    <div class="w-100" *ngIf="!cardSummary && isOperationalConfigLoading" role="status" aria-live="polite">
+      <div class="p-3 border rounded-3 bg-light d-flex align-items-center justify-content-center gap-2 x-small text-muted">
+        <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
+        <span>{{ t('operational_config_loading') }}</span>
+      </div>
+    </div>
+
+    <!-- FIN-021: Operational Pricing Configuration Error State (Never defaults to Entrance Pricing) -->
+    <div class="w-100" *ngIf="!cardSummary && isOperationalConfigError" role="alert">
+      <div class="p-3 border border-danger rounded-3 bg-danger-subtle bg-opacity-10 d-flex flex-column gap-2">
+        <div class="x-small fw-bold text-danger d-flex align-items-center gap-2">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span>{{ operationalConfigError || t('operational_config_error') }}</span>
+        </div>
+        <div class="x-small text-muted">
+          {{ t('operational_config_blocked_hint') }}
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="btn btn-outline-danger btn-sm x-small fw-bold"
+            (click)="retryOperationalConfigClicked.emit()"
+          >
+            <i class="fa-solid fa-rotate-right me-1"></i>{{ t('retry') }}
+          </button>
+          <button
+            *ngIf="requiresReauthenticationForConfig"
+            type="button"
+            class="btn btn-danger btn-sm x-small fw-bold"
+            (click)="reauthenticateOperationalConfigClicked.emit()"
+          >
+            <i class="fa-solid fa-right-to-bracket me-1"></i>{{ t('reauthenticate_gate') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Entrance Pricing Mode (priceType === 0 confirmed) -->
+    <div class="w-100" *ngIf="!cardSummary && isOperationalConfigReady && showPricingSchemas">
       <div class="d-flex align-items-center justify-content-between mb-2">
         <label class="form-label x-small fw-bold text-muted text-uppercase mb-0 d-flex align-items-center gap-1">
           <i class="fa-solid fa-tags"></i>
@@ -80,24 +119,84 @@
             class="schema-price mono"
             *ngIf="schema.salary !== null && schema.salary !== undefined"
           >
-            {{ schema.salary | number: '1.0-2' }}
+            {{ schema.salary | number: '1.2-2' }}
             <span class="schema-currency">{{ t('currency') }}</span>
           </div>
         </button>
       </div>
 
       <ng-template #noPricingSchemas>
-        <div class="empty-pricing-state x-small text-muted border rounded-3 bg-light px-3 py-2 text-center">
-          <i class="fa-solid fa-tag me-1 opacity-50"></i>{{ t('no_enter_price_schemas') }}
+        <div
+          *ngIf="!pricingSchemasLoading"
+          class="empty-pricing-state x-small text-muted border rounded-3 bg-light px-3 py-2 text-center d-flex flex-column gap-2 align-items-center"
+        >
+          <div>
+            <i class="fa-solid fa-tag me-1 opacity-50"></i>
+            {{ pricingSchemasError || t('no_enter_price_schemas') }}
+          </div>
+          <button
+            *ngIf="pricingSchemasError"
+            type="button"
+            class="btn btn-outline-primary btn-xs x-small"
+            (click)="retryPricingSchemasClicked.emit()"
+          >
+            <i class="fa-solid fa-rotate-right me-1"></i>{{ t('retry') }}
+          </button>
         </div>
       </ng-template>
 
       <div class="x-small text-muted mt-2" *ngIf="pricingSchemasLoading">
         <span class="spinner-border spinner-border-sm me-1"></span>{{ t('lpr_status_checking') }}
       </div>
+
+      <!-- Finance V2: Explicit Operator Payment Confirmation before AddTicketV2 -->
+      <div
+        class="mt-2 p-2 border rounded-3 bg-light d-flex flex-column gap-2"
+        *ngIf="selectedPricingSchema as activeSchema"
+      >
+        <div class="d-flex justify-content-between align-items-center x-small">
+          <span class="text-muted">{{ t('selected_tariff_due') }}</span>
+          <strong class="mono text-navy" dir="ltr">
+            {{ selectedTariffAmount | number: '1.2-2' }} {{ t('currency') }}
+          </strong>
+        </div>
+
+        <label class="form-check d-flex align-items-start gap-2 mb-0 x-small cursor-pointer">
+          <input
+            type="checkbox"
+            class="form-check-input mt-0 flex-shrink-0"
+            [ngModel]="entrancePaymentConfirmed"
+            (ngModelChange)="onEntrancePaymentConfirmedChange($event)"
+            [disabled]="adding"
+          />
+          <span class="fw-semibold">
+            {{
+              isSelectedTariffFree
+                ? t('confirm_free_entrance_tariff')
+                : t('confirm_entrance_payment_received')
+            }}
+          </span>
+        </label>
+
+        <button
+          type="button"
+          class="btn btn-success w-100 fw-bold d-flex align-items-center justify-content-center gap-2"
+          [disabled]="!canSubmitEntranceVisitorTicket"
+          (click)="onCreateTicket()"
+        >
+          <span *ngIf="adding" class="spinner-border spinner-border-sm"></span>
+          <i *ngIf="!adding" class="fa-solid fa-ticket"></i>
+          <span>{{ isIssuanceProcessing ? unifiedIssuanceStatusMessage : t('create_ticket') }}</span>
+        </button>
+      </div>
     </div>
 
-    <div class="w-100" *ngIf="!cardSummary && !showPricingSchemas">
+    <!-- Exit Pricing Mode (priceType === 1 confirmed — no entrance tariff or payment required) -->
+    <div class="w-100" *ngIf="!cardSummary && isOperationalConfigReady && !showPricingSchemas">
+      <div class="x-small text-muted mb-2 d-flex align-items-center gap-1">
+        <i class="fa-solid fa-circle-info text-primary"></i>
+        <span>{{ t('exit_pricing_mode_hint') }}</span>
+      </div>
       <button
         type="button"
         class="btn btn-success w-100 fw-bold d-flex align-items-center justify-content-center gap-2"

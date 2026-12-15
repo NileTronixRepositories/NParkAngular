@@ -240,7 +240,12 @@
         [showMissingLprVehicleHint]="showMissingLprVehicleHint"
         [pricingSchemas]="pricingSchemas"
         [pricingSchemasLoading]="pricingSchemasLoading"
+        [pricingSchemasError]="pricingSchemasError"
         [showPricingSchemas]="requiresEntrancePricingSchema"
+        [operationalConfigStatus]="operationalConfigStatus"
+        [operationalConfigError]="operationalConfigError"
+        [operationalConfigErrorKind]="operationalConfigErrorKind"
+        [entrancePaymentConfirmed]="entrancePaymentConfirmed"
         [hasVehicleImages]="hasVehicleImages"
         [currentIssuedQr]="currentIssuedQr"
         [currentIssuedQrType]="currentIssuedQrType"
@@ -272,6 +277,10 @@
         (confirmCashierClicked)="confirmCashier()"
         (clearCardSummaryClicked)="clearCardSummary($event)"
         (selectedPricingSchemaIdChange)="onPricingSchemaSelected($event)"
+        (entrancePaymentConfirmedChange)="onEntrancePaymentConfirmedChange($event)"
+        (retryOperationalConfigClicked)="retryOperationalConfiguration()"
+        (reauthenticateOperationalConfigClicked)="reauthenticateOperationalConfiguration()"
+        (retryPricingSchemasClicked)="retryPricingSchemasLoad()"
         (retryEntryRequestClicked)="retryActiveEntryRequest()"
         (refreshEntryRequestClicked)="refreshActiveEntryRequest()"
         (retryTransportSubmitClicked)="retryTransportSubmit()"
@@ -457,8 +466,19 @@
     </div>
   </div>
 
-  <!-- Supervisor Login Modal (Shared) -->
+  <!-- Finance V2 Supervisor Parking Settlement Modal (WP J) -->
+  <app-supervisor-finance-v2-modal
+    [show]="showFinanceV2SettlementModal"
+    [gateId]="activeGateId"
+    [gateNumber]="gatePeripheral?.gateNumber ?? null"
+    [gateType]="1"
+    (settlementConfirmed)="onFinanceV2SettlementConfirmed($event)"
+    (closed)="closeFinanceV2SettlementModal()"
+  ></app-supervisor-finance-v2-modal>
+
+  <!-- Legacy Supervisor Login Modal (disabled when Finance V2 is active) -->
   <app-supervisor-modal-block-component
+    *ngIf="!useFinanceV2Settlement"
     [show]="showSupervisorCollectModal"
     [loading]="supervisorCollectLoading"
     [error]="supervisorCollectError"

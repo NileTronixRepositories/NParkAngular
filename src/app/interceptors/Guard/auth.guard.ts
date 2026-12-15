@@ -18,7 +18,11 @@ export const authGuard: CanActivateFn = (route, state) => {
   const userRole = auth.role;
   const allowedRoles = route.data?.['roles'] as string[] | undefined;
   const requiredPermissions = route.data?.['permissions'] as string[] | undefined;
-  const sessionScope = route.data?.['sessionScope'] as 'gateless' | 'gate' | undefined;
+  const sessionScope = route.data?.['sessionScope'] as
+    | 'gateless'
+    | 'gate'
+    | 'gate-for-non-admin'
+    | undefined;
 
   // 1. Role check
   if (allowedRoles && allowedRoles.length > 0) {
@@ -40,7 +44,7 @@ export const authGuard: CanActivateFn = (route, state) => {
     }
   }
 
-  // 3. Session scope check (e.g., Office Membership Collection requires gateless Supervisor JWT)
+  // 3. Session scope checks (both gateless office scope and gate-required operational scope)
   if (sessionScope === 'gateless' && auth.hasGateScope()) {
     toast.warn(
       lang.isRTL()
@@ -50,6 +54,21 @@ export const authGuard: CanActivateFn = (route, state) => {
     const target = '/supervisor/workspace-selection';
     if (!state.url.startsWith(target)) {
       router.navigate([target], { queryParams: { reauthRequired: 'true' } });
+    }
+    return false;
+  }
+
+  const requiresGateScope =
+    sessionScope === 'gate' || (sessionScope === 'gate-for-non-admin' && userRole !== 'Admin');
+  if (requiresGateScope && !auth.hasGateScope()) {
+    toast.warn(
+      lang.isRTL()
+        ? 'تتطلب هذه الصفحة جلسة مرتبطة ببوابة نشطة. يرجى اختيار البوابة أولاً.'
+        : 'This screen requires an active gate-scoped session. Please select a gate first.',
+    );
+    const target = '/gate-selection';
+    if (!state.url.startsWith(target)) {
+      router.navigate([target], { queryParams: { returnUrl: state.url } });
     }
     return false;
   }

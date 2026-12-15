@@ -13,7 +13,7 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subscription, firstValueFrom, of, timer } from 'rxjs';
-import { catchError, exhaustMap, switchMap, take } from 'rxjs/operators';
+import { catchError, exhaustMap, finalize, switchMap, take } from 'rxjs/operators';
 import { Router } from '@angular/router';
 import {
   LocalPrintJobRequest,
@@ -65,8 +65,16 @@ import {
 import { GatePeripheralFacade } from '../../Services/Gate/gate-peripheral.facade';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { GateDevicePeripheral, GateDto, GateType } from '../../Domain/Auth/auth.models';
-import { PriceType } from '../../Domain/parking-config/parking-config.model';
-import { Configurationervices } from '../../Services/configuration/configurationervices';
+import {
+  OperationalConfigErrorKind,
+  OperationalConfigStatus,
+  PriceType,
+} from '../../Domain/parking-config/parking-config.model';
+import {
+  Configurationervices,
+  InvalidOperationalConfigurationError,
+} from '../../Services/configuration/configurationervices';
+import { isValidNonNegativeMoney } from '../../Domain/finance/finance.models';
 import { LocalHealthService } from '../../Services/Gate/local-health.service';
 
 import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
@@ -85,6 +93,8 @@ import {
 } from '../../Services/Gate/lpr-signalr.service';
 import { EntryTourService } from '../../Services/Entry/entry-tour.service';
 import { SupervisorModalBlockComponent } from '../Shared/supervisor-modal-block-component/supervisor-modal-block-component';
+import { SupervisorFinanceV2ModalComponent } from '../Finance/supervisor-finance-v2-modal/supervisor-finance-v2-modal';
+import { ParkingSettlementReceipt } from '../../Domain/finance/finance.models';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
@@ -121,6 +131,7 @@ interface EntryVehicleImage {
     TicketsTableBlockComponent,
     SearchBlockComponent,
     SupervisorModalBlockComponent,
+    SupervisorFinanceV2ModalComponent,
     TicketDetailsModalBlockComponent,
     TranslatePipePipe,
   ],
@@ -221,14 +232,26 @@ export class TicketComponent implements OnInit, OnDestroy {
   pricingSchemasLoading = false;
   pricingSchemasError: string | null = null;
   selectedPricingSchemaId = '';
-  collectionPriceType: PriceType = PriceType.Entry;
+  entrancePaymentConfirmed = false;
+  collectionPriceType: PriceType | null = null;
+  operationalConfigStatus: OperationalConfigStatus = 'Loading';
+  operationalConfigError: string | null = null;
+  operationalConfigErrorKind: OperationalConfigErrorKind | null = null;
+  private operationalConfigSub: Subscription | null = null;
+  private operationalConfigRequestSeq = 0;
+  private pricingSchemasSub: Subscription | null = null;
+  private pricingSchemasRequestSeq = 0;
+
+  get isOperationalConfigReady(): boolean {
+    return this.operationalConfigStatus === 'Ready' && this.collectionPriceType !== null;
+  }
 
   get isExitCollectionMode(): boolean {
-    return this.collectionPriceType === PriceType.Exit;
+    return this.isOperationalConfigReady && this.collectionPriceType === PriceType.Exit;
   }
 
   get requiresEntrancePricingSchema(): boolean {
-    return this.collectionPriceType === PriceType.Entry;
+    return this.isOperationalConfigReady && this.collectionPriceType === PriceType.Entry;
   }
   showMissingLprVehicleHint = false;
   lprFocusRequest = 0;
@@ -257,7 +280,9 @@ export class TicketComponent implements OnInit, OnDestroy {
   collectSummary: CollectDailyTicketsResponse | null = null;
   collectLoading = false;
 
-  // Supervisor collect
+  // Supervisor collect (Finance V2 enabled by default; legacy disabled when V2 active)
+  useFinanceV2Settlement = true;
+  showFinanceV2SettlementModal = false;
   showSupervisorCollectModal = false;
   supervisorUsername = '';
   supervisorPassword = '';
@@ -318,6 +343,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     vehicleNumber?: string | null;
     cardNumber?: string | null;
     pricingSchemaId?: string | null;
+    expectedBasePrice?: number | null;
     hadAttachments: boolean;
     gateId: string;
     userId: string;
@@ -696,6 +722,33 @@ export class TicketComponent implements OnInit, OnDestroy {
       issuance_previous_print_recovery_title: 'طباعة غير مكتملة لتذكرة سابقة',
       issuance_print_check_printer_hint:
         'تحقق من الطابعة قبل إعادة المحاولة لتجنب الطباعة المكررة.',
+      operational_config_loading: 'جاري تحميل إعدادات التسعير التشغيلية للبوابة...',
+      operational_config_error: 'تعذر تحميل إعدادات التسعير التشغيلية للبوابة.',
+      operational_config_blocked_hint:
+        'تم تعطيل إصدار تذاكر الزوار حتى يتم تحميل إعدادات التسعير المعتمدة من الخادم.',
+      operational_config_gate_mismatch:
+        'إعدادات البوابة المسترجعة لا تطابق البوابة النشطة الحالية. يرجى إعادة اختيار البوابة أو إعادة تسجيل الدخول.',
+      operational_config_unavailable:
+        'إعدادات التسعير التشغيلية غير متاحة حالياً لهذه البوابة. يرجى المحاولة لاحقاً أو مراجعة الإدارة.',
+      operational_config_forbidden:
+        'غير مصرح لهذه الجلسة بقراءة إعدادات التسعير التشغيلية للبوابة.',
+      operational_config_unauthorized:
+        'انتهت صلاحية الجلسة. يرجى إعادة تسجيل الدخول.',
+      operational_config_invalid:
+        'استجابة إعدادات التسعير التشغيلية غير صالحة. لن يتم افتراض وضع تسعير تلقائياً.',
+      retry: 'إعادة المحاولة',
+      reauthenticate_gate: 'إعادة تسجيل الدخول / اختيار البوابة',
+      selected_tariff_due: 'رسوم التعريفة المحددة',
+      confirm_entrance_payment_received: 'أؤكد استلام مبلغ التعريفة المعروض بالكامل من الزائر.',
+      confirm_free_entrance_tariff: 'أؤكد إصدار تذكرة دخول مجانية (0.00 ج.م).',
+      confirm_entrance_payment_required:
+        'يرجى تأكيد استلام مبلغ التعريفة المحددة قبل إنشاء التذكرة.',
+      exit_pricing_mode_hint:
+        'وضع التسعير عند الخروج مفعّل — لا يلزم اختيار تعريفة أو تحصيل مبلغ عند الدخول.',
+      base_quote_changed_reload:
+        'تغيّرت قيمة التعريفة أو لم تعد صالحة. تم تحديث التعريفات؛ يرجى المراجعة والتأكيد من جديد.',
+      payment_server_evidence_required:
+        'لا يمكن تأكيد الدفع محلياً دون إثبات معتمد من الخادم.',
     },
     en: {
       issue_ticket: 'Issue Ticket',
@@ -903,6 +956,35 @@ export class TicketComponent implements OnInit, OnDestroy {
       issuance_previous_print_recovery_title: 'Unresolved printing for previous ticket',
       issuance_print_check_printer_hint:
         'Check the printer before retrying to avoid duplicate prints.',
+      operational_config_loading: 'Loading operational pricing configuration...',
+      operational_config_error: 'Failed to load operational pricing configuration.',
+      operational_config_blocked_hint:
+        'Visitor ticket issuance is disabled until authoritative pricing configuration is resolved.',
+      operational_config_gate_mismatch:
+        'Returned configuration gate does not match the active authenticated gate. Please re-select the gate or sign in again.',
+      operational_config_unavailable:
+        'Operational pricing configuration is currently unavailable for this gate.',
+      operational_config_forbidden:
+        'This session is not authorized to read operational pricing configuration for this gate.',
+      operational_config_unauthorized:
+        'Session expired or unauthorized. Please sign in again.',
+      operational_config_invalid:
+        'Operational pricing configuration response is invalid. No default mode will be assumed.',
+      retry: 'Retry',
+      reauthenticate_gate: 'Sign In / Select Gate',
+      selected_tariff_due: 'Selected tariff due',
+      confirm_entrance_payment_received:
+        'I confirm I have received the full displayed tariff amount from the visitor.',
+      confirm_free_entrance_tariff:
+        'I confirm issuing a free entrance ticket (0.00 EGP).',
+      confirm_entrance_payment_required:
+        'Please confirm receipt of the selected tariff amount before creating the ticket.',
+      exit_pricing_mode_hint:
+        'Exit Pricing is active — no entrance tariff or upfront payment is required.',
+      base_quote_changed_reload:
+        'The tariff quote changed or is no longer valid. Authoritative tariffs have been reloaded; please review and confirm again.',
+      payment_server_evidence_required:
+        'Payment status can only be confirmed from authoritative server evidence.',
     },
   };
 
@@ -920,7 +1002,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.loadEntryGates();
     this.loadEntryTicketsForCurrentMode();
     this.loadParkingCollectionMode();
-    this.ensurePricingSchemasLoaded();
 
     this.scanHub.start().then(() => {
       const gateId = this.auth.getGateId();
@@ -1083,6 +1164,8 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.operationalConfigSub?.unsubscribe();
+    this.pricingSchemasSub?.unsubscribe();
     this.stopAllEntryMonitoring();
     this.cancelLprMembershipCheck();
     if (this.cardMembershipCheckTimer) {
@@ -1378,6 +1461,8 @@ export class TicketComponent implements OnInit, OnDestroy {
         this.showGateSelectionModal = false;
         this.gatePeripheral = res?.gateDevicePeripheral ?? this.auth.getGateData();
         this.toast.success(this.t('select_gate'));
+        this.activeAuthContextKey = this.currentAuthContextKey();
+        this.loadParkingCollectionMode();
         this.loadEntryTicketsForCurrentMode();
         this.loadGateConnectionInfo(this.selectedGateId);
 
@@ -1470,10 +1555,33 @@ export class TicketComponent implements OnInit, OnDestroy {
 
   async onPricingSchemaSelected(pricingSchemaId: string): Promise<void> {
     const selectedId = pricingSchemaId.trim();
-    if (selectedId && !this.entrySubmissionBlocked) {
+    if (!this.requiresEntrancePricingSchema || this.entrySubmissionBlocked) return;
+    if (this.selectedPricingSchemaId !== selectedId) {
       this.selectedPricingSchemaId = selectedId;
-      await this.createTicket();
+      // Finance V2: Changing tariff selection never auto-creates a ticket and resets explicit payment confirmation
+      this.entrancePaymentConfirmed = false;
     }
+  }
+
+  onEntrancePaymentConfirmedChange(confirmed: boolean): void {
+    this.entrancePaymentConfirmed = !!confirmed;
+  }
+
+  retryOperationalConfiguration(): void {
+    this.loadParkingCollectionMode();
+  }
+
+  reauthenticateOperationalConfiguration(): void {
+    if (this.operationalConfigErrorKind === 'Unauthorized') {
+      this.auth.clearUserData();
+      this.router.navigate(['/login']);
+      return;
+    }
+    this.router.navigate(['/gate-selection']);
+  }
+
+  retryPricingSchemasLoad(): void {
+    this.ensurePricingSchemasLoaded(true);
   }
 
   async createTicket(): Promise<void> {
@@ -1492,6 +1600,12 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
     if (!this.ensureGateConnectionReady()) return;
+
+    // FIN-021: Block manual visitor entry until operational configuration is Ready
+    if (!this.cardSummary && !this.isOperationalConfigReady) {
+      this.toast.warn(this.operationalConfigError || this.t('operational_config_loading'));
+      return;
+    }
 
     const capturedPlate = this.capturedLprPlate;
     const pricingSchemaId = this.selectedPricingSchemaId;
@@ -1707,78 +1821,223 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.cardMembershipStatus = 'idle';
 
     if (this.requiresEntrancePricingSchema) this.ensurePricingSchemasLoaded();
-    if (autoCreateSubscriber) this.createNonSubscriberLprTicket(vehicleNumber);
+    if (autoCreateSubscriber && this.isExitCollectionMode) {
+      this.createNonSubscriberLprTicket(vehicleNumber);
+    }
   }
 
-  private loadParkingCollectionMode(): void {
-    this.configSvc.getConfiguration(true).subscribe({
-      next: (cfg) => {
-        const nextType =
-          cfg?.priceType === PriceType.Exit ||
-          (cfg?.priceType as any) === 1 ||
-          (cfg?.priceType as any) === 'Exit'
-            ? PriceType.Exit
-            : PriceType.Entry;
+  loadParkingCollectionMode(): void {
+    // Cancel any in-flight operational config or tariff request immediately on gate/session change
+    this.operationalConfigSub?.unsubscribe();
+    this.operationalConfigSub = null;
+    this.pricingSchemasSub?.unsubscribe();
+    this.pricingSchemasSub = null;
+    this.pricingSchemasLoading = false;
 
-        const changed = this.collectionPriceType !== nextType;
-        this.collectionPriceType = nextType;
-        if (nextType === PriceType.Exit || changed) {
-          this.selectedPricingSchemaId = '';
+    const reqSeq = ++this.operationalConfigRequestSeq;
+    const expectedGateId = String(this.auth.getGateId() ?? '').trim();
+
+    this.collectionPriceType = null;
+    this.selectedPricingSchemaId = '';
+    this.entrancePaymentConfirmed = false;
+    this.pricingSchemas = [];
+    this.pricingSchemasError = null;
+    this.operationalConfigError = null;
+    this.operationalConfigErrorKind = null;
+
+    // WP M: Admin does not call the operational endpoint (restricted to EntranceCashier, ExitCashier, Supervisor)
+    if (this.auth.role === 'Admin') {
+      this.operationalConfigStatus = 'Error';
+      this.operationalConfigErrorKind = 'Forbidden';
+      this.operationalConfigError = this.t('operational_config_forbidden');
+      this.cdr.markForCheck();
+      return;
+    }
+
+    if (!expectedGateId) {
+      this.operationalConfigStatus = 'Error';
+      this.operationalConfigErrorKind = 'Forbidden';
+      this.operationalConfigError = this.t('choose_gate');
+      this.cdr.markForCheck();
+      return;
+    }
+
+    this.operationalConfigStatus = 'Loading';
+    this.cdr.markForCheck();
+
+    const expectedContextKey = this.currentAuthContextKey();
+
+    this.operationalConfigSub = this.configSvc.getOperationalConfiguration(true).subscribe({
+      next: (cfg) => {
+        if (
+          reqSeq !== this.operationalConfigRequestSeq ||
+          !this.isSameAuthContext(expectedContextKey)
+        ) {
+          return;
         }
-        if (nextType === PriceType.Entry && !this.pricingSchemas.length) {
-          this.ensurePricingSchemasLoaded();
+
+        const activeGate = String(this.auth.getGateId() ?? '').trim();
+        if (
+          !cfg?.gateId ||
+          !activeGate ||
+          cfg.gateId.trim().toLowerCase() !== activeGate.toLowerCase()
+        ) {
+          this.setOperationalConfigError('GateMismatch', this.t('operational_config_gate_mismatch'));
+          return;
+        }
+
+        if (cfg.priceType !== PriceType.Entry && cfg.priceType !== PriceType.Exit) {
+          this.setOperationalConfigError('InvalidPayload', this.t('operational_config_invalid'));
+          return;
+        }
+
+        this.collectionPriceType = cfg.priceType;
+        this.operationalConfigStatus = 'Ready';
+        this.operationalConfigError = null;
+        this.operationalConfigErrorKind = null;
+        this.selectedPricingSchemaId = '';
+        this.entrancePaymentConfirmed = false;
+
+        if (cfg.priceType === PriceType.Entry) {
+          this.ensurePricingSchemasLoaded(true);
+        } else {
+          this.pricingSchemas = [];
         }
         this.cdr.markForCheck();
       },
-      error: () => {
-        // Keep default collection mode safely if config endpoint is temporarily unavailable
+      error: (err) => {
+        if (
+          reqSeq !== this.operationalConfigRequestSeq ||
+          !this.isSameAuthContext(expectedContextKey)
+        ) {
+          return;
+        }
+
+        this.classifyAndSetOperationalConfigError(err);
       },
     });
   }
 
+  private setOperationalConfigError(kind: OperationalConfigErrorKind, message: string): void {
+    this.collectionPriceType = null;
+    this.selectedPricingSchemaId = '';
+    this.entrancePaymentConfirmed = false;
+    this.pricingSchemas = [];
+    this.operationalConfigStatus = 'Error';
+    this.operationalConfigErrorKind = kind;
+    this.operationalConfigError = message;
+    this.cdr.markForCheck();
+  }
+
+  private classifyAndSetOperationalConfigError(err: any): void {
+    if (err instanceof InvalidOperationalConfigurationError) {
+      this.setOperationalConfigError('InvalidPayload', this.t('operational_config_invalid'));
+      return;
+    }
+
+    const status = Number(err?.status ?? 0);
+    const codes = this.errorExtractor.extractErrorCodes(err);
+
+    if (status === 401) {
+      this.setOperationalConfigError('Unauthorized', this.t('operational_config_unauthorized'));
+      return;
+    }
+
+    if (status === 403 || codes.includes('Configuration.GateForbidden')) {
+      const msg = this.errorExtractor.extractErrorMessage(err, this.t('operational_config_forbidden'));
+      this.setOperationalConfigError('Forbidden', msg);
+      return;
+    }
+
+    if (status === 409 || codes.includes('Configuration.OperationalUnavailable')) {
+      const msg = this.errorExtractor.extractErrorMessage(
+        err,
+        this.t('operational_config_unavailable'),
+      );
+      this.setOperationalConfigError('Unavailable', msg);
+      return;
+    }
+
+    const fallback = this.errorExtractor.extractErrorMessage(err, this.t('operational_config_error'));
+    this.setOperationalConfigError('Network', fallback);
+  }
+
   private ensurePricingSchemasLoaded(forceRefresh = false): void {
+    // FIN-021: Never request entrance tariffs until Entrance Pricing (0) is confirmed
     if (!this.requiresEntrancePricingSchema) return;
-    if (this.pricingSchemasLoading) return;
+    if (this.pricingSchemasLoading && !forceRefresh) return;
     if (!forceRefresh && this.pricingSchemas.length) return;
+
+    this.pricingSchemasSub?.unsubscribe();
+    const seq = ++this.pricingSchemasRequestSeq;
+    const expectedContextKey = this.currentAuthContextKey();
 
     this.pricingSchemasLoading = true;
     this.pricingSchemasError = null;
 
-    this.registrationSvc.getEnterPriceSchemasForSelection().subscribe({
-      next: (schemas) => {
-        this.pricingSchemas = (schemas ?? []).map((schema: any) => ({
-          id: schema.id ?? schema.Id ?? '',
-          name: schema.name ?? schema.Name ?? '',
-          description: schema.description ?? schema.Description ?? null,
-          salary: Number(schema.salary ?? schema.Salary ?? 0),
-          pricingSchemeType: schema.pricingSchemeType ?? null,
-        }));
-        if (
-          this.selectedPricingSchemaId &&
-          !this.pricingSchemas.some((schema) => schema.id === this.selectedPricingSchemaId)
-        ) {
-          this.selectedPricingSchemaId = '';
-        }
-        this.pricingSchemasLoading = false;
-        this.cdr.markForCheck();
-      },
-      error: (err) => {
-        this.pricingSchemasLoading = false;
-        this.pricingSchemasError = this.errorExtractor.extractErrorMessage(err);
-        this.handleBackendError('Get Pricing Schemas error', err);
-        this.cdr.markForCheck();
-      },
-      complete: () => {
-        this.pricingSchemasLoading = false;
-        this.cdr.markForCheck();
-      },
-    });
+    this.pricingSchemasSub = this.registrationSvc
+      .getEnterPriceSchemasForSelection()
+      .pipe(
+        finalize(() => {
+          if (seq === this.pricingSchemasRequestSeq) {
+            this.pricingSchemasLoading = false;
+            this.cdr.markForCheck();
+          }
+        }),
+      )
+      .subscribe({
+        next: (schemas) => {
+          if (
+            seq !== this.pricingSchemasRequestSeq ||
+            !this.isSameAuthContext(expectedContextKey) ||
+            !this.requiresEntrancePricingSchema
+          ) {
+            return;
+          }
+
+          this.pricingSchemas = (schemas ?? []).map((schema: any) => ({
+            id: schema.id ?? schema.Id ?? '',
+            name: schema.name ?? schema.Name ?? '',
+            description: schema.description ?? schema.Description ?? null,
+            salary: Number(schema.salary ?? schema.Salary ?? 0),
+            pricingSchemeType: schema.pricingSchemeType ?? null,
+          }));
+          if (
+            this.selectedPricingSchemaId &&
+            !this.pricingSchemas.some((schema) => schema.id === this.selectedPricingSchemaId)
+          ) {
+            this.selectedPricingSchemaId = '';
+            this.entrancePaymentConfirmed = false;
+          }
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          if (
+            seq !== this.pricingSchemasRequestSeq ||
+            !this.isSameAuthContext(expectedContextKey)
+          ) {
+            return;
+          }
+          this.pricingSchemasError = this.errorExtractor.extractErrorMessage(
+            err,
+            this.t('no_enter_price_schemas'),
+          );
+          this.handleBackendError('Get Pricing Schemas error', err);
+          this.cdr.markForCheck();
+        },
+      });
   }
 
   private createNonSubscriberLprTicket(vehicleNumber: string): void {
+    if (!this.isOperationalConfigReady) {
+      this.toast.warn(this.operationalConfigError || this.t('operational_config_loading'));
+      return;
+    }
+
     if (this.isExitCollectionMode) {
       this.selectedPricingSchemaId = '';
-      this.createNormalTicket(vehicleNumber);
+      this.entrancePaymentConfirmed = false;
+      this.createNormalTicket(vehicleNumber, false, undefined, undefined);
       return;
     }
 
@@ -1789,13 +2048,29 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.createNormalTicket(vehicleNumber, false, pricingSchemaId);
+    const selectedSchema = this.pricingSchemas.find((s) => s.id === pricingSchemaId);
+    const rawSalary = selectedSchema?.salary;
+    if (!selectedSchema || rawSalary === null || rawSalary === undefined || !isValidNonNegativeMoney(Number(rawSalary))) {
+      this.selectedPricingSchemaId = '';
+      this.entrancePaymentConfirmed = false;
+      this.ensurePricingSchemasLoaded(true);
+      this.toast.warn(this.t('select_pricing_schema_first'));
+      return;
+    }
+
+    if (!this.entrancePaymentConfirmed) {
+      this.toast.warn(this.t('confirm_entrance_payment_required'));
+      return;
+    }
+
+    this.createNormalTicket(vehicleNumber, false, pricingSchemaId, Number(Number(rawSalary).toFixed(2)));
   }
 
   private createNormalTicket(
     vehicleNumber?: string,
     statePrepared = false,
     pricingSchemaId?: string,
+    expectedBasePrice?: number,
   ): void {
     if (this.entrySubmissionBlocked && !statePrepared) {
       if (this.submissionGuardState === 'SubmissionOutcomeUnknown') {
@@ -1819,11 +2094,12 @@ export class TicketComponent implements OnInit, OnDestroy {
       clientRequestId,
       isSubscriber: false,
       vehicleNumber,
-      pricingSchemaId,
+      pricingSchemaId: this.isExitCollectionMode ? undefined : pricingSchemaId,
+      expectedBasePrice: this.isExitCollectionMode ? undefined : expectedBasePrice,
       scannerPhoto,
       ticketsImages,
     };
-    this.submitEntryRequestPayload(payload, 'AddTicket (normal) error', vehicleNumber);
+    this.submitEntryRequestPayload(payload, 'AddTicketV2 (normal) error', vehicleNumber);
   }
 
   private createSubscriberTicketFromMembership(
@@ -1923,6 +2199,10 @@ export class TicketComponent implements OnInit, OnDestroy {
       vehicleNumber: lockedPayload.vehicleNumber ?? null,
       cardNumber: lockedPayload.cardNumber ?? null,
       pricingSchemaId: lockedPayload.pricingSchemaId ?? null,
+      expectedBasePrice:
+        lockedPayload.expectedBasePrice !== undefined && lockedPayload.expectedBasePrice !== null
+          ? lockedPayload.expectedBasePrice
+          : null,
       hadAttachments: !!(
         lockedPayload.scannerPhoto ||
         lockedPayload.scannedFile ||
@@ -1936,12 +2216,13 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.unresolvedSubmissionMeta = meta;
     this.persistUnresolvedSubmission(meta);
 
-    this.ticketsSvc.addTicket(lockedPayload).subscribe({
+    this.ticketsSvc.addTicketV2(lockedPayload).subscribe({
       next: (httpRes) => {
         if (!this.isSameAuthContext(contextKey)) return;
         this.clearUnresolvedSubmission();
         this.pendingClientRequestId = null;
         this.lastSubmittedEntryPayload = null;
+        this.entrancePaymentConfirmed = false;
         const locationHeader = httpRes.headers?.get('Location') ?? null;
         this.handleEntryRequestResponse(httpRes.body, locationHeader, httpRes.status, true);
       },
@@ -1950,12 +2231,17 @@ export class TicketComponent implements OnInit, OnDestroy {
         const codes = this.errorExtractor.extractErrorCodes(e);
         if (
           !lockedPayload.isSubscriber &&
-          (codes.includes('EnterPriceSchema.InvalidForEnterTicket') ||
+          (codes.includes('BaseQuoteRequired') ||
+            codes.includes('BaseQuoteChanged') ||
+            codes.includes('EnterPriceSchema.InvalidForEnterTicket') ||
+            codes.includes('Configuration.PricingSchema.Missing') ||
             codes.includes('PricingScheme.NotFound') ||
             codes.includes('PricingSchema.NotFound'))
         ) {
           this.selectedPricingSchemaId = '';
-          this.ensurePricingSchemasLoaded(true);
+          this.entrancePaymentConfirmed = false;
+          this.loadParkingCollectionMode();
+          this.toast.warn(this.t('base_quote_changed_reload'));
         }
 
         if (this.isUncertainHttpOutcome(e)) {
@@ -2325,10 +2611,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
     if (dedupeKey) {
       this.printedEntryRequestIds.add(dedupeKey);
-    }
-
-    if (this.lastIssuedTicketId && this._cashierCollected) {
-      this.markTicketAsCashierCollected(this.lastIssuedTicketId);
     }
 
     // Build an immutable print context isolated to this issued ticket
@@ -3873,26 +4155,35 @@ export class TicketComponent implements OnInit, OnDestroy {
   // Supervisor daily collect
   // =======================
   collectDailyForGate(): void {
+    if (this.useFinanceV2Settlement || this.showFinanceV2SettlementModal) {
+      this.openFinanceV2SettlementModal();
+      return;
+    }
     if (this.collectLoading) return;
 
     this.collectLoading = true;
     this.collectSummary = null;
 
-    this.ticketsSvc.collectEnterTickets().subscribe({
-      next: (res) => {
-        this.collectSummary = res;
-        this.toast.success(this.t('admit_done'));
-        this.printCollectSummaryReceipt(res);
-        this.loadEntryTicketsForCurrentMode();
-      },
-      error: (err) => {
-        this.handleBackendError('collectDailyForGate error', err);
-        this.collectSummary = null;
-      },
-      complete: () => {
-        this.collectLoading = false;
-      },
-    });
+    this.ticketsSvc
+      .collectEnterTickets()
+      .pipe(
+        finalize(() => {
+          this.collectLoading = false;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          this.collectSummary = res;
+          this.toast.success(this.t('admit_done'));
+          this.printCollectSummaryReceipt(res);
+          this.loadEntryTicketsForCurrentMode();
+        },
+        error: (err) => {
+          this.handleBackendError('collectDailyForGate error', err);
+          this.collectSummary = null;
+        },
+      });
   }
 
   submitSupervisorCollect(): void {
@@ -3960,34 +4251,44 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   confirmSupervisorCollection(): void {
+    if (this.useFinanceV2Settlement || this.showFinanceV2SettlementModal) return;
     if (!this.supervisorCollectToken || this.supervisorCollectLoading) return;
 
     this.supervisorCollectError = null;
     this.supervisorCollectLoading = true;
 
-    this.ticketsSvc.collectEnterTicketsWithSupervisorToken(this.supervisorCollectToken).subscribe({
-      next: (res) => {
-        this.collectSummary = res;
-        this.toast.success(this.t('admit_done'));
-        this.printCollectSummaryReceipt(res);
-        this.loadEntryTicketsForCurrentMode();
-      },
-      error: (err) => {
-        this.handleBackendError('collectEnterTicketsWithSupervisorToken error', err);
-        this.supervisorCollectError = this.errorExtractor.extractErrorMessage(
-          err,
-          this.t('supervisor_login_failed'),
-        );
-        this.supervisorCollectLoading = false;
-      },
-      complete: () => {
-        this.supervisorCollectLoading = false;
-      },
-    });
+    this.ticketsSvc
+      .collectEnterTicketsWithSupervisorToken(this.supervisorCollectToken)
+      .pipe(
+        finalize(() => {
+          this.supervisorCollectLoading = false;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          this.collectSummary = res;
+          this.toast.success(this.t('admit_done'));
+          this.printCollectSummaryReceipt(res);
+          this.loadEntryTicketsForCurrentMode();
+        },
+        error: (err) => {
+          this.handleBackendError('collectEnterTicketsWithSupervisorToken error', err);
+          this.supervisorCollectError = this.errorExtractor.extractErrorMessage(
+            err,
+            this.t('supervisor_login_failed'),
+          );
+        },
+      });
   }
 
   onCollectClick(): void {
     if (this.loading || this.collectLoading || this.supervisorCollectLoading) return;
+
+    if (this.useFinanceV2Settlement) {
+      this.openFinanceV2SettlementModal();
+      return;
+    }
 
     if (this.isSupervisor) {
       this.loadUncollectedEnterTicketsForCollect(() => this.collectDailyForGate());
@@ -3995,6 +4296,21 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     this.openSupervisorCollectModal();
+  }
+
+  openFinanceV2SettlementModal(): void {
+    this.showSupervisorCollectModal = false;
+    this.showFinanceV2SettlementModal = true;
+    this.cdr.markForCheck();
+  }
+
+  closeFinanceV2SettlementModal(): void {
+    this.showFinanceV2SettlementModal = false;
+    this.cdr.markForCheck();
+  }
+
+  onFinanceV2SettlementConfirmed(_receipt: ParkingSettlementReceipt): void {
+    this.loadEntryTicketsForCurrentMode();
   }
 
   openSupervisorCollectModal(): void {
@@ -4071,9 +4387,10 @@ export class TicketComponent implements OnInit, OnDestroy {
   // =======================
   // Collect from table
   // =======================
-  collectTicketFromTable(ticketId: string): void {
-    // Backend removed /Ticket/CollectCashier for entry cashier flow.
-    this.markTicketAsCashierCollected(ticketId);
+  collectTicketFromTable(_ticketId: string): void {
+    // Finance V2: Never mark a ticket as cashier-collected locally without server-confirmed payment evidence.
+    this.toast.warn(this.t('payment_server_evidence_required'));
+    this.loadEntryTicketsForCurrentMode();
   }
 
   // =======================
@@ -4161,13 +4478,9 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   confirmCashierCollection(): void {
-    if (!this.lastIssuedTicketId || this._cashierCollected) {
-      return;
-    }
-
-    // Backend removed /Ticket/CollectCashier for entry cashier flow.
-    this._cashierCollected = true;
-    this.markTicketAsCashierCollected(this.lastIssuedTicketId);
+    // Finance V2: Remove local-only payment confirmation; payment status comes exclusively from authoritative backend evidence.
+    this.toast.warn(this.t('payment_server_evidence_required'));
+    this.loadEntryTicketsForCurrentMode();
   }
 
   // =======================
@@ -4353,27 +4666,32 @@ export class TicketComponent implements OnInit, OnDestroy {
   private loadUncollectedEnterTickets(afterLoad?: (count: number) => void): void {
     this.loading = true;
 
-    this.ticketsSvc.getUncollectedEnterTickets().subscribe({
-      next: (res) => {
-        this.totalPriceToday = res.totalPrice ?? 0;
+    this.ticketsSvc
+      .getUncollectedEnterTickets()
+      .pipe(
+        finalize(() => {
+          this.loading = false;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          this.totalPriceToday = res.totalPrice ?? 0;
 
-        this.tickets = (res.items ?? []).sort(
-          (a: TicketDto, b: TicketDto) => new Date(b.time).getTime() - new Date(a.time).getTime(),
-        );
+          this.tickets = (res.items ?? []).sort(
+            (a: TicketDto, b: TicketDto) => new Date(b.time).getTime() - new Date(a.time).getTime(),
+          );
 
-        this.applyFilters();
-        afterLoad?.(res.totalTicketsCount ?? this.tickets.length);
-      },
-      error: (err) => {
-        this.handleBackendError('loadUncollectedEnterTickets error', err);
-        this.tickets = [];
-        this.totalPriceToday = 0;
-        this.applyFilters();
-      },
-      complete: () => {
-        this.loading = false;
-      },
-    });
+          this.applyFilters();
+          afterLoad?.(res.totalTicketsCount ?? this.tickets.length);
+        },
+        error: (err) => {
+          this.handleBackendError('loadUncollectedEnterTickets error', err);
+          this.tickets = [];
+          this.totalPriceToday = 0;
+          this.applyFilters();
+        },
+      });
   }
 
   private loadTicketsForEntry(ticketNumber: string = ''): void {
@@ -4382,28 +4700,30 @@ export class TicketComponent implements OnInit, OnDestroy {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
 
-    this.ticketsSvc.getTicketsForEntry(startOfDay.toISOString(), ticketNumber).subscribe({
-      next: (res) => {
-        this.totalPriceToday = res.totalPrice ?? 0;
+    this.ticketsSvc
+      .getTicketsForEntry(startOfDay.toISOString(), ticketNumber)
+      .pipe(
+        finalize(() => {
+          this.loading = false;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          this.totalPriceToday = res.totalPrice ?? 0;
 
-        this.tickets = (res.items ?? []).sort(
-          (a: TicketDto, b: TicketDto) => new Date(b.time).getTime() - new Date(a.time).getTime(),
-        );
+          this.tickets = (res.items ?? []).sort(
+            (a: TicketDto, b: TicketDto) => new Date(b.time).getTime() - new Date(a.time).getTime(),
+          );
 
-        if (this.lastIssuedTicketId && this._cashierCollected) {
-          this.markTicketAsCashierCollected(this.lastIssuedTicketId);
-        } else {
+          // Finance V2: Always rely on server-returned payment flags; never overwrite with local state
           this.applyFilters();
-        }
-      },
-      error: (err) => {
-        this.handleBackendError('loadTicketsForEntry error', err);
-        this.tickets = [];
-        this.applyFilters();
-      },
-      complete: () => {
-        this.loading = false;
-      },
-    });
+        },
+        error: (err) => {
+          this.handleBackendError('loadTicketsForEntry error', err);
+          this.tickets = [];
+          this.applyFilters();
+        },
+      });
   }
 }

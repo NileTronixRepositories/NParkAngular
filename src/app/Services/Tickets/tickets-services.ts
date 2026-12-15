@@ -38,6 +38,7 @@ import {
   TicketSupervisorService,
 } from './ticket-supervisor.service';
 import { GateType } from '../../Domain/Auth/auth.models';
+import { BasePaymentReceipt, isValidNonNegativeMoney } from '../../Domain/finance/finance.models';
 
 @Injectable({
   providedIn: 'root',
@@ -77,6 +78,34 @@ export class TicketsServices {
   // --- Add Ticket (PR #10 ACK-based Entry Request) ---
 
   addTicket(req: AddTicketRequest): Observable<HttpResponse<EntryRequestResponse>> {
+    const formData = this.buildEntryFormData(req, false);
+
+    return this.core.addTicket(formData).pipe(
+      catchError((err) => {
+        this.logError('addTicket', err);
+        return throwError(() => err);
+      }),
+    );
+  }
+
+  /**
+   * Finance V2 entrance ticket issuance (POST /api/Ticket/AddTicketV2).
+   * Preserves exact multipart fields, attachments, and clientRequestId across retries.
+   * For Entrance Pricing normal visitors, appends ExpectedBasePrice (including explicit "0").
+   * For Exit Pricing or Subscribers, omits PricingSchemaId and ExpectedBasePrice.
+   */
+  addTicketV2(req: AddTicketRequest): Observable<HttpResponse<EntryRequestResponse>> {
+    const formData = this.buildEntryFormData(req, true);
+
+    return this.core.addTicketV2(formData).pipe(
+      catchError((err) => {
+        this.logError('addTicketV2', err);
+        return throwError(() => err);
+      }),
+    );
+  }
+
+  private buildEntryFormData(req: AddTicketRequest, includeExpectedBasePrice: boolean): FormData {
     const formData = new FormData();
     const imageFiles = [
       req.scannedFile ?? null,
@@ -99,8 +128,18 @@ export class TicketsServices {
       formData.append('CardNumber', cardNumber);
     }
 
-    if (req.pricingSchemaId?.trim()) {
+    if (!req.isSubscriber && req.pricingSchemaId?.trim()) {
       formData.append('PricingSchemaId', req.pricingSchemaId.trim());
+    }
+
+    if (
+      includeExpectedBasePrice &&
+      !req.isSubscriber &&
+      req.expectedBasePrice !== undefined &&
+      req.expectedBasePrice !== null &&
+      isValidNonNegativeMoney(req.expectedBasePrice)
+    ) {
+      formData.append('ExpectedBasePrice', req.expectedBasePrice.toFixed(2));
     }
 
     if (req.scannerPhoto) {
@@ -111,12 +150,7 @@ export class TicketsServices {
       formData.append('TicketsImages', file, file.name);
     });
 
-    return this.core.addTicket(formData).pipe(
-      catchError((err) => {
-        this.logError('addTicket', err);
-        return throwError(() => err);
-      }),
-    );
+    return formData;
   }
 
   getEntryRequest(entryRequestId: string): Observable<EntryRequestResponse> {
@@ -156,6 +190,22 @@ export class TicketsServices {
 
   collectCashier(ticketId: string, expectedBasePrice?: number): Observable<boolean> {
     return this.core.collectCashier(ticketId, expectedBasePrice);
+  }
+
+  collectCashierV2(
+    ticketId: string,
+    expectedBasePrice: number,
+    skipErrorToast = true,
+  ): Observable<boolean> {
+    return this.core.collectCashierV2(ticketId, expectedBasePrice, skipErrorToast);
+  }
+
+  verifyBasePayment(
+    ticketId: string,
+    expectedBasePrice: number,
+    skipErrorToast = true,
+  ): Observable<BasePaymentReceipt> {
+    return this.core.verifyBasePayment(ticketId, expectedBasePrice, skipErrorToast);
   }
 
   addExitTicket(

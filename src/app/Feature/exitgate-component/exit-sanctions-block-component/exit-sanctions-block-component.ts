@@ -13,6 +13,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { SanctionDto } from '../../../Domain/Sanction/sanction.models';
 import { CreateTicketExceedTransactionResponse } from '../../../Domain/TicketExceedTransaction/ticket-exceed-transaction.models';
+import { PendingSanctionRecoveryRecord } from '../../../Domain/finance/finance.models';
 import {
   OrderSort,
   SearchTicketRequest,
@@ -50,10 +51,12 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
   @Input() exitLoading = false;
   @Input() externalSearchText = '';
   @Input() refreshNonce = 0;
+  @Input() pendingSanctionRecovery: PendingSanctionRecoveryRecord | null = null;
 
   @Output() ticketSelected = new EventEmitter<SearchTicketResponse>();
   @Output() toggleSanction = new EventEmitter<string>();
   @Output() registerExceed = new EventEmitter<void>();
+  @Output() replayPendingSanction = new EventEmitter<void>();
   @Output() exitTicket = new EventEmitter<void>();
 
   searchText = '';
@@ -76,8 +79,10 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
   get disableRegisterExceed(): boolean {
     return (
       this.registeringExceed ||
+      !!this.pendingSanctionRecovery ||
       !this.selectedTicket ||
-      this.selectedSanctionIds.length === 0
+      this.selectedSanctionIds.length === 0 ||
+      this.selectedSanctionsTotal <= 0
     );
   }
 
@@ -186,6 +191,11 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
   onRegisterExceed(): void {
     if (this.disableRegisterExceed) return;
     this.registerExceed.emit();
+  }
+
+  onReplayPendingSanction(): void {
+    if (this.registeringExceed || !this.pendingSanctionRecovery) return;
+    this.replayPendingSanction.emit();
   }
 
   onExitTicket(): void {

@@ -250,7 +250,8 @@
 
 /* Focus States */
 .nav-item:focus-visible,
-.sidebar-toggle:focus-visible {
+.sidebar-toggle:focus-visible,
+.sidebar-action:focus-visible {
   outline: 2px solid #d20a24;
   outline-offset: 2px;
 }
@@ -298,9 +299,10 @@
   display: none;
 }
 
-/* Gate Session Actions */
+/* Sidebar Footer Actions */
 .sidebar-actions {
   order: 2;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
@@ -348,10 +350,24 @@
   color: #dbeafe;
 }
 
+.sidebar-logout {
+  background: rgba(210, 10, 36, 0.1);
+  border-color: rgba(210, 10, 36, 0.28);
+  color: #fecdd3;
+}
+
+.sidebar-logout i {
+  color: #fda4af;
+}
+
 .sidebar-logout:hover {
-  background: rgba(210, 10, 36, 0.22);
-  border-color: rgba(210, 10, 36, 0.42);
-  color: #fee2e2;
+  background: rgba(210, 10, 36, 0.24);
+  border-color: rgba(210, 10, 36, 0.48);
+  color: #ffffff;
+}
+
+.sidebar-logout:hover i {
+  color: #ffffff;
 }
 
 .app-sidebar.collapsed .sidebar-actions {

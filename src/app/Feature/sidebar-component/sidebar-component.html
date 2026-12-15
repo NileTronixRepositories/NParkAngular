@@ -149,6 +149,18 @@
       <span class="nav-text" *ngIf="!collapsed">{{ t('workspaceSelection') }}</span>
     </a>
 
+    <!-- Supervisor Gate Parking Settlement (Finance V2) -->
+    <a
+      *ngIf="canAccessParkingSettlement"
+      class="nav-item"
+      routerLink="/finance/settlement"
+      routerLinkActive="active"
+      [attr.title]="collapsed ? t('parkingSettlement') : null"
+    >
+      <i class="fa-solid fa-coins"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('parkingSettlement') }}</span>
+    </a>
+
     <!-- Supervisor Office Membership Collection -->
     <a
       *ngIf="canAccessMembershipSettlement && !hasGateScope"
@@ -214,6 +226,18 @@
       {{ t('management') }}
     </div>
 
+    <!-- Financial Reconciliation — Admin with ViewMembershipFinance -->
+    <a
+      *ngIf="canAccessFinanceReconciliation"
+      class="nav-item"
+      routerLink="/finance/reconciliation"
+      routerLinkActive="active"
+      [attr.title]="collapsed ? t('financeReconciliation') : null"
+    >
+      <i class="fa-solid fa-scale-balanced"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('financeReconciliation') }}</span>
+    </a>
+
     <!-- Reports — Admin only -->
     <a
       *ngIf="isAdmin"
@@ -252,18 +276,6 @@
       <span class="nav-text" *ngIf="!collapsed">{{ t('users') }}</span>
     </a>
 
-    <!-- Configuration — Admin only -->
-    <a
-      *ngIf="isAdmin"
-      class="nav-item"
-      routerLink="/configuration"
-      routerLinkActive="active"
-      [attr.title]="collapsed ? t('configuration') : null"
-    >
-      <i class="fa-solid fa-sliders"></i>
-      <span class="nav-text" *ngIf="!collapsed">{{ t('configuration') }}</span>
-    </a>
-
     <!-- Sanction — Admin only -->
     <a
       *ngIf="isAdmin"
@@ -275,30 +287,45 @@
       <i class="fa-solid fa-shield-halved"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('sanction') }}</span>
     </a>
+
+    <!-- Configuration — Admin only -->
+    <a
+      *ngIf="isAdmin"
+      class="nav-item"
+      routerLink="/configuration"
+      routerLinkActive="active"
+      [attr.title]="collapsed ? t('configuration') : null"
+    >
+      <i class="fa-solid fa-sliders"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('configuration') }}</span>
+    </a>
   </nav>
 
-  <div class="sidebar-actions" *ngIf="showGateSessionActions">
+  <div class="sidebar-actions">
     <button
+      *ngIf="showGateSessionActions"
       type="button"
       class="sidebar-action sidebar-lang"
       (click)="switchLang()"
-      [attr.title]="collapsed ? t('langButton') : null"
+      [attr.title]="collapsed && !isMobile ? t('langButton') : null"
+      [attr.aria-label]="t('langButton')"
     >
       <i class="fa-solid fa-language"></i>
-      <span class="nav-text" *ngIf="!collapsed">{{ i18n.current === 'ar' ? 'AR' : 'EN' }}</span>
+      <span class="nav-text" *ngIf="!collapsed || isMobile">{{ i18n.current === 'ar' ? 'AR' : 'EN' }}</span>
     </button>
 
     <button
       type="button"
       class="sidebar-action sidebar-logout"
       (click)="logout()"
-      [attr.title]="collapsed ? t('logout') : null"
+      [attr.title]="collapsed && !isMobile ? t('logout') : null"
+      [attr.aria-label]="t('logout')"
     >
       <i
         class="fa-solid"
         [ngClass]="i18n.isRTL() ? 'fa-right-from-bracket fa-flip-horizontal' : 'fa-right-from-bracket'"
       ></i>
-      <span class="nav-text" *ngIf="!collapsed">{{ t('logout') }}</span>
+      <span class="nav-text" *ngIf="!collapsed || isMobile">{{ t('logout') }}</span>
     </button>
   </div>
 </aside>

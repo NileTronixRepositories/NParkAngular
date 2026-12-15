@@ -32,13 +32,34 @@
         class="modal-header summary-light-header"
         *ngIf="isSummaryMode"
       >
-        <div class="d-flex align-items-center gap-2 min-w-0">
-          <span class="summary-header-icon">
-            <i class="fa-solid fa-receipt"></i>
+        <div class="d-flex align-items-center justify-content-between gap-2 w-100 min-w-0">
+          <div class="d-flex align-items-center gap-2 min-w-0">
+            <span class="summary-header-icon">
+              <i class="fa-solid fa-receipt"></i>
+            </span>
+            <h5 class="modal-title mb-0 text-truncate">
+              {{ t('collection_summary') }}
+            </h5>
+          </div>
+
+          <span
+            *ngIf="settlementResult as sr"
+            class="summary-status-pill"
+            [class.summary-status-pill--collected]="sr.status === 'collected'"
+            [class.summary-status-pill--partial]="sr.status === 'partial'"
+            [class.summary-status-pill--empty]="sr.status === 'empty'"
+            [class.summary-status-pill--failed]="sr.status === 'failed'"
+          >
+            {{
+              sr.status === 'collected'
+                ? t('status_collected')
+                : sr.status === 'partial'
+                  ? t('status_partial')
+                  : sr.status === 'empty'
+                    ? t('status_empty')
+                    : t('status_failed')
+            }}
           </span>
-          <h5 class="modal-title mb-0 text-truncate">
-            {{ t('collection_summary') }}
-          </h5>
         </div>
       </div>
 
@@ -151,45 +172,133 @@
       <!-- Summary Body -->
       <div class="modal-body modal-body-summary" *ngIf="isSummaryMode">
         <div class="supervisor-summary" dir="auto">
-          <div class="summary-stats-grid" *ngIf="readyToCollect && !summary && !exceedSummary && !settlementResult">
-            <div class="summary-stat summary-stat-main">
-              <span>{{ t('ready_to_collect') }}</span>
-              <strong>{{ t('collect_now') }}</strong>
+          <!-- Exit Gate Pre-Collection Preview (before committing settlement) -->
+          <ng-container *ngIf="isExitPreviewMode">
+            <div class="summary-stats-grid">
+              <div class="summary-stat summary-stat-main">
+                <span>{{ t('preview_exit_total') }}</span>
+                <strong class="mono" dir="ltr">
+                  {{ effectivePreviewTotal | number: '1.0-2' }} {{ t('currency') }}
+                </strong>
+              </div>
+
+              <div class="summary-stat">
+                <span>{{ t('preview_exit_count') }}</span>
+                <strong class="mono">{{ previewTickets.length }}</strong>
+              </div>
+
+              <div class="summary-stat" *ngIf="showGateContext">
+                <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
+                <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
+              </div>
             </div>
 
-            <div class="summary-stat" *ngIf="showGateContext">
-              <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
-              <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
+            <div class="summary-table-wrap" *ngIf="hasPreviewTickets">
+              <table class="summary-table summary-table--compact">
+                <thead>
+                  <tr>
+                    <th>{{ t('preview_ticket_col') }}</th>
+                    <th>{{ t('preview_time_col') }}</th>
+                    <th class="text-end">{{ t('amount') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let item of previewTickets">
+                    <td>
+                      <div class="ticket-code-inline">
+                        {{ item.info || item.plate || item.ticketNumber || '--' }}
+                      </div>
+                    </td>
+                    <td class="mono" dir="ltr">
+                      {{ item.time ? (item.time | date: 'shortTime') : '--' }}
+                    </td>
+                    <td class="ticket-amount mono text-end" dir="ltr">
+                      {{ (item.price ?? 0) | number: '1.0-2' }} {{ t('currency') }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </div>
 
-          <!-- Unified Exit Settlement Outcome Banner (when settlementResult is present) -->
-          <div class="summary-stats-grid" *ngIf="settlementResult as sr">
-            <div class="summary-stat summary-stat-main">
-              <span>{{ t('confirmed_total') }}</span>
-              <strong class="mono">{{ sr.totalConfirmedAmount | number: '1.0-2' }} {{ t('currency') }}</strong>
+            <div class="summary-info-banner">
+              <i class="fa-solid fa-circle-info"></i>
+              <span>{{ hasPreviewTickets ? t('preview_scope_note') : t('preview_empty_note') }}</span>
+            </div>
+          </ng-container>
+
+          <!-- Unified Exit Settlement Outcome Banner (single consolidated KPI strip) -->
+          <ng-container *ngIf="settlementResult as sr">
+            <div class="summary-stats-grid">
+              <div class="summary-stat summary-stat-main">
+                <span>{{ t('confirmed_total') }}</span>
+                <strong class="mono" dir="ltr">
+                  {{ sr.totalConfirmedAmount | number: '1.0-2' }} {{ t('currency') }}
+                </strong>
+              </div>
+
+              <div class="summary-stat" *ngIf="summary">
+                <span>{{ t('total_tickets') }}</span>
+                <strong class="mono">{{ summary.totalTicketsCollected }}</strong>
+              </div>
+
+              <div class="summary-stat" *ngIf="exceedSummary">
+                <span>{{ t('total_transactions') }}</span>
+                <strong class="mono">
+                  {{ exceedSummary.totalTransactionsCollected }}
+                  <span class="summary-stat-sub mono" dir="ltr">
+                    ({{ exceedSummary.totalExceedAmountCollected | number: '1.0-2' }} {{ t('currency') }})
+                  </span>
+                </strong>
+              </div>
+
+              <div class="summary-stat" *ngIf="showGateContext">
+                <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
+                <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
+              </div>
             </div>
 
-            <div class="summary-stat">
-              <span>{{ t('collection_summary') }}</span>
-              <strong>
-                {{
-                  sr.status === 'collected'
-                    ? t('status_collected')
-                    : sr.status === 'partial'
-                      ? t('status_partial')
-                      : sr.status === 'empty'
-                        ? t('status_empty')
-                        : t('status_failed')
-                }}
-              </strong>
-            </div>
+            <!-- Transaction References Bar (safe wrapping, zero overflow) -->
+            <div
+              class="tx-ref-list"
+              *ngIf="summary?.transactionId || exceedSummary?.collectionTransactionId"
+            >
+              <div class="tx-ref-chip" *ngIf="summary?.transactionId as baseTxId">
+                <span class="tx-ref-label">{{ t('base_tx_id') }}</span>
+                <code class="tx-ref-value mono" dir="ltr" [title]="baseTxId">{{ baseTxId }}</code>
+                <button
+                  type="button"
+                  class="tx-copy-btn"
+                  (click)="copyTransactionId(baseTxId)"
+                  [attr.title]="t('copy_tx_id')"
+                >
+                  <i
+                    class="fa-regular"
+                    [class.fa-copy]="copiedTxId !== baseTxId"
+                    [class.fa-circle-check]="copiedTxId === baseTxId"
+                  ></i>
+                  <span>{{ copiedTxId === baseTxId ? t('copied') : t('copy_tx_id') }}</span>
+                </button>
+              </div>
 
-            <div class="summary-stat" *ngIf="showGateContext">
-              <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
-              <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
+              <div class="tx-ref-chip" *ngIf="exceedSummary?.collectionTransactionId as exceedTxId">
+                <span class="tx-ref-label">{{ t('exceed_tx_id') }}</span>
+                <code class="tx-ref-value mono" dir="ltr" [title]="exceedTxId">{{ exceedTxId }}</code>
+                <button
+                  type="button"
+                  class="tx-copy-btn"
+                  (click)="copyTransactionId(exceedTxId)"
+                  [attr.title]="t('copy_tx_id')"
+                >
+                  <i
+                    class="fa-regular"
+                    [class.fa-copy]="copiedTxId !== exceedTxId"
+                    [class.fa-circle-check]="copiedTxId === exceedTxId"
+                  ></i>
+                  <span>{{ copiedTxId === exceedTxId ? t('copied') : t('copy_tx_id') }}</span>
+                </button>
+              </div>
             </div>
-          </div>
+          </ng-container>
 
           <div class="summary-empty" *ngIf="settlementResult?.status === 'empty'">
             <i class="fa-solid fa-circle-info"></i>
@@ -198,7 +307,7 @@
 
           <div
             *ngIf="settlementResult?.base?.status === 'failed'"
-            class="alert alert-danger-custom d-flex flex-column gap-1 mt-2"
+            class="alert alert-danger-custom d-flex flex-column gap-1 mt-1"
           >
             <div class="x-small fw-bold">
               <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ t('base_settlement') }}
@@ -211,15 +320,19 @@
 
           <div
             *ngIf="settlementResult && settlementResult.status !== 'empty' && settlementResult.base.status === 'empty'"
-            class="x-small text-muted mt-1"
+            class="summary-muted-pill"
           >
-            <i class="fa-solid fa-circle-info me-1"></i>{{ t('base_empty_info') }}
+            <i class="fa-solid fa-circle-info"></i>
+            <span>{{ t('base_empty_info') }}</span>
           </div>
 
-          <div class="summary-stats-grid" *ngIf="summary">
+          <!-- Entry Gate Summary KPI Grid (only when NOT in unified Exit settlement mode) -->
+          <div class="summary-stats-grid" *ngIf="summary && !settlementResult">
             <div class="summary-stat summary-stat-main">
               <span>{{ t('total_amount') }}</span>
-              <strong class="mono">{{ (summary.totalUncollectedAmount ?? summary.totalPriceCollected) | number: '1.0-2' }} {{ t('currency') }}</strong>
+              <strong class="mono" dir="ltr">
+                {{ (summary.totalUncollectedAmount ?? summary.totalPriceCollected) | number: '1.0-2' }} {{ t('currency') }}
+              </strong>
             </div>
 
             <div class="summary-stat">
@@ -234,36 +347,57 @@
 
             <div class="summary-stat" *ngIf="summary.transactionId">
               <span>{{ t('transaction_id') }}</span>
-              <strong class="mono text-truncate">{{ summary.transactionId }}</strong>
+              <strong class="mono text-truncate" dir="ltr" [title]="summary.transactionId">{{ summary.transactionId }}</strong>
             </div>
 
-            <div class="summary-stat" *ngIf="showGateContext && !settlementResult">
+            <div class="summary-stat" *ngIf="showGateContext">
               <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
               <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
             </div>
           </div>
 
           <div class="summary-table-wrap" *ngIf="summary?.ticketCollectDetails?.length">
-            <table class="summary-table">
+            <table class="summary-table" [class.summary-table--compact]="isCompactTicketTable">
               <thead>
                 <tr>
                   <th>{{ t('ticket') }}</th>
-                  <th>{{ t('vehicle_number') }}</th>
-                  <th>{{ t('card_number') }}</th>
-                  <th>{{ t('start_date') }}</th>
-                  <th>{{ t('amount') }}</th>
+                  <th *ngIf="hasTicketVehicleColumn">{{ t('vehicle_number') }}</th>
+                  <th *ngIf="hasTicketCardColumn">{{ t('card_number') }}</th>
+                  <th *ngIf="hasTicketStartDateColumn">{{ t('start_date') }}</th>
+                  <th *ngIf="hasTicketCollectedAtColumn">{{ t('collected_at') }}</th>
+                  <th *ngIf="hasTicketResponsibleColumn">{{ t('responsible_user') }}</th>
+                  <th class="text-end">{{ t('amount') }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr *ngFor="let ticket of summary?.ticketCollectDetails">
                   <td>
-                    <div class="ticket-code mono">{{ ticket.ticketNumber }}</div>
-                    <div class="ticket-source text-truncate">{{ ticket.source || ticket.ticketId || '--' }}</div>
+                    <div
+                      class="ticket-code-cell mono"
+                      dir="ltr"
+                      [title]="ticket.ticketNumber"
+                    >
+                      {{ ticket.ticketNumber }}
+                    </div>
+                    <div
+                      class="ticket-source text-truncate"
+                      *ngIf="ticket.source || (ticket.ticketId && ticket.ticketId !== ticket.ticketNumber)"
+                    >
+                      {{ ticket.source || ticket.ticketId }}
+                    </div>
                   </td>
-                  <td class="mono">{{ ticket.vehicleNumber || '--' }}</td>
-                  <td class="mono">{{ ticket.cardNumber || '--' }}</td>
-                  <td class="mono">{{ ticket.startDate ? (ticket.startDate | date: 'short') : '--' }}</td>
-                  <td class="ticket-amount mono">
+                  <td *ngIf="hasTicketVehicleColumn" class="mono">{{ ticket.vehicleNumber || '--' }}</td>
+                  <td *ngIf="hasTicketCardColumn" class="mono" dir="ltr">{{ ticket.cardNumber || '--' }}</td>
+                  <td *ngIf="hasTicketStartDateColumn" class="mono" dir="ltr">
+                    {{ ticket.startDate ? (ticket.startDate | date: 'short') : '--' }}
+                  </td>
+                  <td *ngIf="hasTicketCollectedAtColumn" class="mono" dir="ltr">
+                    {{ ticket.collectedAt ? (ticket.collectedAt | date: 'short') : '--' }}
+                  </td>
+                  <td *ngIf="hasTicketResponsibleColumn">
+                    {{ ticket.responsibleUserName || '--' }}
+                  </td>
+                  <td class="ticket-amount mono text-end" dir="ltr">
                     {{ ticket.price | number: '1.0-2' }} {{ t('currency') }}
                   </td>
                 </tr>
@@ -307,10 +441,10 @@
             <span>{{ t('no_tickets_to_collect') }}</span>
           </div>
 
-          <div class="summary-stats-grid" *ngIf="exceedSummary">
+          <div class="summary-stats-grid" *ngIf="exceedSummary && !settlementResult">
             <div class="summary-stat summary-stat-main">
               <span>{{ t('total_exceed') }}</span>
-              <strong class="mono">
+              <strong class="mono" dir="ltr">
                 {{ exceedSummary.totalExceedAmountCollected | number: '1.0-2' }}
                 {{ t('currency') }}
               </strong>
@@ -323,10 +457,12 @@
 
             <div class="summary-stat" *ngIf="exceedSummary.collectionTransactionId">
               <span>{{ t('transaction_id') }}</span>
-              <strong class="mono text-truncate">{{ exceedSummary.collectionTransactionId }}</strong>
+              <strong class="mono text-truncate" dir="ltr" [title]="exceedSummary.collectionTransactionId">
+                {{ exceedSummary.collectionTransactionId }}
+              </strong>
             </div>
 
-            <div class="summary-stat" *ngIf="showGateContext && !settlementResult">
+            <div class="summary-stat" *ngIf="showGateContext">
               <span>{{ t('gate_number') }} / {{ t('gate_type') }}</span>
               <strong>{{ gateNumberLabel }} - {{ gateTypeLabel }}</strong>
             </div>
@@ -334,7 +470,7 @@
 
           <div
             *ngIf="settlementResult?.exceed?.status === 'failed'"
-            class="alert alert-danger-custom d-flex flex-column gap-1 mt-2"
+            class="alert alert-danger-custom d-flex flex-column gap-1 mt-1"
           >
             <div class="x-small fw-bold">
               <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ t('exceed_settlement') }}
@@ -347,9 +483,10 @@
 
           <div
             *ngIf="settlementResult && settlementResult.status !== 'empty' && settlementResult.exceed.status === 'empty'"
-            class="x-small text-muted mt-1"
+            class="summary-muted-pill"
           >
-            <i class="fa-solid fa-circle-info me-1"></i>{{ t('exceed_empty_info') }}
+            <i class="fa-solid fa-circle-info"></i>
+            <span>{{ t('exceed_empty_info') }}</span>
           </div>
 
           <div class="summary-ticket-list" *ngIf="exceedSummary?.ticketExceedCollectDetails?.length">
@@ -431,11 +568,11 @@
               class="btn btn-collect-confirm"
               (click)="onCollect()"
               [disabled]="loading"
-              *ngIf="readyToCollect && !summary && !exceedSummary && !settlementResult"
+              *ngIf="isExitPreviewMode"
             >
               <span *ngIf="!loading" class="d-inline-flex align-items-center justify-content-center gap-2">
                 <i class="fa-solid fa-sack-dollar"></i>
-                <span>{{ t('collect_now') }}</span>
+                <span>{{ t('confirm_collection') }}</span>
               </span>
               <span *ngIf="loading" class="spinner-border spinner-border-sm"></span>
             </button>
@@ -460,8 +597,12 @@
               (click)="onClose()"
               [disabled]="loading"
             >
-              <i class="fa-solid fa-right-from-bracket me-1"></i>
-              {{ t('logout') }}
+              <i
+                class="fa-solid me-1"
+                [class.fa-xmark]="isExitPreviewMode"
+                [class.fa-check]="!isExitPreviewMode"
+              ></i>
+              {{ isExitPreviewMode ? t('cancel') : t('close_summary') }}
             </button>
           </div>
         </div>

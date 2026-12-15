@@ -71,7 +71,10 @@ export class ExitTicketsTableBlockComponent {
   }
 
   get hasCollectSummary(): boolean {
-    return !!this.collectSummary || !!this.exceedCollectSummary || !!this.settlementResult;
+    return (
+      !this.showSupervisorCollectModal &&
+      (!!this.collectSummary || !!this.exceedCollectSummary || !!this.settlementResult)
+    );
   }
 
   get showGateContext(): boolean {

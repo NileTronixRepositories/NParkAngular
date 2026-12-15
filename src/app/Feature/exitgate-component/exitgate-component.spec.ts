@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { HttpResponse } from '@angular/common/http';
+import { HttpResponse, provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
 import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
 
@@ -118,6 +119,8 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
       'validateExitByText',
       'addExitTicket',
       'collectCashier',
+      'collectCashierV2',
+      'verifyBasePayment',
       'calculateTicketSalary',
       'searchTickets',
       'searchTicketLookup',
@@ -228,6 +231,8 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
     await TestBed.configureTestingModule({
       imports: [ExitgateComponent],
       providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: I18N_DICT, useValue: EXITGATE_I18N },
         { provide: TicketsServices, useValue: ticketsSvcSpy },
         { provide: GateServices, useValue: gateSvcSpy },

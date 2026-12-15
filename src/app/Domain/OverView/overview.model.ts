@@ -32,6 +32,9 @@ export interface ExitGateSummaryDto {
   gateId: string;
   gateNumber: number;
   exitedTicketsCount: number;
+  totalBaseAmount?: number;
+  collectedBaseAmount?: number;
+  pendingBaseAmount?: number;
   exceedTransactionsCount: number;
   collectedExceedTransactionsCount: number;
   pendingExceedTransactionsCount: number;

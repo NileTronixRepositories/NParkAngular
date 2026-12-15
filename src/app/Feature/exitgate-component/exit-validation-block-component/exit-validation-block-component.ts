@@ -25,6 +25,10 @@ import {
   GateOperationResponse,
   PendingExitRequest,
 } from '../../../Domain/Gate/gate-operation.models';
+import {
+  BasePaymentReceipt,
+  BasePaymentRecoveryRecord,
+} from '../../../Domain/finance/finance.models';
 import { TranslatePipePipe } from '../../../Services/i18n/translate-pipe-pipe';
 import { I18N_DICT, I18nDict } from '../../../Services/i18n/i18n.tokens';
 import { LanguageService } from '../../../Services/i18n/language-service';
@@ -62,10 +66,15 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   @Input() exitSubmissionUncertain: boolean = false;
   @Input() exitRequestConflict: boolean = false;
   @Input() isSupervisor: boolean = false;
+  @Input() pendingBasePaymentAttempt: BasePaymentRecoveryRecord | null = null;
+  @Input() verifyingBasePayment: boolean = false;
+  @Input() verifiedBasePaymentReceipt: BasePaymentReceipt | null = null;
+  @Input() basePaymentRecoveryError: string | null = null;
 
   @Output() validateText = new EventEmitter<string>();
   @Output() confirmExit = new EventEmitter<string>();
   @Output() collectAndExit = new EventEmitter<string>();
+  @Output() verifyBasePayment = new EventEmitter<void>();
   @Output() retryOperation = new EventEmitter<string>();
   @Output() refreshOperation = new EventEmitter<string>();
   @Output() replayPendingExit = new EventEmitter<void>();
@@ -158,6 +167,14 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
     return this.anyResult?.isValidForExit ?? false;
   }
 
+  get isPendingCollectionState(): boolean {
+    return !this.isValid && this.awaitingCollection;
+  }
+
+  get isExitCompletedState(): boolean {
+    return this.activeOperation?.status === 'Completed';
+  }
+
   get hasResult(): boolean {
     return !!this.anyResult;
   }
@@ -167,27 +184,54 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   }
 
   get baseFeeAmount(): number | null {
-    if (this.salaryBreakdown) return this.salaryBreakdown.basePrice;
+    if (this.awaitingCollection) {
+      if (this.salaryBreakdown) return this.salaryBreakdown.basePrice;
+      if (this.eligibility) return this.eligibility.basePrice;
+      return this.calculatedFee;
+    }
     if (this.eligibility) return this.eligibility.basePrice;
+    if (this.salaryBreakdown) return this.salaryBreakdown.basePrice;
     return this.calculatedFee;
   }
 
   get exceedFeeAmount(): number {
-    return this.salaryBreakdown?.exceedPrice ?? this.eligibility?.exceedPrice ?? 0;
+    if (this.awaitingCollection) {
+      return this.salaryBreakdown?.exceedPrice ?? this.eligibility?.exceedPrice ?? 0;
+    }
+    return this.eligibility?.exceedPrice ?? this.salaryBreakdown?.exceedPrice ?? 0;
   }
 
   get paidAmountValue(): number {
-    return this.salaryBreakdown?.paidAmount ?? this.eligibility?.paidAmount ?? 0;
+    if (this.awaitingCollection) {
+      return this.salaryBreakdown?.paidAmount ?? this.eligibility?.paidAmount ?? 0;
+    }
+    return this.eligibility?.paidAmount ?? this.salaryBreakdown?.paidAmount ?? 0;
   }
 
   get outstandingAmountValue(): number {
-    return this.salaryBreakdown?.outstandingAmount ?? this.eligibility?.outstandingAmount ?? 0;
+    if (this.isValid || this.isExitCompletedState) {
+      return 0;
+    }
+    if (this.awaitingCollection) {
+      return this.salaryBreakdown?.outstandingAmount ?? this.eligibility?.outstandingAmount ?? 0;
+    }
+    return this.eligibility?.outstandingAmount ?? this.salaryBreakdown?.outstandingAmount ?? 0;
   }
 
   get requiredOvernightAmountValue(): number {
+    if (this.isValid || this.isExitCompletedState) {
+      return 0;
+    }
+    if (this.awaitingCollection) {
+      return (
+        this.salaryBreakdown?.requiredOvernightAmount ??
+        this.eligibility?.requiredOvernightAmount ??
+        0
+      );
+    }
     return (
-      this.salaryBreakdown?.requiredOvernightAmount ??
       this.eligibility?.requiredOvernightAmount ??
+      this.salaryBreakdown?.requiredOvernightAmount ??
       0
     );
   }
@@ -274,8 +318,20 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
 
   onCollectAndExit(): void {
     const ticketId = this.anyResult?.ticketId;
-    if (ticketId && !this.collectingAndExiting && !this.openGateLoading && this.gateConnectionReady) {
+    if (
+      ticketId &&
+      !this.collectingAndExiting &&
+      !this.openGateLoading &&
+      !this.pendingBasePaymentAttempt &&
+      this.gateConnectionReady
+    ) {
       this.collectAndExit.emit(ticketId);
+    }
+  }
+
+  onVerifyBasePayment(): void {
+    if (this.pendingBasePaymentAttempt && !this.verifyingBasePayment) {
+      this.verifyBasePayment.emit();
     }
   }
 

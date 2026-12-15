@@ -68,6 +68,7 @@ export const routes: Routes = [
             data: {
               mode: 'entry',
               roles: ['Admin', 'EntranceCashier', 'Supervisor'],
+              sessionScope: 'gate-for-non-admin',
             },
             canActivate: [authGuard],
             loadComponent: () =>
@@ -78,6 +79,7 @@ export const routes: Routes = [
             data: {
               mode: 'exit',
               roles: ['Admin', 'ExitCashier', 'Supervisor'],
+              sessionScope: 'gate-for-non-admin',
             },
             canActivate: [authGuard],
             loadComponent: () =>
@@ -174,6 +176,35 @@ export const routes: Routes = [
           import(
             './Feature/supervisor-membership-collection/supervisor-membership-collection'
           ).then((m) => m.SupervisorMembershipCollectionComponent),
+      },
+
+      // Finance V2: Gate-scoped Supervisor Parking Settlement & Collection Center
+      {
+        path: 'finance/settlement',
+        canActivate: [authGuard],
+        data: {
+          roles: ['Supervisor'],
+          permissions: ['CollectTickets'],
+          sessionScope: 'gate',
+        },
+        loadComponent: () =>
+          import('./Feature/Finance/financial-collection-center/financial-collection-center').then(
+            (m) => m.FinancialCollectionCenterComponent,
+          ),
+      },
+
+      // Finance V2: Admin Financial Overview & Reconciliation (read-only)
+      {
+        path: 'finance/reconciliation',
+        canActivate: [authGuard],
+        data: {
+          roles: ['Admin'],
+          permissions: ['ViewMembershipFinance'],
+        },
+        loadComponent: () =>
+          import(
+            './Feature/Finance/financial-overview-reconciliation/financial-overview-reconciliation'
+          ).then((m) => m.FinancialOverviewReconciliationComponent),
       },
 
       // Add the Gate Component route here

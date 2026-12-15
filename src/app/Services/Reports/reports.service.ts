@@ -162,6 +162,10 @@ export class ReportsService {
               report?.summary?.pendingExceedSummaryIsGlobal ??
               true
             ),
+            outstandingScope:
+              report?.outstandingScope ?? report?.OutstandingScope ?? null,
+            outstandingGateId:
+              report?.outstandingGateId ?? report?.OutstandingGateId ?? null,
             collectionTransactions: report?.collectionTransactions ?? [],
             ticketCollectorsSummary: report?.ticketCollectorsSummary ?? [],
             activeTicketCollections: report?.activeTicketCollections ?? [],
@@ -184,10 +188,13 @@ export class ReportsService {
     const baseTicketTransactions = transactions.filter(
       (item: any) =>
         this.isTransactionType(item, 1, 'EnterTickets') ||
-        this.isTransactionType(item, 3, 'ExitTickets'),
+        this.isTransactionType(item, 3, 'ExitTickets') ||
+        this.isTransactionType(item, 4, 'ParkingBatch'),
     );
-    const exceedTransactions = transactions.filter((item: any) =>
-      this.isTransactionType(item, 2, 'ExceedTransactions'),
+    const exceedTransactions = transactions.filter(
+      (item: any) =>
+        this.isTransactionType(item, 2, 'ExceedTransactions') ||
+        this.isTransactionType(item, 4, 'ParkingBatch'),
     );
 
     const activeTicketCollections: SupervisorActiveTicketCollection[] = [];
@@ -207,8 +214,13 @@ export class ReportsService {
       : [];
 
     baseTicketTransactions.forEach((transaction: any) => {
+      const isParkingBatch = this.isTransactionType(transaction, 4, 'ParkingBatch');
       const tickets = this.transactionTickets(transaction);
       tickets.forEach((ticket: any) => {
+        const itemType = this.string(ticket, 'financialItemType', 'FinancialItemType').toLowerCase();
+        if (isParkingBatch && (itemType === 'exceedpayment' || itemType === 'sanction')) {
+          return;
+        }
         const source = this.string(ticket, 'source', 'Source').toLowerCase();
         const isPendingEntryPayment = source === 'pendingentrypayment';
         if (isPendingEntryPayment) {
@@ -295,8 +307,13 @@ export class ReportsService {
     });
 
     exceedTransactions.forEach((transaction: any) => {
+      const isParkingBatch = this.isTransactionType(transaction, 4, 'ParkingBatch');
       const tickets = this.transactionTickets(transaction);
       tickets.forEach((ticket: any) => {
+        const itemType = this.string(ticket, 'financialItemType', 'FinancialItemType').toLowerCase();
+        if (isParkingBatch && itemType !== 'exceedpayment' && itemType !== 'sanction') {
+          return;
+        }
         const originalPrice = this.number(ticket, 'originalPrice', 'OriginalPrice');
         const amountCollected = this.number(
           ticket,

@@ -1,4 +1,5 @@
-import { HttpResponse } from '@angular/common/http';
+import { HttpResponse, provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -74,6 +75,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
 
     ticketsSvcSpy = jasmine.createSpyObj<TicketsServices>('TicketsServices', [
       'addTicket',
+      'addTicketV2',
       'getEntryRequest',
       'retryEntryRequest',
       'getTicketsForEntry',
@@ -128,6 +130,8 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
       imports: [TicketComponent],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: TicketsServices, useValue: ticketsSvcSpy },
         { provide: TicketPrintService, useValue: printSvcSpy },
         { provide: GateOperationService, useValue: gateOpSvcSpy },
@@ -167,6 +171,8 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
           useValue: {
             get: () => of({ priceType: PriceType.Entry }),
             getConfiguration: () => of({ priceType: PriceType.Entry }),
+            getOperationalConfiguration: () =>
+              of({ gateId: currentGateId, priceType: PriceType.Entry }),
           },
         },
         {
@@ -254,27 +260,32 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     expect(component.displayVehicleNumber).toBe(plate);
     expect(component.manualLprPlate).toBe(plate);
     expect(ticketsSvcSpy.isMembership).not.toHaveBeenCalled();
-    expect(ticketsSvcSpy.addTicket).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
     expect(toastSpy.success).not.toHaveBeenCalled();
   });
 
-  it('issues a regular ticket directly when a tariff is chosen for a camera plate', async () => {
+  it('requires explicit payment confirmation after selecting a tariff for a camera plate (does not auto-submit on tariff click)', async () => {
     const plate = 'S U B 101';
     ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
-    ticketsSvcSpy.addTicket.and.returnValue(
+    ticketsSvcSpy.addTicketV2.and.returnValue(
       of(new HttpResponse({ status: 202, body: makeEntryResponse() })),
     );
 
     vehicleDetected$.next({ gateId: currentGateId, vehicleNumber: plate });
     await component.onPricingSchemaSelected('schema-1');
-    await component.onPricingSchemaSelected('schema-1');
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
+
+    component.onEntrancePaymentConfirmedChange(true);
+    await component.createTicket();
+    await component.createTicket();
 
     expect(ticketsSvcSpy.isMembership).not.toHaveBeenCalled();
-    expect(ticketsSvcSpy.addTicket).toHaveBeenCalledOnceWith(
+    expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledOnceWith(
       jasmine.objectContaining({
         isSubscriber: false,
         vehicleNumber: plate,
         pricingSchemaId: 'schema-1',
+        expectedBasePrice: 20,
       }),
     );
     expect(component.showMissingLprVehicleHint).toBeFalse();
@@ -283,7 +294,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
   });
 
   it('uses changes to a camera plate for the regular ticket and keeps punctuation', async () => {
-    ticketsSvcSpy.addTicket.and.returnValue(
+    ticketsSvcSpy.addTicketV2.and.returnValue(
       of(new HttpResponse({ status: 202, body: makeEntryResponse() })),
     );
 
@@ -291,17 +302,23 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     component.onManualLprPlateChange('S-UB101');
     component.onManualLprPlateBlur();
     await component.onPricingSchemaSelected('schema-1');
+    component.onEntrancePaymentConfirmedChange(true);
+    await component.createTicket();
 
     expect(ticketsSvcSpy.isMembership).not.toHaveBeenCalled();
-    expect(ticketsSvcSpy.addTicket).toHaveBeenCalledOnceWith(
-      jasmine.objectContaining({ isSubscriber: false, vehicleNumber: 'S-UB101' }),
+    expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({
+        isSubscriber: false,
+        vehicleNumber: 'S-UB101',
+        expectedBasePrice: 20,
+      }),
     );
   });
 
   it('continues to verify manually entered subscriber plates', fakeAsync(() => {
     const plate = '\u0623 \u0628 \u062c 123';
     ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
-    ticketsSvcSpy.addTicket.and.returnValue(
+    ticketsSvcSpy.addTicketV2.and.returnValue(
       of(new HttpResponse({ status: 202, body: makeEntryResponse({ isSubscriber: true }) })),
     );
 
@@ -309,7 +326,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     component.onManualLprPlateBlur();
 
     expect(ticketsSvcSpy.isMembership).toHaveBeenCalledOnceWith(plate);
-    expect(ticketsSvcSpy.addTicket).toHaveBeenCalledOnceWith(
+    expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledOnceWith(
       jasmine.objectContaining({ isSubscriber: true, vehicleNumber: plate }),
     );
     component.ngOnDestroy();
@@ -319,7 +336,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
   it('does not submit on a subscriber result when automatic issuance is disabled', () => {
     (component as any).applyLprMembershipResult('SUB101', { isExist: true }, false);
     expect(component.lprMembershipStatus).toBe('subscriber');
-    expect(ticketsSvcSpy.addTicket).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
   });
 
   it('cancels a pending manual lookup when a camera capture replaces the entry', () => {
@@ -331,14 +348,14 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     membership$.next({ isExist: true });
 
     expect(component.lprMembershipStatus).toBe('idle');
-    expect(ticketsSvcSpy.addTicket).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
   });
 
   it('keeps the card-based subscriber path independent from camera verification', fakeAsync(() => {
     ticketsSvcSpy.checkMembershipByCardNumber.and.returnValue(
       of({ isMember: true, cardNumber: 'CARD100', vehicleNumber: 'SUB101' }),
     );
-    ticketsSvcSpy.addTicket.and.returnValue(
+    ticketsSvcSpy.addTicketV2.and.returnValue(
       of(new HttpResponse({ status: 202, body: makeEntryResponse({ isSubscriber: true }) })),
     );
     vehicleDetected$.next({ gateId: currentGateId, vehicleNumber: 'S U B 101' });
@@ -346,7 +363,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     component.createSubscriberTicket();
 
     expect(ticketsSvcSpy.isMembership).not.toHaveBeenCalled();
-    expect(ticketsSvcSpy.addTicket.calls.mostRecent().args[0]).toEqual(
+    expect(ticketsSvcSpy.addTicketV2.calls.mostRecent().args[0]).toEqual(
       jasmine.objectContaining({ isSubscriber: true, cardNumber: 'CARD100' }),
     );
     component.ngOnDestroy();
@@ -359,10 +376,10 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     ticketsSvcSpy.getEntryRequest.and.returnValue(slowStatus$.asObservable());
 
     // Simulate HTTP 202 accepted entry request
-    ticketsSvcSpy.addTicket.and.returnValue(
+    ticketsSvcSpy.addTicketV2.and.returnValue(
       of(new HttpResponse({ status: 202, body: makeEntryResponse({ status: 'Pending' }) })),
     );
-    (component as any).createNormalTicket('ABC123', false, 'schema-1');
+    (component as any).createNormalTicket('ABC123', false, 'schema-1', 20);
 
     // First poll fires at 1500ms
     tick(1500);
@@ -405,32 +422,32 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
 
   // IDE-01, IDE-02, IDE-03, IDE-04, IDE-05
   it('enters SubmissionOutcomeUnknown on lost AddTicket response, blocks duplicate/LPR submissions, preserves UUID across refresh, and replays original UUID (IDE-01..05)', () => {
-    ticketsSvcSpy.addTicket.and.returnValue(throwError(() => ({ status: 0 })));
-    (component as any).createNormalTicket('XYZ789', false, 'schema-1');
+    ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({ status: 0 })));
+    (component as any).createNormalTicket('XYZ789', false, 'schema-1', 20);
 
     expect(component.submissionGuardState).toBe('SubmissionOutcomeUnknown');
     expect(component.entrySubmissionBlocked).toBeTrue();
     expect(component.transportReplayAvailable).toBeTrue();
 
-    const firstClientReqId = ticketsSvcSpy.addTicket.calls.mostRecent().args[0].clientRequestId;
+    const firstClientReqId = ticketsSvcSpy.addTicketV2.calls.mostRecent().args[0].clientRequestId;
     expect(firstClientReqId).toBeTruthy();
 
     // Attempt conflicting manual submission while unknown -> blocked
     component.onManualLprPlateChange('OTHER999');
     component.createTicket();
-    expect(ticketsSvcSpy.addTicket.calls.count()).toBe(1);
+    expect(ticketsSvcSpy.addTicketV2.calls.count()).toBe(1);
 
     // Attempt LPR auto-subscriber submission while unknown -> blocked
     (component as any).applyLprMembershipResult('SUB111', { isExist: true, cardNumber: 'C1' }, true);
-    expect(ticketsSvcSpy.addTicket.calls.count()).toBe(1);
+    expect(ticketsSvcSpy.addTicketV2.calls.count()).toBe(1);
 
     // Replay uses the EXACT original ClientRequestId
-    ticketsSvcSpy.addTicket.and.returnValue(
+    ticketsSvcSpy.addTicketV2.and.returnValue(
       of(new HttpResponse({ status: 202, body: makeEntryResponse({ status: 'Pending' }) })),
     );
     component.retryTransportSubmit();
-    expect(ticketsSvcSpy.addTicket.calls.count()).toBe(2);
-    expect(ticketsSvcSpy.addTicket.calls.mostRecent().args[0].clientRequestId).toBe(firstClientReqId);
+    expect(ticketsSvcSpy.addTicketV2.calls.count()).toBe(2);
+    expect(ticketsSvcSpy.addTicketV2.calls.mostRecent().args[0].clientRequestId).toBe(firstClientReqId);
     expect(component.submissionGuardState).toBe('Idle');
   });
 
@@ -519,7 +536,7 @@ describe('Entry Workflow Reliability & Recovery (Bugs #1-#5)', () => {
     expect(printSvcSpy.printHtmlJobsDetailed.calls.mostRecent().args[0]).toEqual([receiptJob]);
     expect(component.printRetryAvailable).toBeFalse();
     expect(component.failedPrintJobs.length).toBe(0);
-    expect(ticketsSvcSpy.addTicket).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
     expect(ticketsSvcSpy.retryEntryRequest).not.toHaveBeenCalled();
     expect(gateOpSvcSpy.openGate).not.toHaveBeenCalled();
   });

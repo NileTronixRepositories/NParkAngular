@@ -136,6 +136,7 @@ export enum TicketCollectionTransactionType {
   EnterTickets = 1,
   ExceedTransactions = 2,
   ExitTickets = 3,
+  ParkingBatch = 4,
 }
 
 export type EntryRequestStatus =
@@ -480,6 +481,8 @@ export interface AddTicketRequest {
   cardNumber?: string;
   scannerPhoto?: File | null;
   pricingSchemaId?: string;
+  /** Finance V2: Confirmed displayed tariff amount (including explicit 0 for free entrance tariff). Omit for Exit Pricing or Subscriber. */
+  expectedBasePrice?: number | null;
   scannedFile?: File;
   ticketsImages?: File[];
   vehicleImages?: File[];

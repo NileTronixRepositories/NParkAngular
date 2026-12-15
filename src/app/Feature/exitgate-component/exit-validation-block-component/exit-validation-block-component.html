@@ -62,7 +62,8 @@
       *ngIf="hasResult"
       class="result-card animate-fade-in"
       [class.result-card--valid]="isValid"
-      [class.result-card--invalid]="!isValid"
+      [class.result-card--pending]="isPendingCollectionState"
+      [class.result-card--invalid]="!isValid && !isPendingCollectionState"
     >
       <div class="result-card-header">
         <div class="result-status">
@@ -70,11 +71,18 @@
             <i
               class="fa-solid"
               [class.fa-circle-check]="isValid"
-              [class.fa-circle-xmark]="!isValid"
+              [class.fa-coins]="isPendingCollectionState"
+              [class.fa-circle-xmark]="!isValid && !isPendingCollectionState"
             ></i>
           </span>
           <h6 class="mb-0 fw-bold result-status-title">
-            {{ isValid ? ('valid_for_exit' | t) : ('not_valid_for_exit' | t) }}
+            {{
+              isValid
+                ? ('valid_for_exit' | t)
+                : isPendingCollectionState
+                  ? ('payment_required_for_exit' | t)
+                  : ('not_valid_for_exit' | t)
+            }}
           </h6>
         </div>
         <span class="result-match-pill" *ngIf="anyResult.matchType">
@@ -160,12 +168,14 @@
             <strong class="mono" dir="ltr">{{ exceedFeeAmount | number: '1.0-2' }} {{ 'egp' | t }}</strong>
           </div>
           <div class="result-finance-row" *ngIf="paidAmountValue > 0">
-            <span>{{ 'previously_paid' | t }}</span>
+            <span>{{ isValid || isExitCompletedState ? ('paid_amount' | t) : ('previously_paid' | t) }}</span>
             <strong class="mono text-success" dir="ltr">{{ paidAmountValue | number: '1.0-2' }} {{ 'egp' | t }}</strong>
           </div>
-          <div class="result-finance-row" *ngIf="outstandingAmountValue > 0">
+          <div class="result-finance-row result-finance-row--due" *ngIf="outstandingAmountValue > 0">
             <span>{{ 'outstanding_balance' | t }}</span>
-            <strong class="mono text-danger" dir="ltr">{{ outstandingAmountValue | number: '1.0-2' }} {{ 'egp' | t }}</strong>
+            <strong class="mono" [class.text-amber]="isPendingCollectionState" [class.text-danger]="!isPendingCollectionState" dir="ltr">
+              {{ outstandingAmountValue | number: '1.0-2' }} {{ 'egp' | t }}
+            </strong>
           </div>
           <div class="result-finance-row result-finance-row--overnight" *ngIf="requiredOvernightAmountValue > 0">
             <span>{{ 'required_overnight_penalty' | t }}</span>
@@ -174,7 +184,7 @@
         </div>
 
         <button
-          *ngIf="awaitingCollection && anyResult?.ticketId"
+          *ngIf="awaitingCollection && anyResult?.ticketId && !pendingBasePaymentAttempt"
           type="button"
           class="btn result-collect-btn w-100"
           data-scanner-focus-stop="true"
@@ -190,6 +200,9 @@
             class="fa-solid fa-money-bill-wave"
           ></i>
           <span>{{ 'collect_and_open_gate' | t }}</span>
+          <span class="result-collect-amount mono" dir="ltr" *ngIf="baseFeeAmount !== null">
+            {{ baseFeeAmount | number: '1.2-2' }} {{ 'egp' | t }}
+          </span>
         </button>
 
         <!-- Active GateOperation Status & Recovery Actions -->
@@ -332,6 +345,68 @@
             <span>{{ validationError || ('no_matching_ticket' | t) }}</span>
           </ng-template>
         </div>
+      </div>
+    </div>
+
+    <!-- Finance V2: Frozen Base Payment Recovery Box (survives reload, read-only VerifyBasePayment) -->
+    <div
+      class="result-op-box result-op-box--uncertain animate-fade-in"
+      *ngIf="pendingBasePaymentAttempt as pendingBase"
+      data-scanner-focus-stop="true"
+      role="alert"
+    >
+      <div class="d-flex align-items-center justify-content-between gap-2">
+        <span class="d-inline-flex align-items-center gap-2 fw-bold x-small">
+          <i class="fa-solid fa-shield-halved text-warning"></i>
+          <span>{{ 'base_payment_recovery_title' | t }}</span>
+        </span>
+        <span class="badge bg-warning text-dark mono" dir="ltr">
+          {{ pendingBase.expectedBasePrice | number: '1.2-2' }} {{ 'egp' | t }}
+        </span>
+      </div>
+      <div class="x-small text-muted mt-1">
+        {{ 'base_payment_recovery_hint' | t }}
+      </div>
+      <div class="x-small mono text-muted mt-1" dir="ltr">
+        Ticket: {{ pendingBase.ticketId }}
+      </div>
+      <div *ngIf="basePaymentRecoveryError" class="x-small text-danger fw-semibold mt-1">
+        <i class="fa-solid fa-circle-exclamation me-1"></i>{{ basePaymentRecoveryError }}
+      </div>
+      <div class="d-flex flex-wrap gap-1 mt-2">
+        <button
+          type="button"
+          class="btn btn-warning btn-sm flex-grow-1 fw-bold"
+          (click)="onVerifyBasePayment()"
+          [disabled]="verifyingBasePayment"
+        >
+          <span *ngIf="verifyingBasePayment" class="spinner-border spinner-border-sm me-1"></span>
+          <i *ngIf="!verifyingBasePayment" class="fa-solid fa-magnifying-glass-dollar me-1"></i>
+          <span>{{ verifyingBasePayment ? ('verifying_payment' | t) : ('verify_payment_btn' | t) }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Finance V2: Verified Base Payment Receipt Summary (does not open gate) -->
+    <div
+      class="result-op-box result-op-box--completed animate-fade-in"
+      *ngIf="!pendingBasePaymentAttempt && verifiedBasePaymentReceipt as receipt"
+      data-scanner-focus-stop="true"
+      role="status"
+    >
+      <div class="d-flex align-items-center justify-content-between gap-2">
+        <span class="d-inline-flex align-items-center gap-2 fw-bold x-small text-success">
+          <i class="fa-solid fa-circle-check"></i>
+          <span>{{ 'base_payment_verified_title' | t }}</span>
+        </span>
+        <span class="badge bg-success mono" dir="ltr">{{ receipt.source }}</span>
+      </div>
+      <div class="x-small d-flex justify-content-between mt-1">
+        <span>{{ 'base_payment_verified_amount' | t }}</span>
+        <strong class="mono" dir="ltr">{{ receipt.amount | number: '1.2-2' }} {{ 'egp' | t }}</strong>
+      </div>
+      <div class="x-small text-muted mt-1">
+        {{ 'base_payment_no_exit_auth_note' | t }}
       </div>
     </div>
 

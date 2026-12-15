@@ -66,6 +66,8 @@ export class SidebarComponent implements OnDestroy {
       gateSelection: 'اختيار البوابة',
       workspaceSelection: 'اختر نوع العمل',
       membershipCollection: 'تحصيل إيرادات الاشتراكات',
+      parkingSettlement: 'تسوية مدفوعات المواقف',
+      financeReconciliation: 'المراجعة والمطابقة المالية',
     },
     en: {
       overview: 'Overview',
@@ -93,6 +95,8 @@ export class SidebarComponent implements OnDestroy {
       gateSelection: 'Gate Selection',
       workspaceSelection: 'Select Workspace',
       membershipCollection: 'Membership Collection',
+      parkingSettlement: 'Parking Settlement',
+      financeReconciliation: 'Financial Reconciliation',
     },
   };
 
@@ -132,6 +136,14 @@ export class SidebarComponent implements OnDestroy {
 
   get canAccessMembershipSettlement(): boolean {
     return this.auth.canAccessMembershipSettlement;
+  }
+
+  get canAccessParkingSettlement(): boolean {
+    return this.auth.canAccessParkingSettlement;
+  }
+
+  get canAccessFinanceReconciliation(): boolean {
+    return this.auth.canAccessFinanceReconciliation;
   }
 
   get hasGateScope(): boolean {
