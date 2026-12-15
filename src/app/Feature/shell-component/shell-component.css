@@ -4,7 +4,7 @@
   width: 100%;
   max-width: 100%;
   background: #f8fafc;
-  overflow-x: hidden;
+  overflow-x: clip;
   position: relative;
   box-sizing: border-box;
 }
@@ -14,9 +14,9 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-width: 0; 
+  min-width: 0;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   box-sizing: border-box;
 }
 
@@ -27,14 +27,14 @@
   min-width: 0;
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   box-sizing: border-box;
 }
 
 .gate-session-shell {
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .gate-session-shell.sidebar-is-collapsed .app-content {
@@ -48,7 +48,7 @@
   padding: 0.75rem;
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .app-content.headerless .page-content {
