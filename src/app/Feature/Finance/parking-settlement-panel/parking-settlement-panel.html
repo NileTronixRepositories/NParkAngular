@@ -1,9 +1,11 @@
 <div
   class="fin-panel"
   [class.fin-panel--compact]="compact"
+  [class.fin-panel--quick]="gateQuickMode"
   [attr.dir]="dir()"
   [class.fin-rtl]="isRTL()"
 >
+  <ng-container *ngIf="!gateQuickMode">
   <!-- Toolbar Row: Segmented Tabs + Operation State & Scope Chips -->
   <div class="fin-toolbar-row">
     <div class="segmented-tabs" role="tablist">
@@ -1076,5 +1078,874 @@
         </button>
       </div>
     </div>
+  </div>
+  </ng-container>
+
+  <!-- ======================================================================== -->
+  <!-- GATE QUICK MODE: Single-Surface Linear Flow (Zero Nested Modals)         -->
+  <!-- ======================================================================== -->
+  <div class="gq-shell" *ngIf="gateQuickMode">
+    <!-- ==================== STEP 2: IN-PLACE REVIEW & CONFIRM ==================== -->
+    <ng-container *ngIf="!isQuickReceiptView()">
+      <div class="gq-scroll-body">
+        <!-- Outcome Unknown / RequestConflict Recovery Banner (WP I) -->
+        <div
+          class="sc-recovery-banner"
+          [class.sc-recovery-banner--conflict]="pending.status === 'RequestConflict'"
+          *ngIf="pendingRecovery() as pending"
+          role="alert"
+        >
+          <div class="sc-recovery-banner__content">
+            <span class="sc-recovery-banner__icon">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+            </span>
+            <div class="min-w-0 flex-grow-1">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                <div class="sc-recovery-banner__title">
+                  {{
+                    pending.status === 'RequestConflict'
+                      ? ('requestConflictTitle' | t)
+                      : ('outcomeUnknownTitle' | t)
+                  }}
+                </div>
+                <span class="amount-pill amount-pill--amber mono num-isolate" dir="ltr">
+                  {{ formatMoneyValue(pending.expectedTotalAmount) }}
+                </span>
+              </div>
+
+              <p class="sc-recovery-banner__msg mb-1">
+                {{
+                  pending.status === 'RequestConflict'
+                    ? ('requestConflictDesc' | t)
+                    : ('outcomeUnknownDesc' | t)
+                }}
+              </p>
+
+              <div class="sc-recovery-banner__meta mono" dir="ltr">
+                <span>{{ 'requestId' | t }}: {{ shortReference(pending.requestId) }}</span>
+                <span>· {{ 'employee' | t }}: {{ employeeDisplayName(pending.employeeUserId) }}</span>
+                <span>· {{ 'selectedCountLabel' | t }}: {{ pending.items.length }}</span>
+              </div>
+
+              <div class="sc-recovery-banner__info mt-2" *ngIf="recoveryInfoMessage() as infoMsg">
+                <i class="fa-solid fa-circle-info"></i>
+                <span>{{ infoMsg }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sc-recovery-banner__actions">
+            <button
+              type="button"
+              class="btn btn-fin-outline"
+              [disabled]="checkingPendingRequest() || submittingSettlement()"
+              (click)="checkPendingSettlementByRequestId()"
+            >
+              <span *ngIf="checkingPendingRequest()" class="spinner-border spinner-border-sm"></span>
+              <i *ngIf="!checkingPendingRequest()" class="fa-solid fa-magnifying-glass"></i>
+              <span>
+                {{
+                  checkingPendingRequest()
+                    ? ('checkingOriginalRequest' | t)
+                    : ('checkOriginalRequestBtn' | t)
+                }}
+              </span>
+            </button>
+
+            <button
+              *ngIf="pending.status !== 'RequestConflict'"
+              type="button"
+              class="btn btn-fin-warning"
+              [disabled]="submittingSettlement() || checkingPendingRequest()"
+              (click)="replayPendingSettlement()"
+            >
+              <span *ngIf="submittingSettlement()" class="spinner-border spinner-border-sm"></span>
+              <i *ngIf="!submittingSettlement()" class="fa-solid fa-rotate-right"></i>
+              <span>{{ 'replayOriginalSettlementBtn' | t }}</span>
+            </button>
+
+            <button
+              *ngIf="pending.status === 'RequestConflict'"
+              type="button"
+              class="btn btn-fin-danger-outline"
+              [disabled]="submittingSettlement()"
+              (click)="dismissConflictAfterInvestigation()"
+            >
+              {{ 'dismissConflictBtn' | t }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Initial Loading State -->
+        <div
+          class="gq-state-box"
+          *ngIf="employeesLoading() && inspectableEmployees().length === 0 && !pendingRecovery()"
+        >
+          <span class="spinner-border spinner-border-sm text-dark"></span>
+          <span>{{ 'loading' | t }}</span>
+        </div>
+
+        <!-- Load Error State -->
+        <div class="fin-error-banner" *ngIf="employeesError() as empErr">
+          <div class="d-flex align-items-center gap-2 min-w-0">
+            <i class="fa-solid fa-circle-exclamation"></i>
+            <span>{{ empErr }}</span>
+          </div>
+          <button type="button" class="btn btn-fin-danger-outline" (click)="loadEmployees()">
+            <i class="fa-solid fa-rotate-right"></i>
+            <span>{{ 'retry' | t }}</span>
+          </button>
+        </div>
+
+        <!-- Empty / All Settled State -->
+        <div
+          class="gq-empty-card"
+          *ngIf="
+            !employeesLoading() &&
+            !employeesError() &&
+            inspectableEmployees().length === 0 &&
+            !pendingRecovery()
+          "
+        >
+          <span class="gq-empty-card__icon">
+            <i class="fa-solid fa-circle-check"></i>
+          </span>
+          <h6 class="mb-1 fw-bold">{{ 'quickAllSettledTitle' | t }}</h6>
+          <p class="mb-3 text-muted small">{{ 'quickAllSettledSubtitle' | t }}</p>
+          <div class="d-flex align-items-center justify-content-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-fin-outline" (click)="loadEmployees()">
+              <i class="fa-solid fa-rotate-right"></i>
+              <span>{{ 'refresh' | t }}</span>
+            </button>
+            <button type="button" class="btn btn-fin-primary" (click)="requestClosePanel()">
+              <span>{{ 'quickDoneReturnGate' | t }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Active Gate Quick Collection Workspace -->
+        <ng-container *ngIf="inspectableEmployees().length > 0 && !pendingRecovery()">
+          <!-- Multi-employee Switcher (only shown when > 1 employee has unsettled funds on this gate) -->
+          <div class="gq-emp-switcher" *ngIf="inspectableEmployees().length > 1">
+            <div class="gq-emp-switcher__label">{{ 'quickSelectEmployeePrompt' | t }}</div>
+            <div class="gq-emp-pills" role="tablist">
+              <button
+                *ngFor="let emp of inspectableEmployees()"
+                type="button"
+                role="tab"
+                class="gq-emp-pill"
+                [class.is-active]="
+                  (activeQuickEmployee()?.employeeUserId ?? '').toLowerCase() ===
+                  (emp.employeeUserId ?? '').toLowerCase()
+                "
+                [disabled]="isSelectionFrozen"
+                [title]="emp.employeeUserId || ''"
+                (click)="selectQuickEmployee(emp, true)"
+              >
+                <span class="gq-emp-pill__name">
+                  {{ employeeDisplayName(emp.employeeUserId) }}
+                </span>
+                <span class="gq-emp-pill__tag" *ngIf="isPreferredEmployee(emp.employeeUserId)">
+                  {{ 'quickActiveCashierBadge' | t }}
+                </span>
+                <span class="gq-emp-pill__amt mono num-isolate" dir="ltr">
+                  {{ formatMoneyValue(emp.totalAmount) }}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Hero Authoritative Amount Card -->
+          <div class="gq-hero-card">
+            <div class="gq-hero-card__top">
+              <div class="d-flex align-items-center gap-2 min-w-0">
+                <span class="gq-avatar">
+                  <i class="fa-solid fa-user"></i>
+                </span>
+                <div class="min-w-0">
+                  <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <strong
+                      class="gq-emp-name text-truncate"
+                      [title]="activeQuickEmployee()?.employeeUserId || selectedEmployeeId() || ''"
+                    >
+                      {{
+                        employeeDisplayName(
+                          activeQuickEmployee()?.employeeUserId || selectedEmployeeId()
+                        )
+                      }}
+                    </strong>
+                    <span
+                      class="gq-cashier-chip"
+                      *ngIf="
+                        isPreferredEmployee(
+                          activeQuickEmployee()?.employeeUserId || selectedEmployeeId()
+                        )
+                      "
+                    >
+                      {{ 'quickActiveCashierBadge' | t }}
+                    </span>
+                  </div>
+                  <div class="gq-hero-meta">
+                    <span>{{ 'allDatesDefaultHint' | t }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <span
+                  *ngIf="previewResult() as pv"
+                  class="fin-pill"
+                  [class.fin-pill--emerald]="pv.eligible"
+                  [class.fin-pill--danger]="!pv.eligible"
+                >
+                  {{ pv.eligible ? ('eligibleBadge' | t) : ('ineligibleBadge' | t) }}
+                </span>
+                <button
+                  type="button"
+                  class="gq-icon-btn"
+                  [disabled]="unsettledLoading() || previewLoading() || submittingSettlement()"
+                  (click)="refreshQuickMode()"
+                  [title]="'refresh' | t"
+                  [attr.aria-label]="'refresh' | t"
+                >
+                  <i
+                    class="fa-solid fa-rotate-right"
+                    [class.fa-spin]="unsettledLoading() || previewLoading()"
+                  ></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Main Focal Amount Display -->
+            <div class="gq-hero-amount-block">
+              <ng-container *ngIf="unsettledLoading() || previewLoading()">
+                <div class="gq-amount-loading">
+                  <span class="spinner-border spinner-border-sm text-emerald"></span>
+                  <span>{{ 'previewing' | t }}</span>
+                </div>
+              </ng-container>
+
+              <ng-container *ngIf="!unsettledLoading() && !previewLoading()">
+                <ng-container *ngIf="previewResult() as preview">
+                  <div class="gq-amount-caption">{{ 'authoritativeServerTotal' | t }}</div>
+                  <div class="gq-amount-value mono num-isolate" dir="ltr">
+                    {{ formatMoneyValue(preview.totalAmount) }}
+                  </div>
+                  <div class="gq-amount-sub">
+                    <span class="gq-stat-chip">
+                      <i class="fa-solid fa-receipt"></i>
+                      <strong class="mono">{{ preview.transactionCount }}</strong>
+                      <span>{{ 'txUnit' | t }}</span>
+                    </span>
+                    <span class="gq-stat-chip" *ngIf="activeQuickEmployee() as emp">
+                      <span>{{ 'catBase' | t }}:</span>
+                      <strong class="mono num-isolate" dir="ltr">
+                        {{ formatMoneyValue(emp.baseAmount) }}
+                      </strong>
+                    </span>
+                    <span
+                      class="gq-stat-chip"
+                      *ngIf="activeQuickEmployee() as emp"
+                      [class.gq-stat-chip--amber]="emp.sanctionAmount > 0"
+                    >
+                      <span>{{ 'catSanction' | t }}:</span>
+                      <strong class="mono num-isolate" dir="ltr">
+                        {{ formatMoneyValue(emp.sanctionAmount) }}
+                      </strong>
+                    </span>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngIf="!previewResult() && quickSelectedPreviewStale()">
+                  <div class="gq-stale-prompt">
+                    <div class="d-flex align-items-center gap-2">
+                      <i class="fa-solid fa-circle-info text-navy"></i>
+                      <span>{{ 'quickEditSelectionHint' | t }}</span>
+                    </div>
+                    <span class="gq-stat-chip">
+                      <strong class="mono">{{ selectedCount() }}</strong>
+                      <span>{{ 'quickSelectedItemsCount' | t }}</span>
+                    </span>
+                  </div>
+                </ng-container>
+
+                <ng-container *ngIf="!previewResult() && !hasSelection() && !previewError()">
+                  <div class="gq-stale-prompt">
+                    <div class="d-flex align-items-center gap-2">
+                      <i class="fa-regular fa-square-check text-muted"></i>
+                      <span>{{ 'noUnsettled' | t }}</span>
+                    </div>
+                    <button
+                      *ngIf="unsettledRows().length > 0"
+                      type="button"
+                      class="btn btn-fin-soft btn-fin-soft--sm"
+                      (click)="selectEligibleOnCurrentPage(); requestPreview()"
+                    >
+                      <i class="fa-solid fa-check-double"></i>
+                      <span>{{ 'selectPageEligible' | t }}</span>
+                    </button>
+                  </div>
+                </ng-container>
+              </ng-container>
+            </div>
+
+            <!-- Inline Alerts: Preview Error / Ineligible / Confirmation Error / Batch Cap -->
+            <div *ngIf="previewError() as pErr" class="fin-error-banner mt-2">
+              <div class="d-flex align-items-center gap-2 min-w-0">
+                <i class="fa-solid fa-circle-exclamation"></i>
+                <span>{{ pErr }}</span>
+              </div>
+              <button type="button" class="btn btn-fin-danger-outline" (click)="requestPreview()">
+                {{ 'retry' | t }}
+              </button>
+            </div>
+
+            <div *ngIf="unsettledError() as uErr" class="fin-error-banner mt-2">
+              <div class="d-flex align-items-center gap-2 min-w-0">
+                <i class="fa-solid fa-circle-exclamation"></i>
+                <span>{{ uErr }}</span>
+              </div>
+              <button type="button" class="btn btn-fin-danger-outline" (click)="loadUnsettled()">
+                {{ 'retry' | t }}
+              </button>
+            </div>
+
+            <ng-container *ngIf="previewResult() as preview">
+              <div *ngIf="!preview.eligible" class="sc-recovery-banner mt-2">
+                <span class="small fw-semibold">
+                  <i class="fa-solid fa-triangle-exclamation me-1"></i>
+                  {{ 'previewIneligibleHint' | t }}
+                </span>
+              </div>
+
+              <div *ngIf="preview.unavailable.length > 0" class="fin-error-banner mt-2">
+                <div>
+                  <strong>{{ 'previewUnavailableTitle' | t }} ({{ preview.unavailable.length }}):</strong>
+                  <div class="mono x-small mt-1" dir="ltr" *ngFor="let u of preview.unavailable">
+                    {{ categoryLabel(u.category) }}: {{ shortReference(u.sourceRecordId) }}
+                  </div>
+                </div>
+              </div>
+
+              <div *ngIf="preview.alreadySettled.length > 0" class="sc-recovery-banner mt-2">
+                <div>
+                  <strong>
+                    {{ 'previewAlreadySettledTitle' | t }} ({{ preview.alreadySettled.length }}):
+                  </strong>
+                  <div class="mono x-small mt-1" dir="ltr" *ngFor="let s of preview.alreadySettled">
+                    {{ categoryLabel(s.category) }}: {{ shortReference(s.sourceRecordId) }}
+                  </div>
+                </div>
+              </div>
+            </ng-container>
+
+            <div *ngIf="confirmationError() as cErr" class="fin-error-banner mt-2" role="alert">
+              <div class="d-flex align-items-center gap-2 min-w-0">
+                <i class="fa-solid fa-circle-exclamation"></i>
+                <span>{{ cErr }}</span>
+              </div>
+            </div>
+
+            <div
+              *ngIf="(unsettledTotalItems() ?? 0) > maxSelectionItems"
+              class="gq-cap-note mt-2"
+            >
+              <i class="fa-solid fa-layer-group"></i>
+              <span>{{ 'quickBatchCapHint' | t }}</span>
+            </div>
+          </div>
+
+          <!-- Progressive Disclosure Bar: Transaction Details + Optional Filters -->
+          <div class="gq-disclosure-bar">
+            <button
+              type="button"
+              class="gq-toggle-btn"
+              [class.is-open]="quickShowItems()"
+              (click)="quickShowItems.set(!quickShowItems())"
+            >
+              <i
+                class="fa-solid"
+                [class.fa-chevron-up]="quickShowItems()"
+                [class.fa-list-check]="!quickShowItems()"
+              ></i>
+              <span>
+                {{ quickShowItems() ? ('quickHideItems' | t) : ('quickShowItems' | t) }}
+              </span>
+              <span class="gq-count-pill mono">
+                {{ selectedCount() }} / {{ unsettledTotalItems() ?? unsettledRows().length }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="gq-toggle-btn gq-toggle-btn--subtle"
+              [class.is-open]="quickShowFilters()"
+              (click)="quickShowFilters.set(!quickShowFilters())"
+            >
+              <i class="fa-solid fa-sliders"></i>
+              <span>{{ 'filtersToggle' | t }}</span>
+              <span
+                class="gq-filter-dot"
+                *ngIf="filterFrom() || filterTo() || filterCategory()"
+              ></span>
+            </button>
+          </div>
+
+          <!-- Collapsible Filters Panel (Hidden by Default) -->
+          <div class="gq-filters-drawer" *ngIf="quickShowFilters()">
+            <div class="gq-filters-grid">
+              <div>
+                <label class="form-label field-label mb-1">{{ 'paymentFromDate' | t }}</label>
+                <input
+                  type="date"
+                  class="form-control form-control-sm fin-input"
+                  dir="ltr"
+                  [ngModel]="filterFrom()"
+                  (ngModelChange)="filterFrom.set($event)"
+                />
+              </div>
+
+              <div>
+                <label class="form-label field-label mb-1">{{ 'paymentToDate' | t }}</label>
+                <input
+                  type="date"
+                  class="form-control form-control-sm fin-input"
+                  dir="ltr"
+                  [ngModel]="filterTo()"
+                  (ngModelChange)="filterTo.set($event)"
+                />
+              </div>
+
+              <div>
+                <label class="form-label field-label mb-1">{{ 'category' | t }}</label>
+                <select
+                  class="form-select form-select-sm fin-input"
+                  [ngModel]="filterCategory()"
+                  (ngModelChange)="filterCategory.set($event)"
+                >
+                  <option value="">{{ 'allCategories' | t }}</option>
+                  <option value="Base">{{ 'catBase' | t }}</option>
+                  <option value="Sanction">{{ 'catSanction' | t }}</option>
+                </select>
+              </div>
+
+              <div class="gq-filters-actions">
+                <button
+                  type="button"
+                  class="btn btn-fin-primary btn-sm"
+                  (click)="applyQuickFilters()"
+                >
+                  <i class="fa-solid fa-magnifying-glass"></i>
+                  <span>{{ 'applyFilters' | t }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-fin-clear btn-sm"
+                  (click)="clearQuickFilters()"
+                  [title]="'clearFilters' | t"
+                  [attr.aria-label]="'clearFilters' | t"
+                >
+                  <i class="fa-solid fa-rotate-left"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible Transaction Details Table (Supports Partial Selection!) -->
+          <div class="gq-items-card" *ngIf="quickShowItems()">
+            <div class="gq-items-card__bar">
+              <span class="small fw-bold text-slate">
+                {{ 'quickSelectedSummary' | t }}:
+                <strong class="mono">{{ selectedCount() }}</strong> / {{ maxSelectionItems }}
+              </span>
+              <div class="d-flex align-items-center gap-2">
+                <button
+                  type="button"
+                  class="btn btn-fin-outline btn-fin-xs"
+                  [disabled]="isSelectionFrozen || unsettledRows().length === 0"
+                  (click)="selectEligibleOnCurrentPage()"
+                >
+                  <i class="fa-solid fa-check-double"></i>
+                  <span>{{ 'selectPageEligible' | t }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-fin-outline btn-fin-xs"
+                  [disabled]="isSelectionFrozen || !hasSelection()"
+                  (click)="clearSelectionAndPreview()"
+                >
+                  {{ 'clearSelection' | t }}
+                </button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-sm fin-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th class="text-center" style="width: 40px">{{ 'colSelect' | t }}</th>
+                    <th>{{ 'colCategory' | t }}</th>
+                    <th>{{ 'colSource' | t }}</th>
+                    <th>{{ 'colPaymentDate' | t }}</th>
+                    <th class="text-end">{{ 'colAmount' | t }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    *ngFor="let row of unsettledRows()"
+                    class="fin-tx-row"
+                    [class.is-selected]="isRowSelected(row)"
+                    [class.is-disabled]="!isRowSelectable(row) && !isRowSelected(row)"
+                  >
+                    <td class="text-center">
+                      <input
+                        type="checkbox"
+                        class="form-check-input fin-checkbox"
+                        [checked]="isRowSelected(row)"
+                        [disabled]="!isRowSelectable(row) && !isRowSelected(row)"
+                        (change)="toggleRowSelection(row)"
+                      />
+                    </td>
+                    <td>
+                      <span
+                        class="cat-badge"
+                        [class.cat-badge--base]="row.category === 'Base'"
+                        [class.cat-badge--sanction]="row.category === 'Sanction'"
+                        [class.cat-badge--membership]="row.category === 'Membership'"
+                      >
+                        {{ categoryLabel(row.category) }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="source-chip">{{ sourceLabel(row.source) }}</span>
+                      <span
+                        class="mono x-small text-muted ms-1"
+                        dir="ltr"
+                        [title]="row.referenceId || row.sourceRecordId"
+                      >
+                        {{ shortReference(row.referenceId || row.sourceRecordId) }}
+                      </span>
+                    </td>
+                    <td>
+                      <div class="date-stack">
+                        <span class="mono fw-semibold num-isolate" dir="ltr">
+                          {{ formatDate(row.businessDate) }}
+                        </span>
+                        <span class="mono x-small text-muted num-isolate" dir="ltr">
+                          {{ formatUtc(row.paymentConfirmedAtUtc) }}
+                        </span>
+                      </div>
+                    </td>
+                    <td class="text-end">
+                      <span class="amount-pill mono num-isolate" dir="ltr">
+                        {{ formatMoneyValue(row.amount) }}
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div
+              class="fin-card-footer d-flex justify-content-end"
+              *ngIf="unsettledTotalPages() > 1"
+            >
+              <div class="fin-pager">
+                <button
+                  type="button"
+                  class="fin-page-btn"
+                  [disabled]="unsettledPage() <= 1 || unsettledLoading()"
+                  (click)="onUnsettledPageChange(unsettledPage() - 1)"
+                >
+                  {{ 'prev' | t }}
+                </button>
+                <span class="fin-page-indicator mono">
+                  {{ 'page' | t }} {{ unsettledPage() }} {{ 'of' | t }} {{ unsettledTotalPages() }}
+                </span>
+                <button
+                  type="button"
+                  class="fin-page-btn"
+                  [disabled]="unsettledPage() >= unsettledTotalPages() || unsettledLoading()"
+                  (click)="onUnsettledPageChange(unsettledPage() + 1)"
+                >
+                  {{ 'next' | t }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ng-container>
+      </div>
+
+      <!-- Sticky Bottom Action Footer (In-Place Confirmation — Zero Nested Modal!) -->
+      <div
+        class="gq-sticky-footer"
+        *ngIf="inspectableEmployees().length > 0 && !pendingRecovery()"
+      >
+        <ng-container *ngIf="previewResult() as preview">
+          <label *ngIf="preview.eligible" class="gq-handover-check">
+            <input
+              type="checkbox"
+              class="form-check-input fin-checkbox"
+              [ngModel]="physicalHandoverConfirmed()"
+              (ngModelChange)="physicalHandoverConfirmed.set($event)"
+              [disabled]="submittingSettlement()"
+            />
+            <span>{{ 'confirmCashHandoverLabel' | t }}</span>
+          </label>
+
+          <div class="gq-footer-actions">
+            <button
+              type="button"
+              class="btn btn-fin-outline"
+              [disabled]="submittingSettlement()"
+              (click)="requestClosePanel()"
+            >
+              {{ 'cancel' | t }}
+            </button>
+
+            <button
+              *ngIf="preview.eligible"
+              type="button"
+              class="btn btn-fin-emerald gq-confirm-cta"
+              [disabled]="!canConfirmPreview"
+              (click)="confirmSettlement()"
+            >
+              <span *ngIf="submittingSettlement()" class="spinner-border spinner-border-sm"></span>
+              <i *ngIf="!submittingSettlement()" class="fa-solid fa-circle-check"></i>
+              <span>
+                {{
+                  submittingSettlement()
+                    ? ('submittingSettlement' | t)
+                    : ('quickConfirmAndReceive' | t) + ' ' + formatMoneyValue(preview.totalAmount)
+                }}
+              </span>
+            </button>
+
+            <button
+              *ngIf="!preview.eligible"
+              type="button"
+              class="btn btn-fin-primary gq-confirm-cta"
+              [disabled]="unsettledLoading() || previewLoading()"
+              (click)="refreshQuickMode()"
+            >
+              <i class="fa-solid fa-rotate-right"></i>
+              <span>{{ 'refresh' | t }}</span>
+            </button>
+          </div>
+        </ng-container>
+
+        <ng-container *ngIf="!previewResult() && quickSelectedPreviewStale()">
+          <div class="gq-footer-actions">
+            <button
+              type="button"
+              class="btn btn-fin-outline"
+              [disabled]="submittingSettlement()"
+              (click)="requestClosePanel()"
+            >
+              {{ 'cancel' | t }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-fin-primary gq-confirm-cta"
+              [disabled]="previewLoading() || submittingSettlement()"
+              (click)="requestPreview()"
+            >
+              <i class="fa-solid fa-calculator"></i>
+              <span>{{ 'quickRecalculatePreview' | t }}</span>
+            </button>
+          </div>
+        </ng-container>
+      </div>
+    </ng-container>
+
+    <!-- ==================== STEP 3: IN-PLACE CONFIRMED RECEIPT ==================== -->
+    <ng-container *ngIf="isQuickReceiptView() && confirmedReceipt() as receipt">
+      <div class="gq-scroll-body">
+        <div class="gq-receipt-hero">
+          <div class="gq-receipt-hero__badge">
+            <i class="fa-solid fa-circle-check"></i>
+            <span>{{ 'receiptTitle' | t }}</span>
+          </div>
+          <div class="gq-receipt-hero__amount mono num-isolate" dir="ltr">
+            {{ formatMoneyValue(receipt.totalAmount) }}
+          </div>
+          <div class="gq-receipt-hero__sub">{{ 'receiptSubtitle' | t }}</div>
+
+          <div class="gq-receipt-breakdown" *ngIf="receiptBreakdown(receipt) as bd">
+            <div class="gq-bd-cell">
+              <span>{{ 'baseBreakdown' | t }}</span>
+              <strong class="mono num-isolate" dir="ltr">
+                {{ formatMoneyValue(bd.baseAmount) }} ({{ bd.baseCount }})
+              </strong>
+            </div>
+            <div class="gq-bd-cell">
+              <span>{{ 'sanctionBreakdown' | t }}</span>
+              <strong class="mono num-isolate" dir="ltr">
+                {{ formatMoneyValue(bd.sanctionAmount) }} ({{ bd.sanctionCount }})
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Readable Summary Info Grid (Names & Gate Number, not raw GUIDs) -->
+        <div class="gq-receipt-meta-grid">
+          <div class="gq-meta-item">
+            <span class="gq-meta-item__label">{{ 'colEmployee' | t }}</span>
+            <strong class="gq-meta-item__value" [title]="receipt.employeeUserId">
+              {{ employeeDisplayName(receipt.employeeUserId) }}
+            </strong>
+          </div>
+          <div class="gq-meta-item">
+            <span class="gq-meta-item__label">{{ 'supervisor' | t }}</span>
+            <strong class="gq-meta-item__value" [title]="receipt.supervisorUserId">
+              {{ employeeDisplayName(receipt.supervisorUserId) }}
+            </strong>
+          </div>
+          <div class="gq-meta-item">
+            <span class="gq-meta-item__label">{{ 'settlementBusinessDate' | t }}</span>
+            <strong class="gq-meta-item__value mono num-isolate" dir="ltr">
+              {{ formatDate(receipt.businessDate) }}
+            </strong>
+          </div>
+          <div class="gq-meta-item">
+            <span class="gq-meta-item__label">{{ 'settledAtUtc' | t }}</span>
+            <strong class="gq-meta-item__value mono num-isolate" dir="ltr">
+              {{ formatUtc(receipt.settledAtUtc) }}
+            </strong>
+          </div>
+        </div>
+
+        <!-- Compact Immutable Receipt Items -->
+        <div class="gq-items-card">
+          <div class="gq-items-card__bar">
+            <span class="small fw-bold text-slate">
+              {{ 'immutableItemsTitle' | t }} ({{ receipt.items.length }})
+            </span>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-sm fin-table align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>{{ 'colCategory' | t }}</th>
+                  <th>{{ 'colSource' | t }}</th>
+                  <th>{{ 'colReference' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let item of receipt.items">
+                  <td>{{ categoryLabel(item.category) }}</td>
+                  <td><span class="source-chip">{{ sourceLabel(item.source) }}</span></td>
+                  <td>
+                    <span class="ref-chip mono" dir="ltr" [title]="item.ticketId">
+                      {{ shortReference(item.ticketId) }}
+                    </span>
+                  </td>
+                  <td class="text-end">
+                    <span class="amount-pill mono num-isolate" dir="ltr">
+                      {{ formatMoneyValue(item.amount) }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Collapsible Technical Audit References (Copyable UUIDs) -->
+        <div class="gq-tech-refs">
+          <button
+            type="button"
+            class="gq-tech-refs__toggle"
+            (click)="quickShowTechRefs.set(!quickShowTechRefs())"
+          >
+            <span>
+              <i class="fa-solid fa-fingerprint me-1"></i>
+              {{ 'quickTechnicalRefs' | t }}
+            </span>
+            <i
+              class="fa-solid"
+              [class.fa-chevron-up]="quickShowTechRefs()"
+              [class.fa-chevron-down]="!quickShowTechRefs()"
+            ></i>
+          </button>
+
+          <div class="gq-tech-refs__body" *ngIf="quickShowTechRefs()">
+            <div class="gq-ref-row">
+              <div>
+                <span class="x-small text-muted d-block">{{ 'settlementId' | t }}</span>
+                <code class="x-small" dir="ltr">{{ receipt.settlementId }}</code>
+              </div>
+              <button
+                type="button"
+                class="btn btn-fin-outline btn-fin-xs"
+                (click)="copyReferenceText(receipt.settlementId, 'settlement')"
+              >
+                <i
+                  class="fa-solid"
+                  [class.fa-check]="quickCopiedKey() === 'settlement'"
+                  [class.fa-copy]="quickCopiedKey() !== 'settlement'"
+                ></i>
+                <span>
+                  {{
+                    quickCopiedKey() === 'settlement'
+                      ? ('copiedReference' | t)
+                      : ('copyReference' | t)
+                  }}
+                </span>
+              </button>
+            </div>
+            <div class="gq-ref-row">
+              <div>
+                <span class="x-small text-muted d-block">{{ 'requestId' | t }}</span>
+                <code class="x-small" dir="ltr">{{ receipt.requestId }}</code>
+              </div>
+              <button
+                type="button"
+                class="btn btn-fin-outline btn-fin-xs"
+                (click)="copyReferenceText(receipt.requestId, 'request')"
+              >
+                <i
+                  class="fa-solid"
+                  [class.fa-check]="quickCopiedKey() === 'request'"
+                  [class.fa-copy]="quickCopiedKey() !== 'request'"
+                ></i>
+                <span>
+                  {{
+                    quickCopiedKey() === 'request'
+                      ? ('copiedReference' | t)
+                      : ('copyReference' | t)
+                  }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3 Sticky Footer: 1-Click Exit to Gate (or Settle Next Employee) -->
+      <div class="gq-sticky-footer">
+        <div class="gq-footer-actions">
+          <button
+            *ngIf="inspectableEmployees().length > 0"
+            type="button"
+            class="btn btn-fin-outline"
+            (click)="continueQuickSettlement()"
+          >
+            <i class="fa-solid fa-users"></i>
+            <span>{{ 'quickCollectNextEmployee' | t }} ({{ inspectableEmployees().length }})</span>
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-fin-primary gq-confirm-cta"
+            (click)="requestClosePanel()"
+          >
+            <i class="fa-solid fa-door-open"></i>
+            <span>{{ 'quickDoneReturnGate' | t }}</span>
+          </button>
+        </div>
+      </div>
+    </ng-container>
   </div>
 </div>

@@ -622,4 +622,120 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
 
     expect(component.pendingRecovery()).toBeNull();
   });
+
+  it('gateQuickMode: auto-focuses preferred employee, auto-selects eligible items, auto-previews in-place, confirms without nested modal, and emits closeRequested', () => {
+    component.gateQuickMode = true;
+    component.preferredEmployeeUserId = emp1;
+    component.userDirectory = new Map([
+      [emp1.toLowerCase(), 'Cashier Ahmed'],
+      [supA.toLowerCase(), 'Supervisor Ali'],
+    ]);
+
+    const stepSpy = jasmine.createSpy('stepChanged');
+    const closeSpy = jasmine.createSpy('closeRequested');
+    component.stepChanged.subscribe(stepSpy);
+    component.closeRequested.subscribe(closeSpy);
+
+    fixture.detectChanges();
+
+    // Step 1: employees load -> auto-selects preferred employee emp1
+    flushInitialEmployees([
+      {
+        employeeUserId: emp2,
+        gateId,
+        baseAmount: 50,
+        baseCount: 1,
+        sanctionAmount: 0,
+        sanctionCount: 0,
+        membershipAmount: 0,
+        membershipCount: 0,
+        transactionCount: 1,
+        totalAmount: 50,
+      },
+      {
+        employeeUserId: emp1,
+        gateId,
+        baseAmount: 20,
+        baseCount: 1,
+        sanctionAmount: 0,
+        sanctionCount: 0,
+        membershipAmount: 0,
+        membershipCount: 0,
+        transactionCount: 1,
+        totalAmount: 20,
+      },
+    ]);
+
+    // Unsettled payments auto-loaded for preferred employee emp1 with pageSize=100
+    const unsettledReq = httpMock.expectOne(
+      (r) =>
+        r.url === `${baseUrl}/unsettled` &&
+        r.params.get('employeeUserId') === emp1 &&
+        r.params.get('pageSize') === String(MAX_PARKING_SETTLEMENT_ITEMS),
+    );
+    const row1 = makeLine({
+      sourceRecordId: '10000000-0000-0000-0000-000000000011',
+      employeeUserId: emp1,
+      amount: 20,
+    });
+    unsettledReq.flush({
+      data: [row1],
+      pageNumber: 1,
+      pageSize: MAX_PARKING_SETTLEMENT_ITEMS,
+      totalItems: 1,
+      totals: zeroRevenue,
+    });
+
+    // Auto-selected and auto-previewed
+    expect(component.selectedCount()).toBe(1);
+    const previewReq = httpMock.expectOne(`${baseUrl}/settlements/preview`);
+    expect(previewReq.request.body.employeeUserId).toBe(emp1);
+    expect(previewReq.request.body.items.length).toBe(1);
+    previewReq.flush({
+      employeeUserId: emp1,
+      gateId,
+      eligible: true,
+      totalAmount: 20,
+      transactionCount: 1,
+      items: [],
+      unavailable: [],
+      alreadySettled: [],
+    });
+
+    fixture.detectChanges();
+    // Zero nested modal backdrops rendered in gateQuickMode
+    expect(fixture.nativeElement.querySelector('.fin-modal-backdrop')).toBeNull();
+    expect(component.employeeDisplayName(emp1)).toBe('Cashier Ahmed');
+
+    // Confirm physical handover & settle
+    component.physicalHandoverConfirmed.set(true);
+    component.confirmSettlement();
+
+    const confirmReq = httpMock.expectOne(`${baseUrl}/settlements`);
+    const sentReqId = confirmReq.request.body.requestId;
+    confirmReq.flush(
+      makeReceipt(sentReqId, [
+        { category: 'Base', sourceRecordId: row1.sourceRecordId, amount: 20 },
+      ]),
+    );
+
+    // Post-confirm refreshes employees only (no history call in gateQuickMode)
+    httpMock.expectOne((r) => r.url === `${baseUrl}/employees`).flush({
+      data: [],
+      pageNumber: 1,
+      pageSize: 25,
+      totalItems: 0,
+      totals: zeroRevenue,
+    });
+
+    fixture.detectChanges();
+    expect(component.isQuickReceiptView()).toBeTrue();
+    expect(stepSpy).toHaveBeenCalledWith('receipt');
+    expect(fixture.nativeElement.querySelector('.fin-modal-backdrop')).toBeNull();
+
+    // One-click Done returns to gate
+    component.requestClosePanel();
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(component.isQuickReceiptView()).toBeFalse();
+  });
 });

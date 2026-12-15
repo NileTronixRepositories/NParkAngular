@@ -1,12 +1,15 @@
 import { CommonModule } from '@angular/common';
 import {
   Component,
+  ElementRef,
   EventEmitter,
+  HostListener,
   Input,
   OnChanges,
   OnDestroy,
   Output,
   SimpleChanges,
+  ViewChild,
   computed,
   inject,
   signal,
@@ -45,6 +48,8 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   @Output() closed = new EventEmitter<void>();
   @Output() settlementConfirmed = new EventEmitter<ParkingSettlementReceipt>();
 
+  @ViewChild('supUserInput') supUserInput?: ElementRef<HTMLInputElement>;
+
   readonly dir = computed(() => this.lang.dir());
   readonly isRTL = computed(() => this.lang.isRTL());
 
@@ -52,10 +57,62 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   password = '';
   showPassword = false;
   authenticating = signal(false);
+  panelSubmitting = signal(false);
   authError = signal<string | null>(null);
+  panelStep = signal<'review' | 'receipt'>('review');
 
   /** Ephemeral in-memory temporary supervisor session (never written to localStorage/sessionStorage or AuthService). */
   tempSupervisor = signal<TemporarySupervisorSession | null>(null);
+
+  /** Current step number in the single-surface 3-step drawer (1: Auth, 2: Review & Confirm, 3: Receipt). */
+  get currentStep(): 1 | 2 | 3 {
+    if (!this.isSettlementReady) return 1;
+    return this.panelStep() === 'receipt' ? 3 : 2;
+  }
+
+  get activeCashierUserId(): string | null {
+    if (this.auth.isSupervisor) return null;
+    const id = String(this.auth.userId ?? '').trim();
+    return id || null;
+  }
+
+  get activeCashierName(): string | null {
+    if (this.auth.isSupervisor) return null;
+    const name = String(this.auth.userName ?? '').trim();
+    return name || null;
+  }
+
+  readonly userDirectory = computed<ReadonlyMap<string, string>>(() => {
+    const map = new Map<string, string>();
+    const currentId = String(this.auth.userId ?? '').trim();
+    const currentName = String(this.auth.userName ?? '').trim();
+    if (currentId && currentName) {
+      map.set(currentId.toLowerCase(), currentName);
+    }
+    const temp = this.tempSupervisor();
+    if (temp?.supervisorUserId && temp.supervisorName) {
+      map.set(temp.supervisorUserId.trim().toLowerCase(), temp.supervisorName.trim());
+    }
+    return map;
+  });
+
+  readonly gateDirectory = computed<ReadonlyMap<string, string>>(() => {
+    const map = new Map<string, string>();
+    const gid = this.effectiveGateId;
+    if (gid && this.gateNumber != null) {
+      const label = this.isRTL()
+        ? `البوابة رقم ${this.gateNumber}`
+        : `Gate #${this.gateNumber}`;
+      map.set(gid.toLowerCase(), label);
+    }
+    return map;
+  });
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (!this.show) return;
+    this.closeModal();
+  }
 
   get isAlreadyAuthenticatedGateSupervisor(): boolean {
     return (
@@ -97,8 +154,14 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['show'] && !this.show) {
-      this.disposeTemporaryCredentials();
+    if (changes['show']) {
+      if (!this.show) {
+        this.disposeTemporaryCredentials();
+      } else {
+        this.panelStep.set('review');
+        this.panelSubmitting.set(false);
+        this.scheduleAuthInputFocus();
+      }
     }
   }
 
@@ -171,6 +234,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
           }
 
           this.username = '';
+          this.panelStep.set('review');
           this.tempSupervisor.set(session);
         },
         error: (err) => {
@@ -185,16 +249,29 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   onReauthRequested(): void {
     // Allow supervisor to re-authenticate in-place for original-operation recovery
     this.disposeTemporaryCredentials();
+    this.scheduleAuthInputFocus();
+  }
+
+  onPanelStepChanged(step: 'review' | 'receipt'): void {
+    this.panelStep.set(step);
   }
 
   onReceiptConfirmed(receipt: ParkingSettlementReceipt): void {
+    this.panelStep.set('receipt');
     this.settlementConfirmed.emit(receipt);
   }
 
   closeModal(): void {
-    if (this.authenticating()) return;
+    if (this.authenticating() || this.panelSubmitting()) return;
     this.disposeTemporaryCredentials();
     this.closed.emit();
+  }
+
+  private scheduleAuthInputFocus(): void {
+    if (this.isSettlementReady) return;
+    setTimeout(() => {
+      this.supUserInput?.nativeElement?.focus();
+    }, 60);
   }
 
   private disposeTemporaryCredentials(): void {
@@ -202,6 +279,8 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
     this.password = '';
     this.showPassword = false;
     this.authError.set(null);
+    this.panelStep.set('review');
+    this.panelSubmitting.set(false);
     this.tempSupervisor.set(null);
   }
 }

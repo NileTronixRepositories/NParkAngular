@@ -83,6 +83,8 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   @Input() gateNumber: string | number | null = null;
   @Input() gateType: number | string | null = null;
   @Input() compact = false;
+  @Input() gateQuickMode = false;
+  @Input() preferredEmployeeUserId: string | null = null;
   @Input() canSettleParking = true;
   @Input() canReadMemberships = false;
   @Input() userDirectory: ReadonlyMap<string, string> = new Map();
@@ -90,6 +92,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
   @Output() receiptConfirmed = new EventEmitter<ParkingSettlementReceipt>();
   @Output() reauthRequired = new EventEmitter<void>();
+  @Output() closeRequested = new EventEmitter<void>();
+  @Output() stepChanged = new EventEmitter<'review' | 'receipt'>();
+  @Output() submittingChange = new EventEmitter<boolean>();
 
   readonly maxSelectionItems = MAX_PARKING_SETTLEMENT_ITEMS;
   readonly dir = computed(() => this.lang.dir());
@@ -178,6 +183,40 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   historyEmployeeUserId = signal<string>('');
   detailReceipt = signal<ParkingSettlementReceipt | null>(null);
   detailLoading = signal(false);
+
+  // ==================== GATE QUICK MODE UI STATE (Presentation Only) ====================
+  quickShowItems = signal(false);
+  quickShowFilters = signal(false);
+  quickShowTechRefs = signal(false);
+  quickCopiedKey = signal<string | null>(null);
+  private quickAutoSelectPending = false;
+  private quickCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  inspectableEmployees = computed(() =>
+    this.employees().filter((e) => this.canInspectEmployeeForParking(e)),
+  );
+  activeQuickEmployee = computed(() => {
+    const activeId = (this.filterEmployeeUserId() || this.selectedEmployeeId() || '')
+      .trim()
+      .toLowerCase();
+    if (!activeId) return null;
+    return (
+      this.inspectableEmployees().find(
+        (e) => (e.employeeUserId ?? '').trim().toLowerCase() === activeId,
+      ) ?? null
+    );
+  });
+  isQuickReceiptView = computed(
+    () => this.gateQuickMode && this.showReceiptModal() && !!this.confirmedReceipt(),
+  );
+  quickSelectedPreviewStale = computed(
+    () =>
+      this.gateQuickMode &&
+      this.hasSelection() &&
+      !this.previewLoading() &&
+      !this.previewResult() &&
+      !this.pendingRecovery(),
+  );
 
   private activeContextVersion = 0;
   private employeesSub?: Subscription;
@@ -268,6 +307,10 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
   ngOnDestroy(): void {
     this.cancelInFlightReads();
+    if (this.quickCopyTimer) {
+      clearTimeout(this.quickCopyTimer);
+      this.quickCopyTimer = null;
+    }
   }
 
   // ==================== SCOPE LIFECYCLE ====================
@@ -280,6 +323,15 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     this.showReceiptModal.set(false);
     this.detailReceipt.set(null);
     this.recoveryInfoMessage.set(null);
+    this.quickAutoSelectPending = false;
+    this.quickShowItems.set(false);
+    this.quickShowFilters.set(false);
+    this.quickShowTechRefs.set(false);
+    this.filterEmployeeUserId.set('');
+    if (this.gateQuickMode) {
+      this.unsettledPageSize.set(this.maxSelectionItems);
+      this.stepChanged.emit('review');
+    }
     this.restorePendingSettlementForCurrentScope();
     this.loadEmployees();
   }
@@ -374,6 +426,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           this.employees.set(page.data);
           this.employeesTotals.set(page.totals);
           this.employeesTotalItems.set(page.totalItems);
+          if (this.gateQuickMode) {
+            this.syncQuickModeEmployeeSelection(page.data);
+          }
         },
         error: (err) => {
           if (ctxVer !== this.activeContextVersion) return;
@@ -458,6 +513,15 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           this.unsettledRows.set(page.data);
           this.unsettledTotals.set(page.totals);
           this.unsettledTotalItems.set(page.totalItems);
+          if (this.gateQuickMode && this.quickAutoSelectPending) {
+            this.quickAutoSelectPending = false;
+            if (!this.isSelectionFrozen && !this.pendingRecovery() && page.data.length > 0) {
+              this.selectEligibleOnCurrentPage();
+              if (this.selectedCount() > 0 && !this.confirmationError()) {
+                this.requestPreview();
+              }
+            }
+          }
         },
         error: (err) => {
           if (ctxVer !== this.activeContextVersion) return;
@@ -765,6 +829,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
     const ctxVer = this.activeContextVersion;
     this.submittingSettlement.set(true);
+    this.submittingChange.emit(true);
     this.confirmationError.set(null);
     this.recoveryInfoMessage.set(null);
     this.operationState.set('Submitting');
@@ -774,6 +839,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
       .pipe(
         finalize(() => {
           this.submittingSettlement.set(false);
+          this.submittingChange.emit(false);
         }),
       )
       .subscribe({
@@ -795,15 +861,20 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           this.confirmedReceipt.set(receipt);
           this.showReceiptModal.set(true);
           this.operationState.set('Confirmed');
+          if (this.gateQuickMode) {
+            this.stepChanged.emit('receipt');
+          }
 
           this.toast.success(this.t('receiptTitle'));
           this.receiptConfirmed.emit(receipt);
 
           // Refresh authoritative balances and history
           this.loadEmployees();
-          this.loadUnsettled();
-          if (this.canSubmitParkingSettlement) {
-            this.loadHistory();
+          if (!this.gateQuickMode) {
+            this.loadUnsettled();
+            if (this.canSubmitParkingSettlement) {
+              this.loadHistory();
+            }
           }
         },
         error: (err) => {
@@ -950,11 +1021,16 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           this.confirmedReceipt.set(receipt);
           this.showReceiptModal.set(true);
           this.operationState.set('Confirmed');
+          if (this.gateQuickMode) {
+            this.stepChanged.emit('receipt');
+          }
           this.toast.success(this.t('receiptTitle'));
           this.receiptConfirmed.emit(receipt);
           this.loadEmployees();
-          this.loadUnsettled();
-          this.loadHistory();
+          if (!this.gateQuickMode) {
+            this.loadUnsettled();
+            this.loadHistory();
+          }
         },
         error: (err) => {
           if (ctxVer !== this.activeContextVersion) return;
@@ -1017,6 +1093,123 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
   closeReceiptModal(): void {
     this.showReceiptModal.set(false);
+  }
+
+  // ==================== GATE QUICK MODE UX HELPERS ====================
+
+  private syncQuickModeEmployeeSelection(rows: EmployeeBalance[]): void {
+    if (this.isSelectionFrozen || this.pendingRecovery() || this.isQuickReceiptView()) {
+      return;
+    }
+
+    const inspectable = rows.filter((e) => this.canInspectEmployeeForParking(e));
+    if (inspectable.length === 0) {
+      this.filterEmployeeUserId.set('');
+      this.unsettledRows.set([]);
+      this.unsettledTotals.set(null);
+      this.unsettledTotalItems.set(0);
+      this.clearSelectionAndPreview();
+      return;
+    }
+
+    const currentId = (this.filterEmployeeUserId() || '').trim().toLowerCase();
+    const stillExists = currentId
+      ? inspectable.find((e) => (e.employeeUserId ?? '').trim().toLowerCase() === currentId)
+      : undefined;
+
+    if (stillExists && this.activeTab() === 'unsettled') {
+      return;
+    }
+
+    const preferredId = (this.preferredEmployeeUserId ?? '').trim().toLowerCase();
+    const preferred = preferredId
+      ? inspectable.find((e) => (e.employeeUserId ?? '').trim().toLowerCase() === preferredId)
+      : undefined;
+
+    this.selectQuickEmployee(preferred ?? inspectable[0], true);
+  }
+
+  selectQuickEmployee(row: EmployeeBalance, autoPreview = true): void {
+    if (this.isSelectionFrozen) return;
+    if (!row.employeeUserId || !row.gateId) return;
+
+    this.clearSelectionAndPreview();
+    this.quickAutoSelectPending = autoPreview;
+    this.inspectEmployee(row);
+  }
+
+  applyQuickFilters(): void {
+    if (this.isSelectionFrozen) return;
+    this.clearSelectionAndPreview();
+    this.unsettledPage.set(1);
+    this.quickAutoSelectPending = true;
+    this.loadUnsettled();
+  }
+
+  clearQuickFilters(): void {
+    if (this.isSelectionFrozen) return;
+    this.filterCategory.set('');
+    this.filterFrom.set('');
+    this.filterTo.set('');
+    this.clearSelectionAndPreview();
+    this.unsettledPage.set(1);
+    this.quickAutoSelectPending = true;
+    this.loadUnsettled();
+  }
+
+  refreshQuickMode(): void {
+    if (this.isSelectionFrozen) return;
+    this.confirmationError.set(null);
+    const active = this.activeQuickEmployee();
+    if (active) {
+      this.selectQuickEmployee(active, true);
+    } else {
+      this.loadEmployees();
+    }
+  }
+
+  continueQuickSettlement(): void {
+    this.closeReceiptModal();
+    this.quickShowTechRefs.set(false);
+    this.quickShowItems.set(false);
+    this.stepChanged.emit('review');
+    const remaining = this.inspectableEmployees();
+    if (remaining.length > 0) {
+      this.selectQuickEmployee(remaining[0], true);
+    } else {
+      this.loadEmployees();
+    }
+  }
+
+  requestClosePanel(): void {
+    this.closeReceiptModal();
+    this.closeRequested.emit();
+  }
+
+  isPreferredEmployee(userId: string | null | undefined): boolean {
+    const pref = (this.preferredEmployeeUserId ?? '').trim().toLowerCase();
+    const target = (userId ?? '').trim().toLowerCase();
+    return !!pref && !!target && pref === target;
+  }
+
+  employeeDisplayName(userId: string | null | undefined): string {
+    if (!userId) return this.t('unknownAttribution');
+    const lookup = this.userDirectory.get(userId.toLowerCase());
+    if (lookup) return lookup;
+    return `${this.t('quickEmployeeCodePrefix')} ${this.shortReference(userId)}`;
+  }
+
+  copyReferenceText(value: string | null | undefined, key: string): void {
+    const text = String(value ?? '').trim();
+    if (!text) return;
+    try {
+      navigator.clipboard?.writeText(text);
+      this.quickCopiedKey.set(key);
+      if (this.quickCopyTimer) clearTimeout(this.quickCopyTimer);
+      this.quickCopyTimer = setTimeout(() => this.quickCopiedKey.set(null), 1800);
+    } catch {
+      // Clipboard unavailable in restricted context
+    }
   }
 
   // ==================== SETTLEMENT HISTORY TAB (WP I) ====================

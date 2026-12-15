@@ -5,44 +5,104 @@
   role="dialog"
   aria-modal="true"
 >
-  <div class="fin-sup-dialog" [class.fin-sup-dialog--wide]="isSettlementReady">
+  <div class="fin-sup-drawer" [class.fin-sup-drawer--wide]="isSettlementReady">
+    <!-- Unified Single-Surface Header + 3-Step Indicator -->
     <div class="fin-sup-header">
-      <div class="d-flex align-items-center gap-2 gap-sm-3 min-w-0">
-        <span class="fin-sup-icon">
-          <i class="fa-solid fa-hand-holding-dollar"></i>
-        </span>
-        <div class="min-w-0">
-          <h5 class="mb-0 fw-bold text-truncate">
-            {{ isRTL() ? 'تسوية وتحصيل البوابة' : 'Gate Parking Settlement' }}
-          </h5>
-          <small class="fin-sup-subtitle" *ngIf="gateNumber != null">
-            {{ isRTL() ? 'البوابة رقم' : 'Gate #' }} {{ gateNumber }}
-          </small>
+      <div class="fin-sup-header-top">
+        <div class="d-flex align-items-center gap-2 gap-sm-3 min-w-0">
+          <span class="fin-sup-icon">
+            <i class="fa-solid fa-hand-holding-dollar"></i>
+          </span>
+          <div class="min-w-0">
+            <h5 class="mb-0 fw-bold text-truncate">
+              {{ isRTL() ? 'تسوية وتحصيل البوابة' : 'Gate Parking Settlement' }}
+            </h5>
+            <div class="fin-sup-subtitle-row">
+              <span class="fin-sup-subtitle" *ngIf="gateNumber != null">
+                {{ isRTL() ? 'البوابة رقم' : 'Gate #' }} {{ gateNumber }}
+              </span>
+              <span class="fin-sup-context-pill" *ngIf="effectiveSupervisorName">
+                <i class="fa-solid fa-user-shield"></i>
+                <span>{{ effectiveSupervisorName }}</span>
+              </span>
+            </div>
+          </div>
         </div>
+
+        <button
+          type="button"
+          class="fin-sup-close"
+          [disabled]="authenticating() || panelSubmitting()"
+          (click)="closeModal()"
+          [attr.aria-label]="isRTL() ? 'إغلاق' : 'Close'"
+        >
+          <i class="fa-solid fa-xmark"></i>
+        </button>
       </div>
 
-      <button
-        type="button"
-        class="fin-sup-close"
-        [disabled]="authenticating()"
-        (click)="closeModal()"
-        [attr.aria-label]="isRTL() ? 'إغلاق' : 'Close'"
-      >
-        <i class="fa-solid fa-xmark"></i>
-      </button>
+      <!-- 3-Step Linear Progress Bar -->
+      <ol class="fin-sup-stepper" aria-label="Settlement steps">
+        <li
+          class="fin-sup-step"
+          [class.is-active]="currentStep === 1"
+          [class.is-done]="currentStep > 1"
+        >
+          <span class="fin-sup-step__num">
+            <i *ngIf="currentStep > 1" class="fa-solid fa-check"></i>
+            <span *ngIf="currentStep === 1">1</span>
+          </span>
+          <span class="fin-sup-step__label">
+            {{ isRTL() ? 'دخول المشرف' : 'Supervisor Auth' }}
+          </span>
+        </li>
+
+        <li class="fin-sup-step-sep" [class.is-done]="currentStep > 1" aria-hidden="true"></li>
+
+        <li
+          class="fin-sup-step"
+          [class.is-active]="currentStep === 2"
+          [class.is-done]="currentStep > 2"
+        >
+          <span class="fin-sup-step__num">
+            <i *ngIf="currentStep > 2" class="fa-solid fa-check"></i>
+            <span *ngIf="currentStep <= 2">2</span>
+          </span>
+          <span class="fin-sup-step__label">
+            {{ isRTL() ? 'المراجعة والتأكيد' : 'Review & Confirm' }}
+          </span>
+        </li>
+
+        <li class="fin-sup-step-sep" [class.is-done]="currentStep > 2" aria-hidden="true"></li>
+
+        <li class="fin-sup-step" [class.is-active]="currentStep === 3">
+          <span class="fin-sup-step__num">3</span>
+          <span class="fin-sup-step__label">
+            {{ isRTL() ? 'الإيصال' : 'Receipt' }}
+          </span>
+        </li>
+      </ol>
     </div>
 
-    <!-- Step 1: Temporary Supervisor Authentication (when cashier is logged in) -->
-    <div class="fin-sup-body" *ngIf="!isSettlementReady">
+    <!-- Step 1: Temporary Supervisor Authentication (Cashier session remains untouched) -->
+    <div class="fin-sup-body fin-sup-body--auth" *ngIf="!isSettlementReady">
       <div class="fin-sup-hint mb-3">
         <i class="fa-solid fa-shield-halved"></i>
-        <span>
-          {{
-            isRTL()
-              ? 'يرجى تسجيل دخول المشرف للمتابعة إلى تسوية مدفوعات المواقف. لن يتم تغيير جلسة الكاشير الحالية.'
-              : 'Authenticate as an authorized gate Supervisor to review and settle parking payments. The active cashier session will remain untouched.'
-          }}
-        </span>
+        <div>
+          <div>
+            {{
+              isRTL()
+                ? 'يرجى تسجيل دخول المشرف للمتابعة إلى تسوية مدفوعات المواقف. لن يتم تغيير جلسة الكاشير الحالية.'
+                : 'Authenticate as an authorized gate Supervisor to review and settle parking payments. The active cashier session will remain untouched.'
+            }}
+          </div>
+          <div class="fin-sup-cashier-note" *ngIf="activeCashierName">
+            <i class="fa-solid fa-user-check"></i>
+            <span>
+              {{ isRTL() ? 'الكاشير النشط حالياً:' : 'Active cashier:' }}
+              <strong>{{ activeCashierName }}</strong>
+            </span>
+          </div>
+        </div>
       </div>
 
       <form (ngSubmit)="authenticateSupervisor()" class="d-flex flex-column gap-3">
@@ -51,6 +111,7 @@
             {{ isRTL() ? 'اسم مستخدم المشرف' : 'Supervisor Username' }}
           </label>
           <input
+            #supUserInput
             id="finV2SupUser"
             type="text"
             class="form-control fin-sup-input"
@@ -82,7 +143,11 @@
               (click)="showPassword = !showPassword"
               tabindex="-1"
             >
-              <i class="fa-regular" [class.fa-eye]="!showPassword" [class.fa-eye-slash]="showPassword"></i>
+              <i
+                class="fa-regular"
+                [class.fa-eye]="!showPassword"
+                [class.fa-eye-slash]="showPassword"
+              ></i>
             </button>
           </div>
         </div>
@@ -92,7 +157,7 @@
           <span>{{ err }}</span>
         </div>
 
-        <div class="d-flex justify-content-end gap-2 mt-1 pt-2 border-top">
+        <div class="d-flex justify-content-end gap-2 mt-2 pt-3 border-top">
           <button
             type="button"
             class="btn fin-sup-btn-outline"
@@ -104,16 +169,20 @@
           <button type="submit" class="btn fin-sup-btn-primary" [disabled]="authenticating()">
             <span *ngIf="authenticating()" class="spinner-border spinner-border-sm"></span>
             <i *ngIf="!authenticating()" class="fa-solid fa-shield-halved"></i>
-            <span>{{ isRTL() ? 'دخول المشرف' : 'Authenticate Supervisor' }}</span>
+            <span>{{ isRTL() ? 'متابعة للتحصيل' : 'Continue to Settlement' }}</span>
           </button>
         </div>
       </form>
     </div>
 
-    <!-- Step 2: Embedded Finance V2 Parking Settlement Panel -->
-    <div class="fin-sup-body" *ngIf="isSettlementReady">
+    <!-- Steps 2 & 3: In-Place Gate Quick Settlement Flow (Zero Nested Modals) -->
+    <div class="fin-sup-body fin-sup-body--quick" *ngIf="isSettlementReady">
       <app-parking-settlement-panel
         [compact]="true"
+        [gateQuickMode]="true"
+        [preferredEmployeeUserId]="activeCashierUserId"
+        [userDirectory]="userDirectory()"
+        [gateDirectory]="gateDirectory()"
         [supervisorToken]="tempSupervisor()?.token ?? null"
         [supervisorUserId]="effectiveSupervisorUserId"
         [supervisorName]="effectiveSupervisorName"
@@ -124,6 +193,9 @@
         [canReadMemberships]="effectiveCanReadMemberships"
         (receiptConfirmed)="onReceiptConfirmed($event)"
         (reauthRequired)="onReauthRequested()"
+        (stepChanged)="onPanelStepChanged($event)"
+        (submittingChange)="panelSubmitting.set($event)"
+        (closeRequested)="closeModal()"
       ></app-parking-settlement-panel>
     </div>
   </div>
