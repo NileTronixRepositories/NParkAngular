@@ -1,459 +1,568 @@
 <div
-  class="reports-theme container-fluid px-2 px-sm-3 py-2"
+  class="reports-theme"
   [class.page-rtl]="lang.isRTL()"
   [attr.dir]="lang.dir()"
 >
-  <!-- Page Header -->
-  <div class="page-header mb-3 fade-in-down">
-    <div
-      class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-2"
-    >
-      <div class="d-flex align-items-center gap-2 gap-sm-3 min-w-0">
-        <div class="header-icon-wrapper d-flex align-items-center justify-content-center">
-          <i class="fa-solid fa-chart-column header-icon"></i>
+  <!-- Unified NPark Dark Navy Page Header -->
+  <header class="page-header rep-page-header fade-in-down">
+    <div class="rep-header-inner">
+      <div class="rep-header-identity">
+        <div class="header-icon-wrapper rep-header-icon">
+          <i class="fa-solid fa-chart-column header-icon" aria-hidden="true"></i>
         </div>
-        <div class="min-w-0">
+        <div class="rep-header-titles">
           <h1 class="page-title mb-0 fw-bold">{{ 'reports' | t }}</h1>
-          <p class="page-subtitle mb-0 text-truncate">
-            {{
-              lang.isRTL()
-                ? 'عرض وتصفية حركات التذاكر والغرامات وتصديرها'
-                : 'View, filter, and export ticket transactions'
-            }}
+          <p class="page-subtitle mb-0">
+            @if (activeSection() === 'membership') {
+              {{
+                lang.isRTL()
+                  ? 'مراجعة إيرادات الاشتراكات وسجل الحركات وتحصيلات الموظفين والمشرفين'
+                  : 'Review membership revenue, history, employee collections, and supervisor settlements'
+              }}
+            } @else {
+              {{
+                lang.isRTL()
+                  ? 'عرض وتصفية حركات التذاكر والغرامات وتصديرها'
+                  : 'View, filter, and export ticket transactions'
+              }}
+            }
           </p>
         </div>
       </div>
 
-      <!-- Action Buttons -->
-      <div class="d-flex align-items-center gap-2 flex-wrap header-actions-wrap">
-        <button
-          *ngIf="activeSection() === 'parking'"
-          class="btn btn-outline-light btn-sm rounded-pill fw-semibold d-flex align-items-center gap-2 btn-help-tour"
-          (click)="startTour()"
-          type="button"
-        >
-          <i class="fa-solid fa-circle-question"></i>
-          <span>{{ 'helpTour' | t }}</span>
-        </button>
+      <!-- Contextual Action Buttons -->
+      <div class="rep-header-actions header-actions-wrap">
+        @if (activeSection() === 'parking') {
+          <button
+            class="btn btn-outline-light btn-sm rounded-pill fw-semibold d-flex align-items-center gap-2 btn-help-tour"
+            (click)="startTour()"
+            type="button"
+          >
+            <i class="fa-solid fa-circle-question" aria-hidden="true"></i>
+            <span>{{ 'helpTour' | t }}</span>
+          </button>
 
-        <button
-          *ngIf="activeSection() === 'parking'"
-          type="button"
-          class="btn btn-export-pill btn-export-pdf"
-          (click)="previewPdf()"
-          [disabled]="loading() || reports().length === 0"
-        >
-          <i class="fa-solid fa-file-pdf"></i>
-          <span>{{ 'exportPdf' | t }}</span>
-        </button>
+          <button
+            type="button"
+            class="btn btn-export-pill btn-export-pdf"
+            (click)="previewPdf()"
+            [disabled]="loading() || reports().length === 0"
+          >
+            <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
+            <span>{{ 'exportPdf' | t }}</span>
+          </button>
 
-        <button
-          *ngIf="activeSection() === 'parking'"
-          type="button"
-          class="btn btn-export-pill btn-export-excel"
-          (click)="exportExcel()"
-          [disabled]="loading() || reports().length === 0"
-        >
-          <i class="fa-solid fa-file-excel"></i>
-          <span>{{ 'exportExcel' | t }}</span>
-        </button>
+          <button
+            type="button"
+            class="btn btn-export-pill btn-export-excel"
+            (click)="exportExcel()"
+            [disabled]="loading() || reports().length === 0"
+          >
+            <i class="fa-solid fa-file-excel" aria-hidden="true"></i>
+            <span>{{ 'exportExcel' | t }}</span>
+          </button>
+        } @else {
+          <a routerLink="/finance/reconciliation" class="btn-header-pill">
+            <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'المراجعة والمطابقة المالية' : 'Financial Reconciliation' }}</span>
+          </a>
+        }
       </div>
     </div>
-  </div>
+  </header>
 
-  <!-- Top-Level Reports Area Switcher (Parking & Sanctions vs Membership Financial Reports) -->
-  <div class="d-flex flex-wrap gap-2 mb-3" role="tablist">
-    <button
-      type="button"
-      role="tab"
-      class="btn btn-sm fw-bold px-3"
-      [ngClass]="activeSection() === 'parking' ? 'btn-dark' : 'btn-outline-secondary'"
-      (click)="switchReportSection('parking')"
-    >
-      <i class="fa-solid fa-ticket me-1"></i>
-      {{ lang.isRTL() ? 'تقارير المواقف والتذاكر والغرامات' : 'Parking & Sanction Reports' }}
-    </button>
-
-    @if (canViewMembershipFinance) {
+  <!-- Unified Top-Level Reports Area Switcher -->
+  <div class="rep-section-switcher-row">
+    <div class="rep-segmented-tabs" role="tablist">
       <button
         type="button"
         role="tab"
-        class="btn btn-sm fw-bold px-3"
-        [ngClass]="activeSection() === 'membership' ? 'btn-dark' : 'btn-outline-secondary'"
-        (click)="switchReportSection('membership')"
+        class="rep-seg-tab"
+        [class.is-active]="activeSection() === 'parking'"
+        [attr.aria-selected]="activeSection() === 'parking'"
+        (click)="switchReportSection('parking')"
       >
-        <i class="fa-solid fa-id-badge me-1"></i>
-        {{ lang.isRTL() ? 'تقارير الاشتراكات المالية' : 'Membership Financial Reports' }}
+        <i class="fa-solid fa-ticket" aria-hidden="true"></i>
+        <span>
+          {{ lang.isRTL() ? 'تقارير المواقف والتذاكر والغرامات' : 'Parking & Sanction Reports' }}
+        </span>
       </button>
-    }
+
+      @if (canViewMembershipFinance) {
+        <button
+          type="button"
+          role="tab"
+          class="rep-seg-tab"
+          [class.is-active]="activeSection() === 'membership'"
+          [attr.aria-selected]="activeSection() === 'membership'"
+          (click)="switchReportSection('membership')"
+        >
+          <i class="fa-solid fa-id-badge" aria-hidden="true"></i>
+          <span>
+            {{ lang.isRTL() ? 'تقارير الاشتراكات المالية' : 'Membership Financial Reports' }}
+          </span>
+        </button>
+      }
+    </div>
   </div>
 
   @if (activeSection() === 'membership') {
     <app-membership-reports-section />
   } @else {
+    <!-- Filters Section (Preserves .reports-filters-card & .reports-action-btns for Shepherd Tour) -->
+    <section class="rep-panel reports-filters-card">
+      <div class="rep-presets-bar">
+        <div class="rep-presets-group" role="group">
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'today'"
+            (click)="applyDatePreset('today')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'اليوم' : 'Today' }}
+          </button>
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'yesterday'"
+            (click)="applyDatePreset('yesterday')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'أمس' : 'Yesterday' }}
+          </button>
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'last7'"
+            (click)="applyDatePreset('last7')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'آخر 7 أيام' : 'Last 7 Days' }}
+          </button>
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'month'"
+            (click)="applyDatePreset('month')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'هذا الشهر' : 'This Month' }}
+          </button>
+        </div>
 
-  <!-- Filters Section -->
-  <div class="card rep-card mb-3 reports-filters-card">
-    <div class="card-header d-flex align-items-center justify-content-between gap-2">
-      <div class="d-flex align-items-center gap-2">
-        <span class="panel-icon panel-icon--indigo">
-          <i class="fa-solid fa-sliders"></i>
+        <span class="rep-tz-hint">
+          <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+          <span>{{ 'filters' | t }}</span>
         </span>
-        <h6 class="mb-0 fw-bold">{{ 'filters' | t }}</h6>
       </div>
-    </div>
 
-    <div class="card-body">
-      <div class="filters-grid">
-        <div class="reports-date-from">
-          <label class="form-label field-label mb-1">{{ 'dateFrom' | t }}</label>
-          <input
-            type="date"
-            class="form-control form-control-sm rep-input"
-            [(ngModel)]="dateFrom"
-          />
-        </div>
-
-        <div class="reports-date-to">
-          <label class="form-label field-label mb-1">{{ 'dateTo' | t }}</label>
-          <input
-            type="date"
-            class="form-control form-control-sm rep-input"
-            [(ngModel)]="dateTo"
-          />
-        </div>
-
-        <div class="reports-search-box">
-          <label class="form-label field-label mb-1">{{ 'search' | t }}</label>
-          <div class="rep-search-wrap">
-            <i class="fa-solid fa-magnifying-glass rep-search-icon"></i>
+      <div class="rep-filters-body">
+        <div class="filters-grid">
+          <div class="filter-field reports-date-from">
+            <label class="field-label" for="rep-date-from">{{ 'dateFrom' | t }}</label>
             <input
-              type="text"
-              class="form-control form-control-sm rep-input rep-search-input"
-              [placeholder]="'searchPlaceholder' | t"
-              [(ngModel)]="filterSearchTerm"
-              (keydown.enter)="onSearch()"
+              id="rep-date-from"
+              type="date"
+              dir="ltr"
+              class="form-control form-control-sm rep-input"
+              [(ngModel)]="dateFrom"
             />
           </div>
+
+          <div class="filter-field reports-date-to">
+            <label class="field-label" for="rep-date-to">{{ 'dateTo' | t }}</label>
+            <input
+              id="rep-date-to"
+              type="date"
+              dir="ltr"
+              class="form-control form-control-sm rep-input"
+              [(ngModel)]="dateTo"
+            />
+          </div>
+
+          <div class="filter-field reports-search-box">
+            <label class="field-label" for="rep-search-input">{{ 'search' | t }}</label>
+            <div class="rep-search-wrap">
+              <i class="fa-solid fa-magnifying-glass rep-search-icon" aria-hidden="true"></i>
+              <input
+                id="rep-search-input"
+                type="text"
+                class="form-control form-control-sm rep-input rep-search-input"
+                [placeholder]="'searchPlaceholder' | t"
+                [(ngModel)]="filterSearchTerm"
+                (keydown.enter)="onSearch()"
+              />
+            </div>
+          </div>
+
+          <div class="reports-action-btns">
+            <button
+              type="button"
+              class="btn btn-rep-search"
+              (click)="onSearch()"
+              [disabled]="loading()"
+            >
+              @if (loading()) {
+                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+              } @else {
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+              }
+              <span>{{ 'search' | t }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-rep-clear"
+              (click)="onClear()"
+              [disabled]="loading()"
+              [title]="'clear' | t"
+              [attr.aria-label]="'clear' | t"
+            >
+              <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Reports Table Card (Preserves #reports-table-to-export for Shepherd Tour) -->
+    <section id="reports-table-to-export" class="rep-panel rep-table-card">
+      <div class="rep-panel-header">
+        <div class="rep-panel-title-group">
+          <span class="rep-section-accent" aria-hidden="true"></span>
+          <h2 class="rep-panel-title">{{ 'reports' | t }}</h2>
+          <span class="count-pill mono">{{ reports().length }}</span>
         </div>
 
-        <div class="reports-action-btns">
-          <button
-            type="button"
-            class="btn btn-rep-search"
-            (click)="onSearch()"
-            [disabled]="loading()"
-          >
-            @if (loading()) {
-              <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-            } @else {
-              <i class="fa-solid fa-magnifying-glass"></i>
-            }
-            <span>{{ 'search' | t }}</span>
-          </button>
+        <div class="rep-header-meta" *ngIf="reports().length > 0">
+          <div class="rep-inline-totals">
+            <span class="inline-total-chip">
+              <span class="inline-total-chip__label">{{ 'price' | t }}:</span>
+              <strong class="mono text-emerald">
+                <span class="num-isolate" dir="ltr">{{ moneyLabel(totalTicketRevenue()) }}</span>
+              </strong>
+            </span>
+            <span class="inline-total-chip" *ngIf="totalExceedRevenue() > 0">
+              <span class="inline-total-chip__label">{{ 'exceedPrice' | t }}:</span>
+              <strong class="mono text-danger-strong">
+                <span class="num-isolate" dir="ltr">{{ moneyLabel(totalExceedRevenue()) }}</span>
+              </strong>
+            </span>
+          </div>
 
-          <button
-            type="button"
-            class="btn btn-rep-clear"
-            (click)="onClear()"
-            [disabled]="loading()"
-            [title]="'clear' | t"
-          >
-            <i class="fa-solid fa-rotate-left"></i>
-          </button>
+          <div class="d-flex align-items-center gap-2">
+            <label class="m-0 x-small text-muted fw-semibold" for="rep-page-size">
+              {{ lang.isRTL() ? 'عدد الصفوف' : 'Rows' }}
+            </label>
+            <select
+              id="rep-page-size"
+              class="form-select form-select-sm w-auto rep-page-size-select"
+              [value]="pageSize()"
+              (change)="changePageSize(+$any($event.target).value)"
+            >
+              <option [value]="10">10</option>
+              <option [value]="25">25</option>
+              <option [value]="50">50</option>
+              <option [value]="100">100</option>
+            </select>
+          </div>
         </div>
       </div>
-    </div>
-  </div>
 
-  <!-- Reports Table Card -->
-  <div id="reports-table-to-export" class="card rep-card rep-table-card">
-    <div class="card-header d-flex align-items-center justify-content-between gap-2 flex-wrap">
-      <div class="d-flex align-items-center gap-2">
-        <span class="panel-icon panel-icon--emerald">
-          <i class="fa-solid fa-table-list"></i>
-        </span>
-        <h6 class="mb-0 fw-bold">{{ 'reports' | t }}</h6>
-        <span class="count-pill count-pill--indigo mono">{{ reports().length }}</span>
-      </div>
-
-      <div class="d-flex align-items-center gap-2" *ngIf="reports().length > 0">
-        <label class="m-0 x-small text-muted fw-semibold">
-          {{ lang.isRTL() ? 'عدد الصفوف' : 'Rows' }}
-        </label>
-        <select
-          class="form-select form-select-sm w-auto rep-page-size-select"
-          [value]="pageSize()"
-          (change)="changePageSize(+$any($event.target).value)"
-        >
-          <option [value]="10">10</option>
-          <option [value]="25">25</option>
-          <option [value]="50">50</option>
-          <option [value]="100">100</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="card-body p-0">
-      <!-- Desktop Table (>= 768px) -->
-      <div class="table-responsive d-none d-md-block">
-        <table class="table table-hover align-middle mb-0 rep-table">
-          <thead>
-            <tr>
-              <th class="ps-3">{{ 'ticketNumber' | t }}</th>
-              <th>{{ 'vehicleNumber' | t }}</th>
-              <th>{{ 'enterDate' | t }}</th>
-              <th>{{ 'exitDate' | t }}</th>
-              <th>{{ 'ticketStatus' | t }}</th>
-              <th>{{ 'entryGateNumber' | t }}</th>
-              <th>{{ 'exitGateNumber' | t }}</th>
-              <th class="text-center">{{ 'isSubscribed' | t }}</th>
-              <th>{{ 'collectorName' | t }}</th>
-              <th class="text-end">{{ 'price' | t }}</th>
-              <th class="text-end pe-3">{{ 'exceedPrice' | t }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            @if (loading()) {
+      <div class="p-0">
+        <!-- Desktop Table (>= 768px) -->
+        <div class="table-responsive d-none d-md-block">
+          <table class="table table-hover align-middle mb-0 rep-table">
+            <thead>
               <tr>
-                <td colspan="11" class="text-center py-5">
-                  <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">Loading...</span>
-                  </div>
-                </td>
+                <th class="ps-3">{{ 'ticketNumber' | t }}</th>
+                <th>{{ 'vehicleNumber' | t }}</th>
+                <th>{{ 'enterDate' | t }}</th>
+                <th>{{ 'exitDate' | t }}</th>
+                <th>{{ 'ticketStatus' | t }}</th>
+                <th>{{ 'entryGateNumber' | t }}</th>
+                <th>{{ 'exitGateNumber' | t }}</th>
+                <th class="text-center">{{ 'isSubscribed' | t }}</th>
+                <th>{{ 'collectorName' | t }}</th>
+                <th class="col-amount">{{ 'price' | t }}</th>
+                <th class="col-amount pe-3">{{ 'exceedPrice' | t }}</th>
               </tr>
-            } @else {
-              @for (r of pagedReports(); track r.ticketId) {
-                <tr
-                  class="fade-in report-row"
-                  role="button"
-                  tabindex="0"
-                  (click)="openTicketDetails(r)"
-                  (keydown)="onTicketRowKeydown($event, r)"
-                >
-                  <td class="ps-3">
-                    <span class="fw-bold text-dark mono">#{{ ticketNumberLabel(r) }}</span>
-                  </td>
-                  <td>
-                    <span class="plate-pill">
-                      <i class="fa-solid fa-car me-1 opacity-75"></i>{{ vehicleNumberLabel(r) }}
-                    </span>
-                  </td>
-                  <td>
-                    <div class="d-flex flex-column">
-                      <span class="small fw-semibold">{{ r.enterDate | date: 'shortDate' }}</span>
-                      <span class="x-small text-muted mono">{{ r.enterDate | date: 'shortTime' }}</span>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="d-flex flex-column">
-                      @if (r.exitDate) {
-                        <span class="small fw-semibold">{{ r.exitDate | date: 'shortDate' }}</span>
-                        <span class="x-small text-muted mono">{{ r.exitDate | date: 'shortTime' }}</span>
-                      } @else {
-                        <span class="small fw-semibold text-muted">{{ notExitedYetLabel() }}</span>
-                      }
-                    </div>
-                  </td>
-                  <td>
-                    <span
-                      class="status-pill"
-                      [ngClass]="r.isInsideParking ? 'status-pill--inside' : 'status-pill--exited'"
-                    >
-                      {{ statusLabel(r) }}
-                    </span>
-                  </td>
-                  <td>
-                    <span class="gate-mini-pill mono">{{ entryGateLabel(r) }}</span>
-                  </td>
-                  <td>
-                    <span class="gate-mini-pill mono">{{ exitGateLabel(r) }}</span>
-                  </td>
-                  <td class="text-center">
-                    <span
-                      class="status-pill"
-                      [ngClass]="r.isSubscribed ? 'status-pill--sub' : 'status-pill--visitor'"
-                    >
-                      {{ (r.isSubscribed ? 'subscriber' : 'visitor') | t }}
-                    </span>
-                  </td>
-                  <td>
-                    <div class="d-flex align-items-center gap-2">
-                      <span class="avatar-sm">
-                        <i class="fa-regular fa-user"></i>
-                      </span>
-                      <span class="small fw-semibold">{{ collectorNameLabel(r) }}</span>
-                    </div>
-                  </td>
-                  <td class="text-end">
-                    <span class="price-pill mono">{{ moneyLabel(r.price) }}</span>
-                  </td>
-                  <td class="text-end pe-3">
-                    <span class="exceed-pill mono">{{ moneyLabel(r.exceedPrice) }}</span>
-                  </td>
-                </tr>
-              } @empty {
+            </thead>
+            <tbody>
+              @if (loading()) {
                 <tr>
                   <td colspan="11" class="text-center py-5">
-                    <div class="rep-empty-state">
-                      <span class="rep-empty-icon">
-                        <i class="fa-solid fa-inbox"></i>
-                      </span>
-                      <p class="mb-0">{{ 'noReports' | t }}</p>
+                    <div class="spinner-border text-dark" role="status">
+                      <span class="visually-hidden">Loading...</span>
                     </div>
                   </td>
                 </tr>
+              } @else {
+                @for (r of pagedReports(); track r.ticketId) {
+                  <tr
+                    class="fade-in report-row"
+                    role="button"
+                    tabindex="0"
+                    (click)="openTicketDetails(r)"
+                    (keydown)="onTicketRowKeydown($event, r)"
+                  >
+                    <td class="ps-3">
+                      <span class="fw-bold text-dark mono num-isolate" dir="ltr">
+                        #{{ ticketNumberLabel(r) }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="plate-chip">
+                        <i class="fa-solid fa-car opacity-75" aria-hidden="true"></i>
+                        <span>{{ vehicleNumberLabel(r) }}</span>
+                      </span>
+                    </td>
+                    <td>
+                      <div class="date-stack">
+                        <span class="small fw-semibold num-isolate" dir="ltr">
+                          {{ r.enterDate | date: 'shortDate' }}
+                        </span>
+                        <span class="x-small text-muted mono num-isolate" dir="ltr">
+                          {{ r.enterDate | date: 'shortTime' }}
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="date-stack">
+                        @if (r.exitDate) {
+                          <span class="small fw-semibold num-isolate" dir="ltr">
+                            {{ r.exitDate | date: 'shortDate' }}
+                          </span>
+                          <span class="x-small text-muted mono num-isolate" dir="ltr">
+                            {{ r.exitDate | date: 'shortTime' }}
+                          </span>
+                        } @else {
+                          <span class="x-small fw-semibold text-muted">{{ notExitedYetLabel() }}</span>
+                        }
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        class="status-pill"
+                        [ngClass]="r.isInsideParking ? 'status-pill--inside' : 'status-pill--exited'"
+                      >
+                        {{ statusLabel(r) }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="gate-text mono">{{ entryGateLabel(r) }}</span>
+                    </td>
+                    <td>
+                      <span class="gate-text mono">{{ exitGateLabel(r) }}</span>
+                    </td>
+                    <td class="text-center">
+                      <span
+                        class="status-pill"
+                        [ngClass]="r.isSubscribed ? 'status-pill--sub' : 'status-pill--visitor'"
+                      >
+                        {{ (r.isSubscribed ? 'subscriber' : 'visitor') | t }}
+                      </span>
+                    </td>
+                    <td>
+                      <div class="d-inline-flex align-items-center gap-2">
+                        <span class="avatar-sm" aria-hidden="true">
+                          <i class="fa-regular fa-user"></i>
+                        </span>
+                        <span class="small fw-semibold">{{ collectorNameLabel(r) }}</span>
+                      </div>
+                    </td>
+                    <td class="col-amount">
+                      <strong class="amount-text amount-text--price mono">
+                        <span class="num-isolate" dir="ltr">{{ moneyLabel(r.price) }}</span>
+                      </strong>
+                    </td>
+                    <td class="col-amount pe-3">
+                      <strong
+                        class="amount-text mono"
+                        [class.amount-text--exceed]="r.exceedPrice > 0"
+                        [class.amount-text--zero]="!(r.exceedPrice > 0)"
+                      >
+                        <span class="num-isolate" dir="ltr">{{ moneyLabel(r.exceedPrice) }}</span>
+                      </strong>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="11" class="text-center py-5">
+                      <div class="rep-empty-state">
+                        <span class="rep-empty-icon">
+                          <i class="fa-regular fa-folder-open"></i>
+                        </span>
+                        <p class="mb-0 fw-bold text-dark">{{ 'noReports' | t }}</p>
+                        <span class="x-small text-muted">
+                          {{
+                            lang.isRTL()
+                              ? 'اختر فترة من الاختصارات السريعة بالأعلى أو حدد تاريخ البداية والنهاية ثم اضغط بحث.'
+                              : 'Pick a quick date range above or select From & To dates, then click Search.'
+                          }}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                }
               }
-            }
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Mobile Report Cards (< 768px) -->
-      <div class="mobile-reports-list d-md-none p-2">
-        @if (loading()) {
-          <div class="text-center py-4">
-            <div class="spinner-border spinner-border-sm text-primary"></div>
-          </div>
-        } @else {
-          @for (r of pagedReports(); track r.ticketId) {
-            <div
-              class="mobile-report-card"
-              role="button"
-              tabindex="0"
-              (click)="openTicketDetails(r)"
-              (keydown)="onTicketRowKeydown($event, r)"
-            >
-              <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                <span class="fw-bold text-dark mono">#{{ ticketNumberLabel(r) }}</span>
-                <span
-                  class="status-pill"
-                  [ngClass]="r.isInsideParking ? 'status-pill--inside' : 'status-pill--exited'"
-                >
-                  {{ statusLabel(r) }}
-                </span>
-              </div>
-
-              <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                <span class="plate-pill">
-                  <i class="fa-solid fa-car me-1"></i>{{ vehicleNumberLabel(r) }}
-                </span>
-                <span
-                  class="status-pill"
-                  [ngClass]="r.isSubscribed ? 'status-pill--sub' : 'status-pill--visitor'"
-                >
-                  {{ (r.isSubscribed ? 'subscriber' : 'visitor') | t }}
-                </span>
-              </div>
-
-              <div class="mobile-report-meta">
-                <div>
-                  <span class="meta-k">{{ 'enterDate' | t }}</span>
-                  <strong class="mono">{{ r.enterDate | date: 'short' }}</strong>
-                </div>
-                <div>
-                  <span class="meta-k">{{ 'exitDate' | t }}</span>
-                  <strong class="mono">
-                    {{ r.exitDate ? (r.exitDate | date: 'short') : notExitedYetLabel() }}
-                  </strong>
-                </div>
-                <div>
-                  <span class="meta-k">{{ 'price' | t }}</span>
-                  <strong class="mono text-emerald">{{ moneyLabel(r.price) }}</strong>
-                </div>
-                <div>
-                  <span class="meta-k">{{ 'exceedPrice' | t }}</span>
-                  <strong class="mono text-rose">{{ moneyLabel(r.exceedPrice) }}</strong>
-                </div>
-              </div>
-            </div>
-          } @empty {
-            <div class="rep-empty-state py-4">
-              <span class="rep-empty-icon">
-                <i class="fa-solid fa-inbox"></i>
-              </span>
-              <p class="mb-0">{{ 'noReports' | t }}</p>
-            </div>
-          }
-        }
-      </div>
-    </div>
-
-    <!-- Pagination Footer -->
-    @if (reports().length > 0 && !loading()) {
-      <div class="card-footer rep-card-footer d-flex flex-wrap gap-2 align-items-center justify-content-between">
-        <div class="x-small text-muted fw-semibold">
-          {{ lang.isRTL() ? 'عرض' : 'Showing' }}
-          <b class="text-dark mono">{{ rangeStart() }}–{{ rangeEnd() }}</b>
-          {{ lang.isRTL() ? 'من' : 'of' }}
-          <b class="text-dark mono">{{ reports().length }}</b>
+            </tbody>
+          </table>
         </div>
 
-        <nav aria-label="Reports pagination">
-          <div class="rep-pager">
-            <button
-              type="button"
-              class="rep-page-btn"
-              [disabled]="!hasPrev()"
-              (click)="firstPage()"
-              [title]="lang.isRTL() ? 'الأولى' : 'First'"
-            >
-              <i class="fa-solid fa-angles-right rtl-aware-icon"></i>
-              <span class="d-none d-sm-inline">{{ lang.isRTL() ? 'الأولى' : 'First' }}</span>
-            </button>
-            <button
-              type="button"
-              class="rep-page-btn"
-              [disabled]="!hasPrev()"
-              (click)="prevPage()"
-            >
-              <i class="fa-solid fa-chevron-right rtl-aware-icon"></i>
-              <span>{{ lang.isRTL() ? 'السابق' : 'Prev' }}</span>
-            </button>
+        <!-- Mobile Report Cards (< 768px) -->
+        <div class="mobile-reports-list d-md-none p-2">
+          @if (loading()) {
+            <div class="text-center py-4">
+              <div class="spinner-border spinner-border-sm text-dark"></div>
+            </div>
+          } @else {
+            @for (r of pagedReports(); track r.ticketId) {
+              <div
+                class="mobile-report-card"
+                role="button"
+                tabindex="0"
+                (click)="openTicketDetails(r)"
+                (keydown)="onTicketRowKeydown($event, r)"
+              >
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                  <span class="fw-bold text-dark mono num-isolate" dir="ltr">
+                    #{{ ticketNumberLabel(r) }}
+                  </span>
+                  <span
+                    class="status-pill"
+                    [ngClass]="r.isInsideParking ? 'status-pill--inside' : 'status-pill--exited'"
+                  >
+                    {{ statusLabel(r) }}
+                  </span>
+                </div>
 
-            <span class="rep-page-indicator mono">
-              {{ pageNumber() }} / {{ totalPages() }}
-            </span>
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                  <span class="plate-chip">
+                    <i class="fa-solid fa-car" aria-hidden="true"></i>
+                    <span>{{ vehicleNumberLabel(r) }}</span>
+                  </span>
+                  <span
+                    class="status-pill"
+                    [ngClass]="r.isSubscribed ? 'status-pill--sub' : 'status-pill--visitor'"
+                  >
+                    {{ (r.isSubscribed ? 'subscriber' : 'visitor') | t }}
+                  </span>
+                </div>
 
-            <button
-              type="button"
-              class="rep-page-btn"
-              [disabled]="!hasNext()"
-              (click)="nextPage()"
-            >
-              <span>{{ lang.isRTL() ? 'التالي' : 'Next' }}</span>
-              <i class="fa-solid fa-chevron-left rtl-aware-icon"></i>
-            </button>
-            <button
-              type="button"
-              class="rep-page-btn"
-              [disabled]="!hasNext()"
-              (click)="lastPage()"
-              [title]="lang.isRTL() ? 'الأخيرة' : 'Last'"
-            >
-              <span class="d-none d-sm-inline">{{ lang.isRTL() ? 'الأخيرة' : 'Last' }}</span>
-              <i class="fa-solid fa-angles-left rtl-aware-icon"></i>
-            </button>
-          </div>
-        </nav>
+                <div class="mobile-report-meta">
+                  <div>
+                    <span class="meta-k">{{ 'enterDate' | t }}</span>
+                    <strong class="mono num-isolate" dir="ltr">{{ r.enterDate | date: 'short' }}</strong>
+                  </div>
+                  <div>
+                    <span class="meta-k">{{ 'exitDate' | t }}</span>
+                    <strong class="mono num-isolate" dir="ltr">
+                      {{ r.exitDate ? (r.exitDate | date: 'short') : notExitedYetLabel() }}
+                    </strong>
+                  </div>
+                  <div>
+                    <span class="meta-k">{{ 'price' | t }}</span>
+                    <strong class="mono text-emerald">
+                      <span class="num-isolate" dir="ltr">{{ moneyLabel(r.price) }}</span>
+                    </strong>
+                  </div>
+                  <div>
+                    <span class="meta-k">{{ 'exceedPrice' | t }}</span>
+                    <strong class="mono text-danger-strong">
+                      <span class="num-isolate" dir="ltr">{{ moneyLabel(r.exceedPrice) }}</span>
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            } @empty {
+              <div class="rep-empty-state py-4">
+                <span class="rep-empty-icon">
+                  <i class="fa-regular fa-folder-open"></i>
+                </span>
+                <p class="mb-0">{{ 'noReports' | t }}</p>
+              </div>
+            }
+          }
+        </div>
       </div>
-    }
-  </div>
+
+      <!-- Pagination Footer -->
+      @if (reports().length > 0 && !loading()) {
+        <div class="rep-card-footer">
+          <div class="x-small text-muted fw-semibold">
+            {{ lang.isRTL() ? 'عرض' : 'Showing' }}
+            <b class="text-dark mono">{{ rangeStart() }}–{{ rangeEnd() }}</b>
+            {{ lang.isRTL() ? 'من' : 'of' }}
+            <b class="text-dark mono">{{ reports().length }}</b>
+          </div>
+
+          <nav aria-label="Reports pagination">
+            <div class="rep-pager">
+              <button
+                type="button"
+                class="rep-page-btn"
+                [disabled]="!hasPrev()"
+                (click)="firstPage()"
+                [title]="lang.isRTL() ? 'الأولى' : 'First'"
+              >
+                <i class="fa-solid fa-angles-right rtl-aware-icon" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">{{ lang.isRTL() ? 'الأولى' : 'First' }}</span>
+              </button>
+              <button
+                type="button"
+                class="rep-page-btn"
+                [disabled]="!hasPrev()"
+                (click)="prevPage()"
+              >
+                <i class="fa-solid fa-chevron-right rtl-aware-icon" aria-hidden="true"></i>
+                <span>{{ lang.isRTL() ? 'السابق' : 'Prev' }}</span>
+              </button>
+
+              <span class="rep-page-indicator mono">
+                {{ pageNumber() }} / {{ totalPages() }}
+              </span>
+
+              <button
+                type="button"
+                class="rep-page-btn"
+                [disabled]="!hasNext()"
+                (click)="nextPage()"
+              >
+                <span>{{ lang.isRTL() ? 'التالي' : 'Next' }}</span>
+                <i class="fa-solid fa-chevron-left rtl-aware-icon" aria-hidden="true"></i>
+              </button>
+              <button
+                type="button"
+                class="rep-page-btn"
+                [disabled]="!hasNext()"
+                (click)="lastPage()"
+                [title]="lang.isRTL() ? 'الأخيرة' : 'Last'"
+              >
+                <span class="d-none d-sm-inline">{{ lang.isRTL() ? 'الأخيرة' : 'Last' }}</span>
+                <i class="fa-solid fa-angles-left rtl-aware-icon" aria-hidden="true"></i>
+              </button>
+            </div>
+          </nav>
+        </div>
+      }
+    </section>
   }
 </div>
 
-<!-- Ticket Details Modal (Clean Light Header) -->
+<!-- Ticket Details Modal (NPark Clean Surface) -->
 @if (selectedTicket(); as ticket) {
-  <div class="report-details-backdrop" (click)="closeTicketDetails()">
+  <div class="report-details-backdrop" role="dialog" aria-modal="true" (click)="closeTicketDetails()">
     <section class="report-details-modal" (click)="$event.stopPropagation()">
       <header class="report-details-header">
         <div class="d-flex align-items-center gap-2 min-w-0">
-          <span class="panel-icon panel-icon--indigo">
+          <span class="modal-icon-badge" aria-hidden="true">
             <i class="fa-solid fa-ticket"></i>
           </span>
           <div class="min-w-0">
             <div class="report-details-title">{{ 'ticketDetails' | t }}</div>
-            <div class="report-details-ticket mono">
+            <div class="report-details-ticket mono num-isolate" dir="ltr">
               #{{ ticket.ticketNumber || ticket.ticketId }}
             </div>
           </div>
@@ -464,7 +573,7 @@
           [attr.aria-label]="'close' | t"
           (click)="closeTicketDetails()"
         >
-          <i class="fa-solid fa-xmark"></i>
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </header>
 
@@ -476,12 +585,14 @@
           </div>
           <div class="summary-item">
             <span>{{ 'enterDate' | t }}</span>
-            <strong class="mono">{{ ticket.enterDate | date: 'short' }}</strong>
+            <strong class="mono"><span class="num-isolate" dir="ltr">{{ ticket.enterDate | date: 'short' }}</span></strong>
           </div>
           <div class="summary-item">
             <span>{{ 'exitDate' | t }}</span>
             <strong class="mono">
-              {{ ticket.exitDate ? (ticket.exitDate | date: 'short') : notExitedYetLabel() }}
+              <span class="num-isolate" dir="ltr">
+                {{ ticket.exitDate ? (ticket.exitDate | date: 'short') : notExitedYetLabel() }}
+              </span>
             </strong>
           </div>
           <div class="summary-item">
@@ -510,11 +621,11 @@
           </div>
           <div class="summary-item summary-item--price">
             <span>{{ 'price' | t }}</span>
-            <strong class="mono">{{ moneyLabel(ticket.price) }}</strong>
+            <strong class="mono"><span class="num-isolate" dir="ltr">{{ moneyLabel(ticket.price) }}</span></strong>
           </div>
           <div class="summary-item summary-item--exceed">
             <span>{{ 'exceedPrice' | t }}</span>
-            <strong class="mono">{{ moneyLabel(ticket.exceedPrice) }}</strong>
+            <strong class="mono"><span class="num-isolate" dir="ltr">{{ moneyLabel(ticket.exceedPrice) }}</span></strong>
           </div>
         </div>
 
@@ -552,7 +663,7 @@
           </div>
         } @else {
           <div class="no-attachments">
-            <i class="fa-solid fa-paperclip"></i>
+            <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
             <span>{{ 'noAttachments' | t }}</span>
           </div>
         }

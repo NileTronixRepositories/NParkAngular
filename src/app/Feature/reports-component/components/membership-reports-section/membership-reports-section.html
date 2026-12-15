@@ -1,123 +1,210 @@
-<div class="mrep-root" [attr.dir]="lang.dir()">
+<div class="mrep-root" [attr.dir]="lang.dir()" [class.page-rtl]="lang.isRTL()">
   @if (!hasFinancePermission) {
-    <div class="alert alert-danger d-flex align-items-center gap-2" role="alert">
-      <i class="fa-solid fa-lock"></i>
-      <span>
-        {{
-          lang.isRTL()
-            ? 'ليس لديك صلاحية (ViewMembershipFinance) لعرض التقارير المالية للاشتراكات.'
-            : 'Access denied. You need the ViewMembershipFinance permission to view membership financial reports.'
-        }}
-      </span>
+    <div class="mrep-denied-card" role="alert">
+      <span class="mrep-denied-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></span>
+      <div>
+        <strong>{{ lang.isRTL() ? 'صلاحية غير متوفرة' : 'Access Restricted' }}</strong>
+        <p class="mb-0">
+          {{
+            lang.isRTL()
+              ? 'ليس لديك صلاحية (ViewMembershipFinance) لعرض التقارير المالية للاشتراكات.'
+              : 'Access denied. You need the ViewMembershipFinance permission to view membership financial reports.'
+          }}
+        </p>
+      </div>
     </div>
   } @else {
-    <!-- Report Selector Tabs -->
-    <div class="mrep-tabs mb-3" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        class="mrep-tab"
-        [class.is-active]="activeReport() === 'revenue'"
-        (click)="selectReport('revenue')"
-      >
-        <i class="fa-solid fa-coins"></i>
-        <span>{{ lang.isRTL() ? 'تقرير إيرادات الاشتراكات' : 'Membership Revenue Report' }}</span>
-      </button>
+    <!-- Unified Sub-Navigation + Quick Date Presets + Filters Panel -->
+    <section class="mrep-panel">
+      <!-- Level-2 Underlined Sub-Report Tabs -->
+      <div class="mrep-subtabs-bar">
+        <div class="mrep-subtabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="mrep-subtab"
+            [class.is-active]="activeReport() === 'revenue'"
+            [attr.aria-selected]="activeReport() === 'revenue'"
+            (click)="selectReport('revenue')"
+          >
+            <i class="fa-solid fa-coins" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'تقرير إيرادات الاشتراكات' : 'Membership Revenue' }}</span>
+          </button>
 
-      <button
-        type="button"
-        role="tab"
-        class="mrep-tab"
-        [class.is-active]="activeReport() === 'history'"
-        (click)="selectReport('history')"
-      >
-        <i class="fa-solid fa-clock-rotate-left"></i>
-        <span>{{ lang.isRTL() ? 'تقرير سجل الاشتراكات' : 'Membership History Report' }}</span>
-      </button>
+          <button
+            type="button"
+            role="tab"
+            class="mrep-subtab"
+            [class.is-active]="activeReport() === 'history'"
+            [attr.aria-selected]="activeReport() === 'history'"
+            (click)="selectReport('history')"
+          >
+            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'تقرير سجل الاشتراكات' : 'Membership History' }}</span>
+          </button>
 
-      <button
-        type="button"
-        role="tab"
-        class="mrep-tab"
-        [class.is-active]="activeReport() === 'employee'"
-        (click)="selectReport('employee')"
-      >
-        <i class="fa-solid fa-user-check"></i>
-        <span>
-          {{
-            lang.isRTL() ? 'تقرير تحصيل موظف الاشتراكات' : 'Employee Membership Collection Report'
-          }}
+          <button
+            type="button"
+            role="tab"
+            class="mrep-subtab"
+            [class.is-active]="activeReport() === 'employee'"
+            [attr.aria-selected]="activeReport() === 'employee'"
+            (click)="selectReport('employee')"
+          >
+            <i class="fa-solid fa-user-check" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'تحصيل موظف الاشتراكات' : 'Employee Collection' }}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            class="mrep-subtab"
+            [class.is-active]="activeReport() === 'supervisor'"
+            [attr.aria-selected]="activeReport() === 'supervisor'"
+            (click)="selectReport('supervisor')"
+          >
+            <i class="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'تحصيلات المشرف للاشتراكات' : 'Supervisor Settlements' }}</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="mrep-note-toggle"
+          (click)="toggleDateNote()"
+          [attr.aria-expanded]="showDateNote()"
+        >
+          <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+          <span>{{ lang.isRTL() ? 'قاعدة التواريخ' : 'Date basis' }}</span>
+        </button>
+      </div>
+
+      <!-- Collapsible Date Attribution Explainer -->
+      @if (showDateNote()) {
+        <div class="mrep-date-drawer">
+          <i class="fa-solid fa-calendar-check" aria-hidden="true"></i>
+          <span>
+            @if (activeReport() === 'supervisor') {
+              {{
+                lang.isRTL()
+                  ? 'يعرض هذا التقرير التحصيلات حسب تاريخ تسليم المبالغ للمشرف (تاريخ التحصيل). التحصيل لا ينشئ إيراداً جديداً.'
+                  : 'This report filters by the Supervisor settlement business date. Settlement hands over previously confirmed customer payments and does not create new revenue.'
+              }}
+            } @else {
+              {{
+                lang.isRTL()
+                  ? 'يعتمد هذا التقرير على تاريخ الدفع/العملية الأصلي للعميل بتوقيت القاهرة (YYYY-MM-DD).'
+                  : 'This report attributes revenue and lifecycle events to their original Cairo business date (YYYY-MM-DD).'
+              }}
+            }
+          </span>
+        </div>
+      }
+
+      <!-- Quick Date Presets Row -->
+      <div class="mrep-presets-bar">
+        <div class="mrep-presets-group" role="group">
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'today'"
+            (click)="applyDatePreset('today')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'اليوم' : 'Today' }}
+          </button>
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'yesterday'"
+            (click)="applyDatePreset('yesterday')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'أمس' : 'Yesterday' }}
+          </button>
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'last7'"
+            (click)="applyDatePreset('last7')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'آخر 7 أيام' : 'Last 7 Days' }}
+          </button>
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'month'"
+            (click)="applyDatePreset('month')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'هذا الشهر' : 'This Month' }}
+          </button>
+          <button
+            type="button"
+            class="preset-chip"
+            [class.is-active]="activeDatePreset === 'all'"
+            (click)="applyDatePreset('all')"
+            [disabled]="loading()"
+          >
+            {{ lang.isRTL() ? 'كل التواريخ' : 'All Dates' }}
+          </button>
+        </div>
+
+        <span class="mrep-tz-hint">
+          <i class="fa-regular fa-clock" aria-hidden="true"></i>
+          <span>{{ lang.isRTL() ? 'بتوقيت القاهرة' : 'Cairo Time' }}</span>
         </span>
-      </button>
+      </div>
 
-      <button
-        type="button"
-        role="tab"
-        class="mrep-tab"
-        [class.is-active]="activeReport() === 'supervisor'"
-        (click)="selectReport('supervisor')"
-      >
-        <i class="fa-solid fa-hand-holding-dollar"></i>
-        <span>
-          {{
-            lang.isRTL() ? 'تقرير تحصيلات المشرف للاشتراكات' : 'Supervisor Membership Settlement Report'
-          }}
-        </span>
-      </button>
-    </div>
-
-    <!-- Date Attribution Explainer -->
-    <div class="mrep-date-note mb-3">
-      <i class="fa-solid fa-calendar-check"></i>
-      <span>
-        @if (activeReport() === 'supervisor') {
-          {{
-            lang.isRTL()
-              ? 'يعرض هذا التقرير التحصيلات حسب تاريخ تسليم المبالغ للمشرف (تاريخ التحصيل). التحصيل لا ينشئ إيراداً جديداً.'
-              : 'This report filters by the Supervisor settlement business date. Settlement hands over previously confirmed customer payments and does not create new revenue.'
-          }}
-        } @else {
-          {{
-            lang.isRTL()
-              ? 'يعتمد هذا التقرير على تاريخ الدفع/العملية الأصلي للعميل بتوقيت القاهرة (YYYY-MM-DD).'
-              : 'This report attributes revenue and lifecycle events to their original Cairo business date (YYYY-MM-DD).'
-          }}
-        }
-      </span>
-    </div>
-
-    <!-- Filters Bar -->
-    <div class="card mrep-card mb-3">
-      <div class="card-body">
+      <!-- Filters Grid -->
+      <div class="mrep-filters-body">
         <div class="mrep-filters-grid">
-          <div>
-            <label class="form-label x-small fw-bold text-secondary mb-1">
+          <div class="filter-field">
+            <label class="field-label" for="mrep-from">
               {{
                 activeReport() === 'supervisor'
                   ? (lang.isRTL() ? 'من تاريخ التحصيل' : 'Settlement From')
                   : (lang.isRTL() ? 'من تاريخ' : 'From Date')
               }}
             </label>
-            <input type="date" class="form-control form-control-sm" [(ngModel)]="fromDate" />
+            <input
+              id="mrep-from"
+              type="date"
+              dir="ltr"
+              class="form-control form-control-sm mrep-input"
+              [(ngModel)]="fromDate"
+            />
           </div>
 
-          <div>
-            <label class="form-label x-small fw-bold text-secondary mb-1">
+          <div class="filter-field">
+            <label class="field-label" for="mrep-to">
               {{
                 activeReport() === 'supervisor'
                   ? (lang.isRTL() ? 'إلى تاريخ التحصيل' : 'Settlement To')
                   : (lang.isRTL() ? 'إلى تاريخ' : 'To Date')
               }}
             </label>
-            <input type="date" class="form-control form-control-sm" [(ngModel)]="toDate" />
+            <input
+              id="mrep-to"
+              type="date"
+              dir="ltr"
+              class="form-control form-control-sm mrep-input"
+              [(ngModel)]="toDate"
+            />
           </div>
 
           @if (activeReport() === 'supervisor') {
-            <div>
-              <label class="form-label x-small fw-bold text-secondary mb-1">
-                {{ lang.isRTL() ? 'المشرف *' : 'Supervisor *' }}
+            <div class="filter-field">
+              <label class="field-label" for="mrep-sup">
+                {{ lang.isRTL() ? 'المشرف' : 'Supervisor' }}
+                <span class="req-star">*</span>
               </label>
-              <select class="form-select form-select-sm" [(ngModel)]="supervisorUserId">
+              <select
+                id="mrep-sup"
+                class="form-select form-select-sm mrep-input"
+                [(ngModel)]="supervisorUserId"
+              >
                 <option value="">
                   {{ lang.isRTL() ? '— اختر المشرف —' : '— Select Supervisor —' }}
                 </option>
@@ -128,15 +215,18 @@
             </div>
           }
 
-          <div>
-            <label class="form-label x-small fw-bold text-secondary mb-1">
-              {{
-                activeReport() === 'employee'
-                  ? (lang.isRTL() ? 'الموظف *' : 'Employee *')
-                  : (lang.isRTL() ? 'الموظف' : 'Employee')
-              }}
+          <div class="filter-field">
+            <label class="field-label" for="mrep-emp">
+              {{ lang.isRTL() ? 'الموظف' : 'Employee' }}
+              @if (activeReport() === 'employee') {
+                <span class="req-star">*</span>
+              }
             </label>
-            <select class="form-select form-select-sm" [(ngModel)]="employeeUserId">
+            <select
+              id="mrep-emp"
+              class="form-select form-select-sm mrep-input"
+              [(ngModel)]="employeeUserId"
+            >
               <option value="">
                 {{
                   activeReport() === 'employee'
@@ -151,11 +241,15 @@
           </div>
 
           @if (activeReport() === 'revenue' || activeReport() === 'employee') {
-            <div>
-              <label class="form-label x-small fw-bold text-secondary mb-1">
+            <div class="filter-field">
+              <label class="field-label" for="mrep-type">
                 {{ lang.isRTL() ? 'نوع العملية' : 'Operation Type' }}
               </label>
-              <select class="form-select form-select-sm" [(ngModel)]="transactionType">
+              <select
+                id="mrep-type"
+                class="form-select form-select-sm mrep-input"
+                [(ngModel)]="transactionType"
+              >
                 <option [ngValue]="''">{{ lang.isRTL() ? 'الكل' : 'All' }}</option>
                 <option [ngValue]="1">{{ lang.isRTL() ? 'إنشاء اشتراك' : 'Creation' }}</option>
                 <option [ngValue]="2">{{ lang.isRTL() ? 'تجديد اشتراك' : 'Renewal' }}</option>
@@ -163,98 +257,218 @@
             </div>
           }
 
-          <div class="d-flex align-items-end gap-2">
+          <div class="mrep-action-btns">
             <button
               type="button"
-              class="btn btn-primary btn-sm fw-bold flex-grow-1"
+              class="btn btn-mrep-primary"
               [disabled]="loading()"
               (click)="applyFilters()"
             >
               @if (loading()) {
-                <span class="spinner-border spinner-border-sm me-1"></span>
+                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
               } @else {
-                <i class="fa-solid fa-magnifying-glass me-1"></i>
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
               }
-              {{ lang.isRTL() ? 'عرض التقرير' : 'Run Report' }}
+              <span>{{ lang.isRTL() ? 'عرض التقرير' : 'Run Report' }}</span>
             </button>
+
             <button
               type="button"
-              class="btn btn-outline-secondary btn-sm"
+              class="btn btn-mrep-clear"
               [disabled]="loading()"
               (click)="clearFilters()"
+              [title]="lang.isRTL() ? 'مسح التصفية' : 'Clear filters'"
+              [attr.aria-label]="lang.isRTL() ? 'مسح التصفية' : 'Clear filters'"
             >
-              {{ lang.isRTL() ? 'مسح' : 'Clear' }}
+              <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </section>
 
     @if (errorMessage()) {
-      <div class="alert alert-danger small mb-3" role="alert">
-        <i class="fa-solid fa-circle-exclamation me-1"></i>{{ errorMessage() }}
+      <div class="mrep-error-banner" role="alert">
+        <div class="d-flex align-items-center gap-2">
+          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+          <span>{{ errorMessage() }}</span>
+        </div>
       </div>
     }
 
     <!-- ==================== REPORT A & C: PAYMENT REPORTS (Revenue / Employee) ==================== -->
     @if (activeReport() === 'revenue' || activeReport() === 'employee') {
       @if ((activeReport() === 'revenue' ? revenueReport() : employeeReport()); as rep) {
-        <!-- Authoritative Server-Calculated Totals -->
-        <div class="mrep-totals-grid mb-3">
-          <div class="mrep-total-card mrep-total-card--primary">
-            <span>{{ lang.isRTL() ? 'إجمالي إيرادات الاشتراكات' : 'Total Membership Revenue' }}</span>
-            <strong class="mono" dir="ltr">{{ formatAmount(rep.totals.totalMembershipRevenue) }}</strong>
-            <small>{{ rep.totals.transactionCount }} {{ lang.isRTL() ? 'معاملة' : 'tx' }}</small>
+        <!-- Unified NPark KPI Ribbon (Fixes RTL alignment & unifies styling) -->
+        <section class="mrep-panel mrep-kpi-band">
+          <div class="mrep-kpi-ribbon">
+            <div class="mrep-kpi-cell mrep-kpi-cell--navy">
+              <div class="mrep-kpi-cell__head">
+                <span class="mrep-kpi-cell__label">
+                  {{ lang.isRTL() ? 'إجمالي إيرادات الاشتراكات' : 'Total Membership Revenue' }}
+                </span>
+                <span class="mrep-kpi-icon mrep-kpi-icon--navy" aria-hidden="true">
+                  <i class="fa-solid fa-coins"></i>
+                </span>
+              </div>
+              <strong class="mrep-kpi-cell__value mrep-kpi-cell__value--navy">
+                <span class="num-isolate" dir="ltr">
+                  {{ formatAmount(rep.totals.totalMembershipRevenue) }}
+                </span>
+              </strong>
+              <span class="mrep-kpi-cell__sub mono">
+                {{ rep.totals.transactionCount }} {{ lang.isRTL() ? 'معاملة' : 'tx' }}
+              </span>
+            </div>
+
+            <div class="mrep-kpi-cell">
+              <div class="mrep-kpi-cell__head">
+                <span class="mrep-kpi-cell__label">
+                  {{ lang.isRTL() ? 'إيرادات الاشتراكات الجديدة' : 'New Membership Revenue' }}
+                </span>
+                <span class="mrep-kpi-icon" aria-hidden="true">
+                  <i class="fa-solid fa-user-plus"></i>
+                </span>
+              </div>
+              <strong class="mrep-kpi-cell__value">
+                <span class="num-isolate" dir="ltr">
+                  {{ formatAmount(rep.totals.newMembershipRevenue) }}
+                </span>
+              </strong>
+              <span class="mrep-kpi-cell__sub mono">
+                {{ rep.totals.newMembershipTransactionsCount }} {{ lang.isRTL() ? 'عملية' : 'tx' }}
+              </span>
+            </div>
+
+            <div class="mrep-kpi-cell">
+              <div class="mrep-kpi-cell__head">
+                <span class="mrep-kpi-cell__label">
+                  {{ lang.isRTL() ? 'إيرادات تجديد الاشتراكات' : 'Renewal Revenue' }}
+                </span>
+                <span class="mrep-kpi-icon" aria-hidden="true">
+                  <i class="fa-solid fa-arrows-rotate"></i>
+                </span>
+              </div>
+              <strong class="mrep-kpi-cell__value">
+                <span class="num-isolate" dir="ltr">
+                  {{ formatAmount(rep.totals.membershipRenewalRevenue) }}
+                </span>
+              </strong>
+              <span class="mrep-kpi-cell__sub mono">
+                {{ rep.totals.renewalTransactionsCount }} {{ lang.isRTL() ? 'عملية' : 'tx' }}
+              </span>
+            </div>
+
+            <div class="mrep-kpi-cell mrep-kpi-cell--teal">
+              <div class="mrep-kpi-cell__head">
+                <span class="mrep-kpi-cell__label">
+                  {{ lang.isRTL() ? 'الإيرادات المسلمة' : 'Settled Revenue' }}
+                </span>
+                <span class="mrep-kpi-icon mrep-kpi-icon--teal" aria-hidden="true">
+                  <i class="fa-solid fa-circle-check"></i>
+                </span>
+              </div>
+              <strong class="mrep-kpi-cell__value mrep-kpi-cell__value--teal">
+                <span class="num-isolate" dir="ltr">
+                  {{ formatAmount(rep.totals.settledMembershipRevenue) }}
+                </span>
+              </strong>
+              <span class="mrep-kpi-cell__sub mono">
+                {{ rep.totals.settledMembershipTransactionsCount }} {{ lang.isRTL() ? 'مسلّم' : 'settled' }}
+              </span>
+            </div>
+
+            <div class="mrep-kpi-cell mrep-kpi-cell--amber">
+              <div class="mrep-kpi-cell__head">
+                <span class="mrep-kpi-cell__label">
+                  {{ lang.isRTL() ? 'الإيرادات غير المسلمة' : 'Unsettled Revenue' }}
+                </span>
+                <span class="mrep-kpi-icon mrep-kpi-icon--amber" aria-hidden="true">
+                  <i class="fa-solid fa-hourglass-half"></i>
+                </span>
+              </div>
+              <strong class="mrep-kpi-cell__value mrep-kpi-cell__value--amber">
+                <span class="num-isolate" dir="ltr">
+                  {{ formatAmount(rep.totals.unsettledMembershipRevenue) }}
+                </span>
+              </strong>
+              <span class="mrep-kpi-cell__sub mono">
+                {{ rep.totals.unsettledMembershipTransactionsCount }}
+                {{ lang.isRTL() ? 'غير مسلّم' : 'unsettled' }}
+              </span>
+            </div>
           </div>
 
-          <div class="mrep-total-card">
-            <span>{{ lang.isRTL() ? 'إيرادات الاشتراكات الجديدة' : 'New Membership Revenue' }}</span>
-            <strong class="mono" dir="ltr">{{ formatAmount(rep.totals.newMembershipRevenue) }}</strong>
-            <small>{{ rep.totals.newMembershipTransactionsCount }} {{ lang.isRTL() ? 'عملية' : 'tx' }}</small>
-          </div>
+          <!-- Slim Settlement Ratio Bar -->
+          @if (rep.totals.totalMembershipRevenue > 0) {
+            <div class="mrep-split-wrap">
+              <div class="mrep-split-bar">
+                <span
+                  class="mrep-split-bar__settled"
+                  [style.width.%]="
+                    settledSharePct(rep.totals.settledMembershipRevenue, rep.totals.totalMembershipRevenue)
+                  "
+                ></span>
+                <span
+                  class="mrep-split-bar__unsettled"
+                  [style.width.%]="
+                    100 -
+                    settledSharePct(rep.totals.settledMembershipRevenue, rep.totals.totalMembershipRevenue)
+                  "
+                ></span>
+              </div>
+              <div class="mrep-split-legend">
+                <span class="legend-item">
+                  <span class="legend-dot legend-dot--teal"></span>
+                  <span>{{ lang.isRTL() ? 'تم التسليم' : 'Settled' }}</span>
+                  <strong class="mono">
+                    {{
+                      settledSharePct(rep.totals.settledMembershipRevenue, rep.totals.totalMembershipRevenue)
+                    }}%
+                  </strong>
+                </span>
+                <span class="legend-item">
+                  <span class="legend-dot legend-dot--amber"></span>
+                  <span>{{ lang.isRTL() ? 'غير مسلّم' : 'Unsettled' }}</span>
+                  <strong class="mono">
+                    {{
+                      100 -
+                        settledSharePct(
+                          rep.totals.settledMembershipRevenue,
+                          rep.totals.totalMembershipRevenue
+                        )
+                    }}%
+                  </strong>
+                </span>
+              </div>
+            </div>
+          }
+        </section>
 
-          <div class="mrep-total-card">
-            <span>{{ lang.isRTL() ? 'إيرادات تجديد الاشتراكات' : 'Renewal Revenue' }}</span>
-            <strong class="mono" dir="ltr">{{ formatAmount(rep.totals.membershipRenewalRevenue) }}</strong>
-            <small>{{ rep.totals.renewalTransactionsCount }} {{ lang.isRTL() ? 'عملية' : 'tx' }}</small>
-          </div>
-
-          <div class="mrep-total-card mrep-total-card--success">
-            <span>{{ lang.isRTL() ? 'الإيرادات المسلمة' : 'Settled Revenue' }}</span>
-            <strong class="mono text-success" dir="ltr">
-              {{ formatAmount(rep.totals.settledMembershipRevenue) }}
-            </strong>
-            <small>{{ rep.totals.settledMembershipTransactionsCount }} {{ lang.isRTL() ? 'مسلّم' : 'settled' }}</small>
-          </div>
-
-          <div class="mrep-total-card mrep-total-card--warning">
-            <span>{{ lang.isRTL() ? 'الإيرادات غير المسلمة' : 'Unsettled Revenue' }}</span>
-            <strong class="mono text-warning" dir="ltr">
-              {{ formatAmount(rep.totals.unsettledMembershipRevenue) }}
-            </strong>
-            <small>{{ rep.totals.unsettledMembershipTransactionsCount }} {{ lang.isRTL() ? 'غير مسلّم' : 'unsettled' }}</small>
-          </div>
-        </div>
-
-        <div class="card mrep-card overflow-hidden">
-          <div class="card-body p-0">
+        <!-- Payments Table Panel -->
+        <section class="mrep-panel">
+          <div class="p-0">
             @if (loading()) {
-              <div class="text-center py-5">
-                <div class="spinner-border spinner-border-sm text-primary"></div>
+              <div class="mrep-loading-state">
+                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                <span>{{ lang.isRTL() ? 'جاري التحميل...' : 'Loading...' }}</span>
               </div>
             } @else if (rep.data.length === 0) {
-              <div class="text-center text-muted py-5 small fw-semibold">
-                {{ lang.isRTL() ? 'لا توجد معاملات مالية مطابقة.' : 'No payment transactions match the selected filters.' }}
+              <div class="mrep-empty-state">
+                <span class="mrep-empty-icon"><i class="fa-regular fa-folder-open"></i></span>
+                <p class="mb-0 fw-bold text-dark">
+                  {{ lang.isRTL() ? 'لا توجد معاملات مالية مطابقة.' : 'No payment transactions match the selected filters.' }}
+                </p>
               </div>
             } @else {
               <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0 mrep-table">
+                <table class="table table-hover align-middle mb-0 mrep-table">
                   <thead>
                     <tr>
                       <th>{{ lang.isRTL() ? 'المشترك' : 'Member' }}</th>
                       <th>{{ lang.isRTL() ? 'العملية' : 'Operation' }}</th>
                       <th>{{ lang.isRTL() ? 'الباقة' : 'Plan' }}</th>
-                      <th class="text-end">{{ lang.isRTL() ? 'المبلغ' : 'Amount' }}</th>
+                      <th class="col-amount">{{ lang.isRTL() ? 'المبلغ' : 'Amount' }}</th>
                       <th>{{ lang.isRTL() ? 'الموظف المستلم' : 'Receiving Employee' }}</th>
                       <th>{{ lang.isRTL() ? 'تاريخ الدفع' : 'Payment Date' }}</th>
                       <th>{{ lang.isRTL() ? 'حالة التسليم' : 'Settlement Status' }}</th>
@@ -265,28 +479,48 @@
                       <tr>
                         <td class="fw-bold">{{ row.memberName }}</td>
                         <td>
-                          <span
-                            class="mrep-pill"
-                            [ngClass]="
-                              row.transactionType === 2 ? 'mrep-pill--indigo' : 'mrep-pill--emerald'
-                            "
-                          >
-                            {{ actionLabel(row.transactionType) }}
+                          <span class="op-label">
+                            <span
+                              class="op-dot"
+                              [class.op-dot--renewal]="row.transactionType === 2"
+                              [class.op-dot--new]="row.transactionType !== 2"
+                              aria-hidden="true"
+                            ></span>
+                            <span>{{ actionLabel(row.transactionType) }}</span>
                           </span>
                         </td>
-                        <td class="small">
-                          <div>{{ row.pricingSchemeName }}</div>
+                        <td>
+                          <div class="fw-semibold">{{ row.pricingSchemeName }}</div>
                           <div class="x-small text-muted">
                             {{ formatDuration(row.durationType, row.durationValue) }}
                           </div>
                         </td>
-                        <td class="text-end mono fw-bold" dir="ltr">
-                          {{ formatAmount(row.amount) }}
+                        <td class="col-amount">
+                          <strong
+                            class="amount-text mono"
+                            [class.amount-text--settled]="row.settlementStatus === 'Settled'"
+                            [class.amount-text--unsettled]="row.settlementStatus !== 'Settled'"
+                          >
+                            <span class="num-isolate" dir="ltr">{{ formatAmount(row.amount) }}</span>
+                          </strong>
                         </td>
-                        <td class="small">{{ row.receivedByName }}</td>
-                        <td class="mono x-small" dir="ltr">
-                          <div>{{ formatBizDate(row.businessDate) }}</div>
-                          <div class="text-muted">{{ formatUtc(row.paymentConfirmedAtUtc) }}</div>
+                        <td>
+                          <div class="employee-cell">
+                            <span class="avatar-sm" aria-hidden="true">
+                              <i class="fa-solid fa-user"></i>
+                            </span>
+                            <span class="fw-semibold">{{ row.receivedByName }}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div class="date-stack">
+                            <span class="mono fw-semibold text-dark num-isolate" dir="ltr">
+                              {{ formatBizDate(row.businessDate) }}
+                            </span>
+                            <span class="x-small text-muted mono num-isolate" dir="ltr">
+                              {{ formatUtc(row.paymentConfirmedAtUtc) }}
+                            </span>
+                          </div>
                         </td>
                         <td>
                           <span
@@ -308,32 +542,55 @@
             }
           </div>
           <ng-container *ngTemplateOutlet="pagerFooter" />
-        </div>
+        </section>
+      } @else if (activeReport() === 'employee' && !loading()) {
+        <!-- Guided Prompt State (Replaces Blank White Space) -->
+        <section class="mrep-panel">
+          <div class="mrep-prompt-state">
+            <span class="mrep-prompt-icon">
+              <i class="fa-solid fa-user-check" aria-hidden="true"></i>
+            </span>
+            <h3 class="mrep-prompt-title">
+              {{ lang.isRTL() ? 'اختر الموظف لعرض تقرير تحصيله' : 'Select an Employee to Run Report' }}
+            </h3>
+            <p class="mrep-prompt-desc mb-0">
+              {{
+                lang.isRTL()
+                  ? 'حدد الموظف من القائمة بالأعلى (ويمكنك تحديد فترة تاريخ اختيارياً) ثم اضغط "عرض التقرير" لمراجعة معاملاته والمبالغ المسلمة وغير المسلمة.'
+                  : 'Choose an employee from the filter above (with an optional date range), then click Run Report to review their collections and settlement status.'
+              }}
+            </p>
+          </div>
+        </section>
       }
     }
 
     <!-- ==================== REPORT B: MEMBERSHIP HISTORY REPORT ==================== -->
     @if (activeReport() === 'history') {
-      <div class="card mrep-card overflow-hidden">
-        <div class="card-body p-0">
+      <section class="mrep-panel">
+        <div class="p-0">
           @if (loading()) {
-            <div class="text-center py-5">
-              <div class="spinner-border spinner-border-sm text-primary"></div>
+            <div class="mrep-loading-state">
+              <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+              <span>{{ lang.isRTL() ? 'جاري التحميل...' : 'Loading...' }}</span>
             </div>
           } @else if ((historyReport()?.data?.length ?? 0) === 0) {
-            <div class="text-center text-muted py-5 small fw-semibold">
-              {{ lang.isRTL() ? 'لا توجد سجلات مطابقة.' : 'No membership history records match the filters.' }}
+            <div class="mrep-empty-state">
+              <span class="mrep-empty-icon"><i class="fa-regular fa-clock"></i></span>
+              <p class="mb-0 fw-bold text-dark">
+                {{ lang.isRTL() ? 'لا توجد سجلات مطابقة.' : 'No membership history records match the filters.' }}
+              </p>
             </div>
           } @else {
             <div class="table-responsive">
-              <table class="table table-sm table-hover align-middle mb-0 mrep-table">
+              <table class="table table-hover align-middle mb-0 mrep-table">
                 <thead>
                   <tr>
                     <th>{{ lang.isRTL() ? 'المشترك' : 'Member' }}</th>
                     <th>{{ lang.isRTL() ? 'العملية' : 'Action' }}</th>
                     <th>{{ lang.isRTL() ? 'الباقة السابقة' : 'Previous Plan' }}</th>
                     <th>{{ lang.isRTL() ? 'الباقة المختارة' : 'Selected Plan' }}</th>
-                    <th class="text-end">{{ lang.isRTL() ? 'السعر التاريخي' : 'Historical Price' }}</th>
+                    <th class="col-amount">{{ lang.isRTL() ? 'السعر التاريخي' : 'Historical Price' }}</th>
                     <th>{{ lang.isRTL() ? 'الانتهاء السابق' : 'Prev. Expiry' }}</th>
                     <th>{{ lang.isRTL() ? 'الانتهاء الجديد' : 'New Expiry' }}</th>
                     <th>{{ lang.isRTL() ? 'الموظف المسؤول' : 'Employee' }}</th>
@@ -345,33 +602,57 @@
                     <tr>
                       <td class="fw-bold">{{ row.memberName }}</td>
                       <td>
-                        <span
-                          class="mrep-pill"
-                          [ngClass]="row.action === 2 ? 'mrep-pill--indigo' : 'mrep-pill--emerald'"
-                        >
-                          {{ actionLabel(row.action) }}
+                        <span class="op-label">
+                          <span
+                            class="op-dot"
+                            [class.op-dot--renewal]="row.action === 2"
+                            [class.op-dot--new]="row.action !== 2"
+                            aria-hidden="true"
+                          ></span>
+                          <span>{{ actionLabel(row.action) }}</span>
                         </span>
                       </td>
                       <td class="small text-muted">{{ row.previousPricingSchemeName || '—' }}</td>
                       <td class="small fw-semibold">{{ row.pricingSchemeName }}</td>
-                      <td class="text-end mono fw-bold" dir="ltr">
-                        {{ formatAmount(row.pricingSchemePrice) }}
+                      <td class="col-amount">
+                        <strong class="amount-text mono">
+                          <span class="num-isolate" dir="ltr">
+                            {{ formatAmount(row.pricingSchemePrice) }}
+                          </span>
+                        </strong>
                         @if (!row.transactionId) {
-                          <span class="badge bg-light text-secondary border ms-1">
+                          <span class="mrep-pill mrep-pill--slate ms-1">
                             {{ lang.isRTL() ? 'مجاني' : 'Free' }}
                           </span>
                         }
                       </td>
-                      <td class="mono x-small text-muted" dir="ltr">
-                        {{ row.previousEndDate ? formatWallClock(row.previousEndDate) : '—' }}
+                      <td>
+                        <span class="mono x-small text-muted num-isolate" dir="ltr">
+                          {{ row.previousEndDate ? formatWallClock(row.previousEndDate) : '—' }}
+                        </span>
                       </td>
-                      <td class="mono x-small fw-semibold text-success" dir="ltr">
-                        {{ formatWallClock(row.newEndDate) }}
+                      <td>
+                        <span class="mono x-small fw-bold text-emerald num-isolate" dir="ltr">
+                          {{ formatWallClock(row.newEndDate) }}
+                        </span>
                       </td>
-                      <td class="small">{{ row.performedByName }}</td>
-                      <td class="mono x-small" dir="ltr">
-                        <div>{{ formatBizDate(row.businessDate) }}</div>
-                        <div class="text-muted">{{ formatUtc(row.performedAtUtc) }}</div>
+                      <td>
+                        <div class="employee-cell">
+                          <span class="avatar-sm" aria-hidden="true">
+                            <i class="fa-solid fa-user"></i>
+                          </span>
+                          <span class="fw-semibold">{{ row.performedByName }}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="date-stack">
+                          <span class="mono fw-semibold text-dark num-isolate" dir="ltr">
+                            {{ formatBizDate(row.businessDate) }}
+                          </span>
+                          <span class="x-small text-muted mono num-isolate" dir="ltr">
+                            {{ formatUtc(row.performedAtUtc) }}
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   }
@@ -381,38 +662,67 @@
           }
         </div>
         <ng-container *ngTemplateOutlet="pagerFooter" />
-      </div>
+      </section>
     }
 
     <!-- ==================== REPORT D: SUPERVISOR SETTLEMENT REPORT ==================== -->
     @if (activeReport() === 'supervisor') {
       @if (supervisorReport(); as supRep) {
-        <div class="mrep-totals-grid mrep-totals-grid--2 mb-3">
-          <div class="mrep-total-card mrep-total-card--success">
-            <span>{{ lang.isRTL() ? 'إجمالي المبالغ المحصلة' : 'Total Settled Amount' }}</span>
-            <strong class="mono text-success" dir="ltr">{{ formatAmount(supRep.totalAmount) }}</strong>
-            <small>{{ supRep.totalItems }} {{ lang.isRTL() ? 'عملية تسليم' : 'settlement(s)' }}</small>
-          </div>
-          <div class="mrep-total-card mrep-total-card--primary">
-            <span>{{ lang.isRTL() ? 'إجمالي المعاملات المشمولة' : 'Included Payment Transactions' }}</span>
-            <strong class="mono" dir="ltr">{{ supRep.transactionCount }}</strong>
-            <small>{{ lang.isRTL() ? 'إجمالي عبر كل الصفحات' : 'Total across entire filtered set' }}</small>
-          </div>
-        </div>
+        <section class="mrep-panel mrep-kpi-band">
+          <div class="mrep-kpi-ribbon mrep-kpi-ribbon--2">
+            <div class="mrep-kpi-cell mrep-kpi-cell--teal">
+              <div class="mrep-kpi-cell__head">
+                <span class="mrep-kpi-cell__label">
+                  {{ lang.isRTL() ? 'إجمالي المبالغ المحصلة' : 'Total Settled Amount' }}
+                </span>
+                <span class="mrep-kpi-icon mrep-kpi-icon--teal" aria-hidden="true">
+                  <i class="fa-solid fa-hand-holding-dollar"></i>
+                </span>
+              </div>
+              <strong class="mrep-kpi-cell__value mrep-kpi-cell__value--teal">
+                <span class="num-isolate" dir="ltr">{{ formatAmount(supRep.totalAmount) }}</span>
+              </strong>
+              <span class="mrep-kpi-cell__sub mono">
+                {{ supRep.totalItems }} {{ lang.isRTL() ? 'عملية تسليم' : 'settlement(s)' }}
+              </span>
+            </div>
 
-        <div class="card mrep-card overflow-hidden">
-          <div class="card-body p-0">
+            <div class="mrep-kpi-cell mrep-kpi-cell--navy">
+              <div class="mrep-kpi-cell__head">
+                <span class="mrep-kpi-cell__label">
+                  {{ lang.isRTL() ? 'إجمالي المعاملات المشمولة' : 'Included Payment Transactions' }}
+                </span>
+                <span class="mrep-kpi-icon mrep-kpi-icon--navy" aria-hidden="true">
+                  <i class="fa-solid fa-receipt"></i>
+                </span>
+              </div>
+              <strong class="mrep-kpi-cell__value mrep-kpi-cell__value--navy">
+                <span class="num-isolate" dir="ltr">{{ supRep.transactionCount }}</span>
+              </strong>
+              <span class="mrep-kpi-cell__sub">
+                {{ lang.isRTL() ? 'إجمالي عبر كل الصفحات' : 'Total across entire filtered set' }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section class="mrep-panel">
+          <div class="p-0">
             @if (loading()) {
-              <div class="text-center py-5">
-                <div class="spinner-border spinner-border-sm text-primary"></div>
+              <div class="mrep-loading-state">
+                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                <span>{{ lang.isRTL() ? 'جاري التحميل...' : 'Loading...' }}</span>
               </div>
             } @else if (supRep.data.length === 0) {
-              <div class="text-center text-muted py-5 small fw-semibold">
-                {{ lang.isRTL() ? 'لا توجد تحصيلات مطابقة.' : 'No settlements match the selected filters.' }}
+              <div class="mrep-empty-state">
+                <span class="mrep-empty-icon"><i class="fa-regular fa-folder-open"></i></span>
+                <p class="mb-0 fw-bold text-dark">
+                  {{ lang.isRTL() ? 'لا توجد تحصيلات مطابقة.' : 'No settlements match the selected filters.' }}
+                </p>
               </div>
             } @else {
               <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0 mrep-table">
+                <table class="table table-hover align-middle mb-0 mrep-table">
                   <thead>
                     <tr>
                       <th>{{ lang.isRTL() ? 'معرّف التحصيل' : 'Settlement ID' }}</th>
@@ -420,31 +730,44 @@
                       <th>{{ lang.isRTL() ? 'الموظف المستلم' : 'Receiving Employee' }}</th>
                       <th>{{ lang.isRTL() ? 'تاريخ التحصيل' : 'Settlement Date' }}</th>
                       <th class="text-center">{{ lang.isRTL() ? 'المعاملات' : 'Transactions' }}</th>
-                      <th class="text-end">{{ lang.isRTL() ? 'الإجمالي' : 'Total Amount' }}</th>
+                      <th class="col-amount">{{ lang.isRTL() ? 'الإجمالي' : 'Total Amount' }}</th>
                       <th class="text-end">{{ lang.isRTL() ? 'التفاصيل' : 'Details' }}</th>
                     </tr>
                   </thead>
                   <tbody>
                     @for (row of supRep.data; track row.settlementId) {
                       <tr>
-                        <td class="mono x-small" dir="ltr">{{ row.settlementId }}</td>
-                        <td class="small fw-semibold">{{ row.supervisorName }}</td>
-                        <td class="small fw-semibold">{{ row.employeeName }}</td>
-                        <td class="mono x-small" dir="ltr">
-                          <div>{{ formatBizDate(row.businessDate) }}</div>
-                          <div class="text-muted">{{ formatUtc(row.settledAtUtc) }}</div>
+                        <td>
+                          <span class="ref-chip mono num-isolate" dir="ltr">
+                            {{ row.settlementId }}
+                          </span>
+                        </td>
+                        <td class="fw-semibold">{{ row.supervisorName }}</td>
+                        <td class="fw-semibold">{{ row.employeeName }}</td>
+                        <td>
+                          <div class="date-stack">
+                            <span class="mono fw-semibold text-dark num-isolate" dir="ltr">
+                              {{ formatBizDate(row.businessDate) }}
+                            </span>
+                            <span class="x-small text-muted mono num-isolate" dir="ltr">
+                              {{ formatUtc(row.settledAtUtc) }}
+                            </span>
+                          </div>
                         </td>
                         <td class="text-center mono fw-bold">{{ row.transactionCount }}</td>
-                        <td class="text-end mono fw-bold text-success" dir="ltr">
-                          {{ formatAmount(row.totalAmount) }}
+                        <td class="col-amount">
+                          <strong class="amount-text amount-text--settled mono">
+                            <span class="num-isolate" dir="ltr">{{ formatAmount(row.totalAmount) }}</span>
+                          </strong>
                         </td>
                         <td class="text-end">
                           <button
                             type="button"
-                            class="btn btn-outline-primary btn-sm py-0 px-2"
+                            class="btn-mrep-view"
                             (click)="openSettlementDetails(row)"
                           >
-                            {{ lang.isRTL() ? 'عرض' : 'View' }}
+                            <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                            <span>{{ lang.isRTL() ? 'عرض' : 'View' }}</span>
                           </button>
                         </td>
                       </tr>
@@ -455,42 +778,71 @@
             }
           </div>
           <ng-container *ngTemplateOutlet="pagerFooter" />
-        </div>
+        </section>
+      } @else if (!loading()) {
+        <!-- Guided Prompt State for Supervisor Report -->
+        <section class="mrep-panel">
+          <div class="mrep-prompt-state">
+            <span class="mrep-prompt-icon">
+              <i class="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i>
+            </span>
+            <h3 class="mrep-prompt-title">
+              {{ lang.isRTL() ? 'اختر المشرف لعرض تقرير تحصيلات الاشتراكات' : 'Select a Supervisor to Run Report' }}
+            </h3>
+            <p class="mrep-prompt-desc mb-0">
+              {{
+                lang.isRTL()
+                  ? 'حدد المشرف من القائمة بالأعلى ثم اضغط "عرض التقرير" لاستعراض دفعات التحصيل وتفاصيل المعاملات المشمولة.'
+                  : 'Choose a supervisor from the filter above, then click Run Report to review settlement batches and included transactions.'
+              }}
+            </p>
+          </div>
+        </section>
       }
     }
 
-    <!-- Shared Server Pagination Footer -->
+    <!-- Shared Server Pagination Footer (NPark Style) -->
     <ng-template #pagerFooter>
-      <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="mrep-card-footer">
         <div class="x-small text-muted fw-semibold">
           {{ lang.isRTL() ? 'الإجمالي' : 'Total' }}:
-          <b class="text-dark mono">{{ totalItems() }}</b> —
+          <b class="text-dark mono">{{ totalItems() }}</b>
+          <span class="mx-1">·</span>
           {{ lang.isRTL() ? 'صفحة' : 'Page' }}
-          <b class="text-dark mono">{{ pageNumber() }}</b> /
+          <b class="text-dark mono">{{ pageNumber() }}</b>
+          {{ lang.isRTL() ? 'من' : 'of' }}
           <b class="text-dark mono">{{ totalPages() }}</b>
         </div>
-        <div class="d-flex align-items-center gap-2">
+
+        <div class="mrep-pager">
           <select
-            class="form-select form-select-sm w-auto"
+            class="form-select form-select-sm w-auto mrep-page-size"
             [ngModel]="pageSize()"
             (ngModelChange)="changePageSize($event)"
+            [attr.aria-label]="lang.isRTL() ? 'عدد الصفوف' : 'Rows per page'"
           >
             <option [ngValue]="10">10</option>
             <option [ngValue]="25">25</option>
             <option [ngValue]="50">50</option>
             <option [ngValue]="100">100</option>
           </select>
+
           <button
             type="button"
-            class="btn btn-outline-secondary btn-sm"
+            class="mrep-page-btn"
             [disabled]="!hasPrev() || loading()"
             (click)="prevPage()"
           >
             {{ lang.isRTL() ? 'السابق' : 'Prev' }}
           </button>
+
+          <span class="mrep-page-indicator mono">
+            {{ pageNumber() }} / {{ totalPages() }}
+          </span>
+
           <button
             type="button"
-            class="btn btn-outline-secondary btn-sm"
+            class="mrep-page-btn"
             [disabled]="!hasNext() || loading()"
             (click)="nextPage()"
           >
@@ -502,41 +854,67 @@
   }
 </div>
 
-<!-- Settlement Transactions Modal -->
+<!-- Settlement Transactions Modal (NPark Surface) -->
 @if (selectedSettlement(); as st) {
   <div class="mrep-modal-backdrop" role="dialog" aria-modal="true" (click)="closeSettlementDetails()">
     <section class="mrep-modal-card" (click)="$event.stopPropagation()">
       <header class="mrep-modal-header">
-        <div>
-          <h6 class="mb-0 fw-bold">
-            {{ lang.isRTL() ? 'تفاصيل معاملات التحصيل' : 'Settlement Included Transactions' }}
-          </h6>
-          <div class="x-small mono text-muted" dir="ltr">{{ st.settlementId }}</div>
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <span class="mrep-modal-icon" aria-hidden="true">
+            <i class="fa-solid fa-receipt"></i>
+          </span>
+          <div class="min-w-0">
+            <h6 class="mb-0 fw-bold">
+              {{ lang.isRTL() ? 'تفاصيل معاملات التحصيل' : 'Settlement Included Transactions' }}
+            </h6>
+            <div class="x-small mono text-muted num-isolate" dir="ltr">{{ st.settlementId }}</div>
+          </div>
         </div>
-        <button type="button" class="btn btn-sm btn-light" (click)="closeSettlementDetails()">
-          <i class="fa-solid fa-xmark"></i>
+        <button
+          type="button"
+          class="mrep-modal-close"
+          (click)="closeSettlementDetails()"
+          [attr.aria-label]="lang.isRTL() ? 'إغلاق' : 'Close'"
+        >
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </header>
       <div class="mrep-modal-body">
         <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0 mrep-table">
+          <table class="table table-hover align-middle mb-0 mrep-table">
             <thead>
               <tr>
                 <th>{{ lang.isRTL() ? 'المشترك' : 'Member' }}</th>
                 <th>{{ lang.isRTL() ? 'العملية' : 'Operation' }}</th>
                 <th>{{ lang.isRTL() ? 'الباقة' : 'Plan' }}</th>
                 <th>{{ lang.isRTL() ? 'تاريخ الدفع' : 'Payment Date' }}</th>
-                <th class="text-end">{{ lang.isRTL() ? 'المبلغ' : 'Amount' }}</th>
+                <th class="col-amount">{{ lang.isRTL() ? 'المبلغ' : 'Amount' }}</th>
               </tr>
             </thead>
             <tbody>
               @for (tx of st.transactions; track tx.transactionId) {
                 <tr>
                   <td class="fw-semibold">{{ tx.memberName }}</td>
-                  <td>{{ actionLabel(tx.transactionType) }}</td>
+                  <td>
+                    <span class="op-label">
+                      <span
+                        class="op-dot"
+                        [class.op-dot--renewal]="tx.transactionType === 2"
+                        [class.op-dot--new]="tx.transactionType !== 2"
+                        aria-hidden="true"
+                      ></span>
+                      <span>{{ actionLabel(tx.transactionType) }}</span>
+                    </span>
+                  </td>
                   <td class="small">{{ tx.pricingSchemeName }}</td>
-                  <td class="mono x-small" dir="ltr">{{ formatBizDate(tx.businessDate) }}</td>
-                  <td class="text-end mono fw-bold" dir="ltr">{{ formatAmount(tx.amount) }}</td>
+                  <td class="mono x-small">
+                    <span class="num-isolate" dir="ltr">{{ formatBizDate(tx.businessDate) }}</span>
+                  </td>
+                  <td class="col-amount">
+                    <strong class="amount-text amount-text--settled mono">
+                      <span class="num-isolate" dir="ltr">{{ formatAmount(tx.amount) }}</span>
+                    </strong>
+                  </td>
                 </tr>
               }
             </tbody>

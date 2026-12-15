@@ -711,14 +711,31 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
   font-size: 0.71rem;
   font-weight: 700;
   color: var(--np-steel);
+  text-decoration: none;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.eq-drill-hint i {
+  transition: transform 150ms ease;
 }
 
 .eq-metric--interactive:hover .eq-drill-hint {
+  background: #edf3fa;
   color: var(--np-navy);
-  text-decoration: underline;
+  text-decoration: none;
+}
+
+.eq-metric--interactive:hover .eq-drill-hint i {
+  transform: translateX(2px);
+}
+
+.page-rtl .eq-metric--interactive:hover .eq-drill-hint i {
+  transform: translateX(-2px);
 }
 
 /* Visual Settlement Ratio Bar */
@@ -1366,8 +1383,11 @@
   .settlement-bar__unsettled,
   .btn-header-pill,
   .preset-chip,
-  .seg-tab {
+  .seg-tab,
+  .eq-drill-hint,
+  .eq-drill-hint i {
     animation: none !important;
     transition: none !important;
+    transform: none !important;
   }
 }

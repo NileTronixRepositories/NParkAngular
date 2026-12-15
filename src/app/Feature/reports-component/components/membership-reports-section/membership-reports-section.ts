@@ -25,8 +25,16 @@ import {
 } from '../../../../Services/Membership/membership-date.util';
 import { ErrorExtractorService } from '../../../../Services/Shared/error-extractor.service';
 import { ToastServices } from '../../../../Services/Toster/toast-services';
+import { getCairoTodayDateOnly } from '../../../../Domain/finance/finance.models';
 
 export type MembershipReportType = 'revenue' | 'history' | 'employee' | 'supervisor';
+export type MembershipDatePreset = 'today' | 'yesterday' | 'last7' | 'month' | 'all' | 'custom';
+
+function shiftCairoIso(dateOnly: string, deltaDays: number): string {
+  const [y, m, d] = dateOnly.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
 
 @Component({
   selector: 'app-membership-reports-section',
@@ -50,6 +58,7 @@ export class MembershipReportsSectionComponent implements OnInit, OnDestroy {
   activeReport = signal<MembershipReportType>('revenue');
   loading = signal(false);
   errorMessage = signal<string | null>(null);
+  showDateNote = signal(false);
 
   // Filters
   fromDate = '';
@@ -92,6 +101,63 @@ export class MembershipReportsSectionComponent implements OnInit, OnDestroy {
   totalPages = computed(() => Math.max(1, Math.ceil(this.totalItems() / this.pageSize())));
   hasPrev = computed(() => this.pageNumber() > 1);
   hasNext = computed(() => this.pageNumber() < this.totalPages());
+
+  get activeDatePreset(): MembershipDatePreset {
+    const from = this.fromDate.trim();
+    const to = this.toDate.trim();
+    if (!from && !to) return 'all';
+    const today = getCairoTodayDateOnly();
+    if (from === today && to === today) return 'today';
+    const yesterday = shiftCairoIso(today, -1);
+    if (from === yesterday && to === yesterday) return 'yesterday';
+    if (from === shiftCairoIso(today, -6) && to === today) return 'last7';
+    if (from === `${today.slice(0, 7)}-01` && to === today) return 'month';
+    return 'custom';
+  }
+
+  toggleDateNote(): void {
+    this.showDateNote.update((v) => !v);
+  }
+
+  applyDatePreset(preset: Exclude<MembershipDatePreset, 'custom'>): void {
+    const today = getCairoTodayDateOnly();
+    switch (preset) {
+      case 'today':
+        this.fromDate = today;
+        this.toDate = today;
+        break;
+      case 'yesterday': {
+        const yesterday = shiftCairoIso(today, -1);
+        this.fromDate = yesterday;
+        this.toDate = yesterday;
+        break;
+      }
+      case 'last7':
+        this.fromDate = shiftCairoIso(today, -6);
+        this.toDate = today;
+        break;
+      case 'month':
+        this.fromDate = `${today.slice(0, 7)}-01`;
+        this.toDate = today;
+        break;
+      case 'all':
+        this.fromDate = '';
+        this.toDate = '';
+        break;
+    }
+
+    const report = this.activeReport();
+    if (report === 'employee' && !this.employeeUserId.trim()) return;
+    if (report === 'supervisor' && !this.supervisorUserId.trim()) return;
+    this.applyFilters();
+  }
+
+  settledSharePct(settled: number | null | undefined, total: number | null | undefined): number {
+    const t = Number(total ?? 0);
+    if (t <= 0) return 0;
+    const s = Math.max(0, Number(settled ?? 0));
+    return Math.min(100, Math.round((s / t) * 100));
+  }
 
   private activeSub?: Subscription;
 

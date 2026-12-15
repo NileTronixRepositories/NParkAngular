@@ -1,6 +1,7 @@
 import { Component, OnDestroy, OnInit, computed, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
 import { LanguageService } from '../../Services/i18n/language-service';
@@ -12,15 +13,24 @@ import { ReportsTourService } from '../../Services/Reports/reports-tour.service'
 import { ToastServices } from '../../Services/Toster/toast-services';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { environment } from '../../Shared/environment/environment';
+import { getCairoTodayDateOnly } from '../../Domain/finance/finance.models';
 import { MembershipReportsSectionComponent } from './components/membership-reports-section/membership-reports-section';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 
+type ReportDatePreset = 'today' | 'yesterday' | 'last7' | 'month' | 'custom';
+
+function shiftIsoDate(dateOnly: string, deltaDays: number): string {
+  const [y, m, d] = dateOnly.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
 @Component({
   selector: 'app-reports-component',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslatePipePipe, MembershipReportsSectionComponent],
+  imports: [CommonModule, FormsModule, RouterModule, TranslatePipePipe, MembershipReportsSectionComponent],
   templateUrl: './reports-component.html',
   styleUrls: ['./reports-component.css'],
   providers: [
@@ -77,10 +87,55 @@ export class ReportsComponent implements OnInit, OnDestroy {
   hasPrev = computed(() => this.pageNumber() > 1);
   hasNext = computed(() => this.pageNumber() < this.totalPages());
 
+  totalTicketRevenue = computed(() =>
+    this.reports().reduce((sum, r) => sum + Number(r.price ?? 0), 0),
+  );
+  totalExceedRevenue = computed(() =>
+    this.reports().reduce((sum, r) => sum + Number(r.exceedPrice ?? 0), 0),
+  );
+
   // Filters
   dateFrom = '';
   dateTo = '';
   filterSearchTerm = '';
+
+  get activeDatePreset(): ReportDatePreset {
+    const from = this.dateFrom.trim();
+    const to = this.dateTo.trim();
+    if (!from || !to) return 'custom';
+    const today = getCairoTodayDateOnly();
+    if (from === today && to === today) return 'today';
+    const yesterday = shiftIsoDate(today, -1);
+    if (from === yesterday && to === yesterday) return 'yesterday';
+    if (from === shiftIsoDate(today, -6) && to === today) return 'last7';
+    if (from === `${today.slice(0, 7)}-01` && to === today) return 'month';
+    return 'custom';
+  }
+
+  applyDatePreset(preset: Exclude<ReportDatePreset, 'custom'>): void {
+    const today = getCairoTodayDateOnly();
+    switch (preset) {
+      case 'today':
+        this.dateFrom = today;
+        this.dateTo = today;
+        break;
+      case 'yesterday': {
+        const yesterday = shiftIsoDate(today, -1);
+        this.dateFrom = yesterday;
+        this.dateTo = yesterday;
+        break;
+      }
+      case 'last7':
+        this.dateFrom = shiftIsoDate(today, -6);
+        this.dateTo = today;
+        break;
+      case 'month':
+        this.dateFrom = `${today.slice(0, 7)}-01`;
+        this.dateTo = today;
+        break;
+    }
+    this.onSearch();
+  }
 
   ngOnInit(): void {
     // Optionally load today's reports or leave empty until search
