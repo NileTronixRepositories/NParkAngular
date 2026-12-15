@@ -16,6 +16,7 @@ const USER_KEY = 'auth_user';
 
 export interface StoredUser {
   role: string;
+  userName?: string | null;
   permissions?: string[];
   gateDevicePeripheral?: GateDevicePeripheral | null;
   gateId?: string | number | null;
@@ -98,8 +99,12 @@ export class AuthService {
           this.extractPermissionsFromPayload(payload),
         );
 
+        const loginUserName =
+          String(body?.userName ?? body?.username ?? '').trim() || null;
+
         const user: StoredUser = {
           role: res.roleName || this.extractRoleFromPayload(payload) || '',
+          userName: loginUserName,
           permissions: resolvedPermissions,
           gateDevicePeripheral: resolvedGateId ? (res.gateDevicePeripheral ?? null) : null,
           gateId: resolvedGateId,
@@ -315,17 +320,30 @@ export class AuthService {
 
   get userName(): string | null {
     const token = this.token;
-    if (!token) return null;
-    const payload = this.decodeJwtPayload(token);
-    if (!payload) return null;
-    return (
-      payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'] ||
-      payload.unique_name ||
-      payload.name ||
-      payload.Name ||
-      payload.sub ||
-      null
-    );
+    const payload = token ? this.decodeJwtPayload(token) : null;
+    const claimName =
+      payload?.['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'] ||
+      payload?.unique_name ||
+      payload?.preferred_username ||
+      payload?.userName ||
+      payload?.UserName ||
+      payload?.name ||
+      payload?.Name ||
+      null;
+    if (claimName && String(claimName).trim()) {
+      return String(claimName).trim();
+    }
+
+    const storedName = String(this.getStoredUser()?.userName ?? '').trim();
+    if (storedName) {
+      return storedName;
+    }
+
+    const sub = payload?.sub ? String(payload.sub).trim() : '';
+    if (sub && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sub)) {
+      return sub;
+    }
+    return null;
   }
 
   getTokenGateId(): string | number | null {

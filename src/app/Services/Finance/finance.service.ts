@@ -97,7 +97,8 @@ export class FinanceService {
           }
           const payload = this.decodeJwtPayload(token);
           const supervisorUserId = this.extractUserIdFromPayload(payload) || '';
-          const supervisorName = this.extractUserNameFromPayload(payload);
+          const supervisorName =
+            this.extractUserNameFromPayload(payload) || body.userName || null;
           const role =
             String(res?.roleName ?? '').trim() || this.extractRoleFromPayload(payload);
           const gateId = String(
@@ -590,14 +591,27 @@ export class FinanceService {
 
   private extractUserNameFromPayload(payload: Record<string, any> | null): string | null {
     if (!payload) return null;
-    const name =
+    const explicitName =
       payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'] ??
       payload['unique_name'] ??
+      payload['preferred_username'] ??
+      payload['userName'] ??
+      payload['UserName'] ??
       payload['name'] ??
       payload['Name'] ??
-      payload['sub'] ??
       null;
-    return name ? String(name).trim() : null;
+    if (explicitName && String(explicitName).trim()) {
+      return String(explicitName).trim();
+    }
+    const sub = payload['sub'];
+    if (sub && String(sub).trim() && !this.isUuidLike(String(sub).trim())) {
+      return String(sub).trim();
+    }
+    return null;
+  }
+
+  private isUuidLike(value: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
   }
 
   private extractRoleFromPayload(payload: Record<string, any> | null): string {

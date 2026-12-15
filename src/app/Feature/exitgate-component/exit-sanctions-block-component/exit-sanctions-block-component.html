@@ -234,6 +234,19 @@
           <strong *ngIf="summaryCreatedAt" class="mono">{{ summaryCreatedAt | date: 'short' }}</strong>
         </div>
       </div>
+
+      <button
+        *ngIf="isExceedRegistered && selectedTicket"
+        type="button"
+        class="btn btn-success btn-sm w-100 mt-3 d-flex align-items-center justify-content-center gap-2 fw-bold"
+        data-scanner-focus-stop="true"
+        [disabled]="!canExit"
+        (click)="onExitTicket()"
+      >
+        <span *ngIf="exitLoading" class="spinner-border spinner-border-sm"></span>
+        <i *ngIf="!exitLoading" class="fa-solid fa-door-open"></i>
+        <span>{{ 'open_gate' | t }}</span>
+      </button>
     </div>
 
     <ng-template #noSanctions>

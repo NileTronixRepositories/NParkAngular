@@ -311,10 +311,37 @@
           </div>
         </div>
 
+        <button
+          *ngIf="
+            isValid &&
+            !isSupervisor &&
+            !awaitingCollection &&
+            !activeOperation &&
+            !exitSubmissionUncertain &&
+            !exitRequestConflict &&
+            anyResult?.ticketId
+          "
+          type="button"
+          class="btn result-exit-action-btn w-100"
+          data-scanner-focus-stop="true"
+          [disabled]="openGateLoading || !gateConnectionReady"
+          (click)="onConfirm()"
+        >
+          <span *ngIf="openGateLoading" class="d-inline-flex align-items-center gap-2">
+            <span class="spinner-border spinner-border-sm"></span>
+            <span>{{ 'opening_gate' | t }}</span>
+          </span>
+          <span *ngIf="!openGateLoading" class="d-inline-flex align-items-center gap-2">
+            <i class="fa-solid fa-door-open"></i>
+            <span>{{ 'open_gate' | t }}</span>
+          </span>
+        </button>
+
         <div
           class="result-reason result-reason--valid"
           *ngIf="
             isValid &&
+            (isSupervisor || !anyResult?.ticketId) &&
             !awaitingCollection &&
             !activeOperation &&
             !exitSubmissionUncertain &&

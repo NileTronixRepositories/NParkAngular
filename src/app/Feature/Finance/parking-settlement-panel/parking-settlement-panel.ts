@@ -1192,11 +1192,24 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     return !!pref && !!target && pref === target;
   }
 
-  employeeDisplayName(userId: string | null | undefined): string {
+  employeeDisplayName(
+    userId: string | null | undefined,
+    roleHint: 'employee' | 'supervisor' = 'employee',
+  ): string {
     if (!userId) return this.t('unknownAttribution');
-    const lookup = this.userDirectory.get(userId.toLowerCase());
+    const normalized = userId.trim().toLowerCase();
+    const lookup = this.userDirectory.get(normalized);
     if (lookup) return lookup;
-    return `${this.t('quickEmployeeCodePrefix')} ${this.shortReference(userId)}`;
+    if (
+      roleHint === 'supervisor' &&
+      this.supervisorName?.trim() &&
+      normalized === this.effectiveSupervisorUserId().trim().toLowerCase()
+    ) {
+      return this.supervisorName.trim();
+    }
+    const prefix =
+      roleHint === 'supervisor' ? this.t('supervisor') : this.t('quickEmployeeCodePrefix');
+    return `${prefix} ${this.shortReference(userId)}`;
   }
 
   copyReferenceText(value: string | null | undefined, key: string): void {
