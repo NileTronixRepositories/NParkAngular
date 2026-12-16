@@ -78,8 +78,8 @@ export const routes: Routes = [
             path: 'exit',
             data: {
               mode: 'exit',
-              roles: ['Admin', 'ExitCashier', 'Supervisor'],
-              sessionScope: 'gate-for-non-admin',
+              roles: ['ExitCashier', 'Supervisor'],
+              sessionScope: 'gate',
             },
             canActivate: [authGuard],
             loadComponent: () =>

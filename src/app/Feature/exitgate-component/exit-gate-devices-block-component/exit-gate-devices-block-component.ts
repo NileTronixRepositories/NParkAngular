@@ -235,26 +235,9 @@ export class ExitGateDevicesBlockComponent {
   }
 
   private normalizePlate(value: string): string {
-    const compact = String(value ?? '')
-      .replace(/[\s\u00a0\u2000-\u200f\u2028-\u202f\u205f\u3000]+/g, '')
-      .trim()
-      .toUpperCase();
-
-    const letters: string[] = [];
-    const suffix: string[] = [];
-
-    for (const char of Array.from(compact)) {
-      if (this.isPlateLetter(char) && suffix.length === 0) {
-        letters.push(char);
-      } else {
-        suffix.push(char);
-      }
-    }
-
-    return [letters.join(' '), suffix.join('')].filter(Boolean).join(' ');
-  }
-
-  private isPlateLetter(char: string): boolean {
-    return /^[A-Z\u0600-\u06FF]$/.test(char);
+    return String(value ?? '')
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 }

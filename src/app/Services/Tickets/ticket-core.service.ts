@@ -404,7 +404,15 @@ export class TicketCoreService {
     }
 
     const time: string =
-      r.startDate ?? r.StartDate ?? r.dateTime ?? r.DateTime ?? new Date().toISOString();
+      action === 'OUT'
+        ? (r.endDate ??
+          r.EndDate ??
+          r.startDate ??
+          r.StartDate ??
+          r.dateTime ??
+          r.DateTime ??
+          new Date().toISOString())
+        : (r.startDate ?? r.StartDate ?? r.dateTime ?? r.DateTime ?? new Date().toISOString());
 
     const internalId: string | number =
       r.id ?? r.Id ?? r.ticketId ?? r.TicketId ?? r.ticketNumber ?? r.TicketNumber ?? '';

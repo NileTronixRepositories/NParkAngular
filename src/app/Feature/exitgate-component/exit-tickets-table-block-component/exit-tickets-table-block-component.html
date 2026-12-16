@@ -24,7 +24,12 @@
         </thead>
 
         <tbody>
-          <tr *ngFor="let t of pageItems" class="exit-ticket-row">
+          <tr
+            *ngFor="let t of pageItems"
+            class="exit-ticket-row"
+            (click)="onTicketRowClick(t)"
+            style="cursor: pointer"
+          >
             <td class="ticket-cell-name">
               <span
                 class="ticket-name-text"

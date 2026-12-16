@@ -219,6 +219,8 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
       'openGate',
       'getOperation',
       'listOperations',
+      'retryOperation',
+      'reconcileNonExecution',
     ]);
 
     exceedSvcSpy = jasmine.createSpyObj<TicketExceedTransactionService>(
@@ -1112,5 +1114,203 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
     expect(gateOpStoreSpy.startPolling).toHaveBeenCalledWith('op-blocking-1');
     expect(component.exitSubmissionUncertain).toBeFalse();
     expect(gateOpStoreSpy.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-pending-409')).toBeNull();
+  });
+
+  it('handles TicketExited SignalR notification without price without crashing and filters cross-gate events', () => {
+    const initialSanctionsNonce = component.sanctionsTicketsRefreshNonce;
+
+    ticketExitedSubject.next({
+      ticketId: 'ticket-other-gate',
+      gateId: 'gate-other',
+      gateNumber: '3',
+      exitDate: '2026-12-16T10:00:00',
+    });
+
+    expect(component.sanctionsTicketsRefreshNonce).toBe(initialSanctionsNonce + 1);
+    expect(ticketsSvcSpy.getTicketsForExit).not.toHaveBeenCalled();
+    expect(toastSpy.success).not.toHaveBeenCalled();
+
+    ticketExitedSubject.next({
+      ticketId: 'ticket-same-gate',
+      gateId: 'gate-1',
+      gateNumber: '2',
+      exitDate: '2026-12-16T10:05:00',
+    });
+
+    expect(ticketsSvcSpy.getTicketsForExit).toHaveBeenCalledTimes(1);
+    expect(toastSpy.success).toHaveBeenCalledWith('Gate 2 - Ticket #ticket-same-gate exited');
+  });
+
+  it('preserves multiple same-day exits for the same vehicle plate in the exit tickets table', () => {
+    ticketsSvcSpy.getTicketsForExit.and.returnValue(
+      of({
+        totalPrice: 40,
+        items: [
+          { id: 'ticket-a', plate: 'ABC 123', action: 'OUT', time: '2026-12-16T09:00:00', gate: '2', price: 20 },
+          { id: 'ticket-b', plate: 'ABC 123', action: 'OUT', time: '2026-12-16T11:00:00', gate: '2', price: 20 },
+        ],
+      } as any),
+    );
+
+    component.reloadList();
+
+    expect(component.tickets.length).toBe(2);
+    expect(component.filtered.length).toBe(2);
+  });
+
+  it('calls POST /api/Gate/operations/{id}/retry via onRetryArchiveOperation for Acknowledged exits', () => {
+    const completedOp = makeOp({
+      operationId: 'op-ack-1',
+      ticketId: 'ticket-ack-1',
+      status: 'Completed',
+      completionMode: 'Hardware',
+      isAcknowledged: true,
+      ticketExited: true,
+      archived: true,
+    });
+    gateOpSvcSpy.retryOperation.and.returnValue(of(new HttpResponse({ status: 200, body: completedOp })));
+
+    component.onRetryArchiveOperation('op-ack-1');
+
+    expect(gateOpSvcSpy.retryOperation).toHaveBeenCalledOnceWith('op-ack-1');
+    expect(component.activeExitGateOperation?.status).toBe('Completed');
+    expect(toastSpy.success).toHaveBeenCalledWith('Exit recorded successfully');
+  });
+
+  it('fetches authoritative validExitDate when selecting an overdue ticket directly from sanctions list', () => {
+    ticketsSvcSpy.calculateTicketSalary.and.returnValue(
+      of({
+        ticketId: 'ticket-overdue-direct',
+        enterDate: '2026-12-15T10:00:00',
+        totalSalary: 20,
+        basePrice: 20,
+        exceedPrice: 0,
+        totalPrice: 20,
+        paidAmount: 20,
+        outstandingAmount: 0,
+        quotedSanctions: 0,
+        requiredOvernightAmount: 0,
+        validExitDate: '2026-12-15',
+        reasonCode: 'OvernightPenaltyRequired',
+        requiresOvernightPenalty: true,
+        isExitValid: false,
+        isValidForExit: false,
+        isCollectByCashier: true,
+      }),
+    );
+    component.allSanctions = [{ id: 's-ov', name: 'Overnight', description: 'Overnight fine', amount: 50 }];
+    exceedSvcSpy.create.and.returnValue(
+      of({
+        ticketExceedTransactionId: 'tx-ov-1',
+        ticketId: 'ticket-overdue-direct',
+        exceedAmount: 50,
+        exceedPrice: 50,
+        ticketPrice: 20,
+        totalPriceAfterExceed: 70,
+        paidAmount: 70,
+        outstandingAmount: 0,
+        validExitDate: '2026-12-16',
+        gateId: 'gate-1',
+        userCollectId: 'c-1',
+        superVisorCollectorId: null,
+        sanctionIds: ['s-ov'],
+        paymentStatus: 'Confirmed',
+        paymentConfirmedAtUtc: '2026-12-16T12:00:00Z',
+        createdAt: '2026-12-16T14:00:00',
+        qrCode: null,
+        ticketInfo: 'AB146441',
+      }),
+    );
+
+    component.onExceedTicketSelected({
+      id: 'ticket-overdue-direct',
+      startDate: '2026-12-15T10:00:00',
+      vehicleNumber: 'د ج ح 123',
+      cardNumber: null,
+      uniqueCode: 'AB146441',
+      isSubscribe: false,
+      price: 20,
+    });
+    component.selectedSanctionIds = ['s-ov'];
+    component.submitExceedForValidatedTicket();
+
+    expect(exceedSvcSpy.create).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({
+        ticketId: 'ticket-overdue-direct',
+        expectedAmount: 50,
+        expectedValidExitDate: '2026-12-15',
+      }),
+    );
+  });
+
+  it('requires inline confirmation before sending Manual Open Gate command', () => {
+    const manualOp = makeOp({
+      operationId: 'op-manual-1',
+      operationType: 'Manual',
+      status: 'Completed',
+      completionMode: 'Software',
+      ticketId: null,
+    });
+    gateOpSvcSpy.openGate.and.returnValue(
+      of(new HttpResponse({ status: 200, body: manualOp })),
+    );
+
+    expect(component.confirmingManualOpen).toBeFalse();
+    component.requestManualOpenGate();
+    expect(component.confirmingManualOpen).toBeTrue();
+    expect(gateOpSvcSpy.openGate).not.toHaveBeenCalled();
+
+    component.cancelManualOpenGate();
+    expect(component.confirmingManualOpen).toBeFalse();
+    expect(gateOpSvcSpy.openGate).not.toHaveBeenCalled();
+
+    component.requestManualOpenGate();
+    component.confirmManualOpenGate();
+    expect(component.confirmingManualOpen).toBeFalse();
+    expect(gateOpSvcSpy.openGate).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({
+        controllerId: '1',
+        operationType: 'Manual',
+      }),
+    );
+  });
+
+  it('populates reconcilableGateOperations for TimedOut/Unknown ops and reconciles via supervisor panel', () => {
+    const timedOutOp = makeOp({
+      operationId: 'op-sup-to-1',
+      ticketId: 'ticket-sup-1',
+      operationType: 'Exit',
+      status: 'TimedOut',
+      completionMode: 'Hardware',
+      ticketExited: false,
+      archived: false,
+    });
+    const reconciledOp = makeOp({
+      operationId: 'op-sup-to-1',
+      ticketId: 'ticket-sup-1',
+      operationType: 'Exit',
+      status: 'Failed',
+      completionMode: 'Hardware',
+      ticketExited: false,
+      archived: false,
+    });
+
+    const authStub = TestBed.inject(AuthService) as any;
+    authStub.isSupervisor = () => true;
+    gateOpSvcSpy.reconcileNonExecution.and.returnValue(of(reconciledOp));
+
+    operationUpdatesSubject.next(timedOutOp);
+    expect(component.reconcilableGateOperations.length).toBe(1);
+    expect(component.reconcilableGateOperations[0].operationId).toBe('op-sup-to-1');
+
+    component.supervisorReconcileEvidence['op-sup-to-1'] = 'Verified barrier stayed closed on CCTV';
+    component.onSupervisorReconcileOperation('op-sup-to-1');
+
+    expect(gateOpSvcSpy.reconcileNonExecution).toHaveBeenCalledOnceWith(
+      'op-sup-to-1',
+      'Verified barrier stayed closed on CCTV',
+    );
+    expect(component.reconcilableGateOperations.length).toBe(0);
+    expect(component.supervisorReconcileEvidence['op-sup-to-1']).toBeUndefined();
   });
 });

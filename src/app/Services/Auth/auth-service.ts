@@ -134,6 +134,7 @@ export class AuthService {
 
         const updated: StoredUser = {
           role: res.roleName ?? current?.role ?? '',
+          userName: current?.userName ?? null,
           permissions: res.permissions ?? current?.permissions ?? [],
           gateDevicePeripheral: res.gateDevicePeripheral ?? null,
           gateId: res.gateId ?? current?.gateId ?? null,
@@ -158,6 +159,7 @@ export class AuthService {
 
         const updated: StoredUser = {
           role: res.roleName ?? current?.role ?? '',
+          userName: current?.userName ?? null,
           permissions: res.permissions ?? current?.permissions ?? [],
           gateDevicePeripheral: res.gateDevicePeripheral ?? null,
           gateId: gateId,
@@ -188,6 +190,7 @@ export class AuthService {
 
     const updated: StoredUser = {
       role: String(role),
+      userName: current?.userName ?? null,
       permissions,
       gateDevicePeripheral: gateId ? (current?.gateDevicePeripheral ?? this.gateData ?? null) : null,
       gateId,
@@ -400,6 +403,7 @@ export class AuthService {
 
     const updated: StoredUser = {
       role: current?.role ?? '',
+      userName: current?.userName ?? null,
       permissions: current?.permissions ?? [],
       gateDevicePeripheral: gp,
       gateId: gateId ?? current?.gateId ?? null,

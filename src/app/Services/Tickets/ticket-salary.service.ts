@@ -48,12 +48,15 @@ export class TicketSalaryService {
   /** Subscriber card salary */
   calculateSubscriberSalary(
     cardNumber: string,
-    _sanctionIds?: string[],
+    sanctionIds?: string[],
   ): Observable<CalculateSalaryResponse | null> {
     const trimmed = cardNumber?.trim();
     if (!trimmed) return of(null);
 
-    const body = { CardNumber: trimmed };
+    const body: Record<string, unknown> = { CardNumber: trimmed };
+    if (sanctionIds && sanctionIds.length > 0) {
+      body['SanctionIds'] = sanctionIds;
+    }
 
     return this.http
       .post<any>(this.endpoint('CalculateSalaryForSubscriberCommand'), body)

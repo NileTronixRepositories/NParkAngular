@@ -404,4 +404,34 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     expect(store.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-1')).toBeNull();
     expect(sessionStorage.getItem('npark_pending_exit_request_v1')).toBeNull();
   });
+
+  it('maps 1-based backend GateOperationType (including LockCardButton=4) and GateOperationStatus (1..7) plus reasonMessage', () => {
+    const lockOp = normalizeGateOperationResponse({
+      operationId: 'op-lock-1',
+      gateId: 'g-1',
+      commandId: '500',
+      controllerId: 1,
+      operationType: 4,
+      status: 6,
+      reasonCode: 'GateAckTimeout',
+      reasonMessage: 'Gate ACK timed out.',
+      isAutomaticVisitorEntry: true,
+    });
+
+    expect(lockOp.operationType).toBe('LockCardButton');
+    expect(lockOp.status).toBe('TimedOut');
+    expect(lockOp.reasonMessage).toBe('Gate ACK timed out.');
+    expect(lockOp.isAutomaticVisitorEntry).toBeTrue();
+
+    const exitOp = normalizeGateOperationResponse({
+      operationId: 'op-exit-num',
+      operationType: 2,
+      status: 4,
+      ticketExited: true,
+      archived: true,
+    });
+    expect(exitOp.operationType).toBe('Exit');
+    expect(exitOp.status).toBe('Completed');
+    expect(isCompletedExitOperation(exitOp)).toBeTrue();
+  });
 });

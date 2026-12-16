@@ -52,6 +52,8 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
   @Input() externalSearchText = '';
   @Input() refreshNonce = 0;
   @Input() pendingSanctionRecovery: PendingSanctionRecoveryRecord | null = null;
+  @Input() canExitSelectedTicket = false;
+  @Input() isSupervisor = false;
 
   @Output() ticketSelected = new EventEmitter<SearchTicketResponse>();
   @Output() toggleSanction = new EventEmitter<string>();
@@ -91,7 +93,22 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
   }
 
   get canExit(): boolean {
-    return !!this.selectedTicket && this.isExceedRegistered && !this.exitLoading;
+    return (
+      !this.isSupervisor &&
+      !!this.selectedTicket &&
+      this.isExceedRegistered &&
+      this.canExitSelectedTicket &&
+      !this.exitLoading
+    );
+  }
+
+  isOverdueTicket(ticket: SearchTicketResponse): boolean {
+    if (!ticket?.startDate) return false;
+    const parsed = new Date(ticket.startDate);
+    if (Number.isNaN(parsed.getTime())) return false;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    return parsed.getTime() < todayStart.getTime();
   }
 
   get summaryCreatedAt(): string | null {

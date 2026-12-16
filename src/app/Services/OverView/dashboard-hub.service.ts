@@ -60,8 +60,19 @@ export class DashboardHubService {
       });
     });
 
-    this.hub.on('TicketExited', (data: TicketExitedNotification) => {
-      this.ticketExitedSubject.next(data);
+    this.hub.on('TicketExited', (data: any) => {
+      if (!data) return;
+      const rawPrice = data.price ?? data.Price;
+      const rawHour = data.hour ?? data.Hour;
+      this.ticketExitedSubject.next({
+        ticketId: data.ticketId ?? data.TicketId,
+        gateId: String(data.gateId ?? data.GateId ?? ''),
+        userId: data.userId ?? data.UserId ?? undefined,
+        gateNumber: data.gateNumber ?? data.GateNumber ?? '',
+        exitDate: String(data.exitDate ?? data.ExitDate ?? ''),
+        hour: rawHour !== undefined && rawHour !== null ? Number(rawHour) : undefined,
+        price: rawPrice !== undefined && rawPrice !== null ? Number(rawPrice) : undefined,
+      });
     });
 
     this.hub.on('GateOperationStatusChanged', (data: any) => {

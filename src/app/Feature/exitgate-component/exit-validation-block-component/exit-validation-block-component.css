@@ -169,6 +169,11 @@ textarea[dir='ltr'] {
   background: #f8fafc;
 }
 
+.validation-input::placeholder {
+  font-family: inherit;
+  unicode-bidi: plaintext;
+}
+
 .validation-input:focus {
   background: #ffffff;
   border-color: #10243b;
@@ -211,9 +216,50 @@ textarea[dir='ltr'] {
 }
 
 :host .card-header-icon {
-  background: #eff6ff !important;
-  color: #2563eb !important;
+  background: rgba(16, 36, 59, 0.08) !important;
+  color: #10243b !important;
   border-radius: 8px;
+}
+
+.validation-input-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.validation-input-footer .auto-validation-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.btn-np-validate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 31px;
+  padding: 0.25rem 0.7rem !important;
+  font-size: 0.72rem !important;
+  font-weight: 700;
+  border-radius: 9px;
+  background: #10243b;
+  border: 1px solid #10243b;
+  color: #ffffff;
+  transition: all 0.16s ease;
+}
+
+.btn-np-validate:hover:not(:disabled) {
+  background: #0a1929;
+  border-color: #0a1929;
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(16, 36, 59, 0.2);
+}
+
+.btn-np-validate:disabled {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #94a3b8;
+  cursor: not-allowed;
 }
 
 :host .card-body {
@@ -243,7 +289,7 @@ textarea[dir='ltr'] {
 }
 
 :host .auto-validation-hint i {
-  color: #2563eb !important;
+  color: #10243b !important;
 }
 
 :host .last-submitted-text {

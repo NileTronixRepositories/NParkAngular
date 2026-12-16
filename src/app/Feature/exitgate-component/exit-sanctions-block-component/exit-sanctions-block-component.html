@@ -33,6 +33,12 @@
                 >
                   {{ getTicketType(ticket) | t }}
                 </span>
+                <span
+                  class="badge ticket-type badge-overdue"
+                  *ngIf="isOverdueTicket(ticket)"
+                >
+                  {{ 'overdue_ticket_badge' | t }}
+                </span>
               </div>
               <span class="ticket-price" *ngIf="(ticket.price || 0) > 0">
                 {{ ticket.price | number: '1.0-2' }} {{ 'egp' | t }}
@@ -114,6 +120,15 @@
 
     <hr class="my-3 opacity-25" />
 
+    <div
+      class="empty-sanctions small text-muted text-center"
+      *ngIf="isSupervisor; else cashierSanctionsSection"
+    >
+      <i class="fa-solid fa-shield-halved me-1"></i>
+      <span>{{ 'supervisor_sanctions_readonly' | t }}</span>
+    </div>
+
+    <ng-template #cashierSanctionsSection>
     <!-- Finance V2: Frozen Sanction Payment Recovery Box (exact replay with persisted idempotencyKey) -->
     <div
       class="p-2 border border-warning rounded-3 bg-warning-subtle bg-opacity-25 mt-2 d-flex flex-column gap-2"
@@ -145,9 +160,10 @@
       </button>
     </div>
 
-    <div *ngIf="allSanctions.length > 0; else noSanctions">
-      <label class="form-label x-small fw-bold text-np-red mb-1">
-        {{ 'select_sanction_placeholder' | t }}
+    <div *ngIf="allSanctions.length > 0; else noSanctions" class="sanction-checkout-panel mt-auto">
+      <label class="form-label x-small fw-bold text-navy mb-1 d-flex align-items-center gap-1">
+        <i class="fa-solid fa-gavel text-np-red"></i>
+        <span>{{ 'select_sanction_placeholder' | t }}</span>
       </label>
 
       <select
@@ -165,7 +181,7 @@
         </option>
       </select>
 
-      <div class="selected-sanctions mt-3" *ngIf="selectedSanctions.length > 0">
+      <div class="selected-sanctions mt-2" *ngIf="selectedSanctions.length > 0">
         <div class="selected-title x-small text-muted mb-1">{{ 'selected_sanctions' | t }}</div>
         <button
           type="button"
@@ -180,14 +196,14 @@
         </button>
       </div>
 
-      <div class="exceed-preview mt-3 x-small d-flex justify-content-between align-items-center">
+      <div class="exceed-preview mt-2 x-small d-flex justify-content-between align-items-center">
         <span class="fw-semibold text-navy">{{ 'total_exceed_amount' | t }}</span>
-        <span class="mono fw-bold text-np-red">{{ selectedSanctionsTotal | number: '1.2-2' }} {{ 'egp' | t }}</span>
+        <span class="mono fw-bold text-np-red fs-6">{{ selectedSanctionsTotal | number: '1.2-2' }} {{ 'egp' | t }}</span>
       </div>
 
       <button
         type="button"
-        class="btn btn-np-red w-100 mt-3 d-flex align-items-center justify-content-center gap-2"
+        class="btn btn-np-red w-100 mt-2 d-flex align-items-center justify-content-center gap-2"
         (click)="onRegisterExceed()"
         [disabled]="disableRegisterExceed"
       >
@@ -253,6 +269,7 @@
       <div class="empty-sanctions small text-muted text-center">
         {{ 'no_search_results' | t }}
       </div>
+    </ng-template>
     </ng-template>
   </div>
 </div>

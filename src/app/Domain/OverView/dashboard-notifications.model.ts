@@ -9,12 +9,13 @@ export interface TicketAddedNotification {
 }
 
 export interface TicketExitedNotification {
-  ticketId: number;
+  ticketId: string | number;
   gateId: string;
-  gateNumber: number;
-  exitDate: string;  
-  hour: number;      
-  price: number;     
+  userId?: string;
+  gateNumber: string | number;
+  exitDate: string;
+  hour?: number;
+  price?: number;
 }
 
 export interface TicketCollectedNotification {

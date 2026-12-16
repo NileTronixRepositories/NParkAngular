@@ -48,8 +48,10 @@ export class GatePeripheralFacade {
   }
 
   controlId(info: GateConnectionInfo | null): string | null {
-    const controlId = info?.controlIp?.trim();
-    return controlId || null;
+    const raw = info?.controlIp?.trim();
+    if (!raw || !/^[1-9]\d{0,4}$/.test(raw)) return null;
+    const numeric = Number(raw);
+    return Number.isInteger(numeric) && numeric >= 1 && numeric <= 65535 ? raw : null;
   }
 
   hasControlConnection(info: GateConnectionInfo | null): boolean {

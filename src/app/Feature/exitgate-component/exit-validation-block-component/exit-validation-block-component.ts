@@ -70,13 +70,16 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   @Input() verifyingBasePayment: boolean = false;
   @Input() verifiedBasePaymentReceipt: BasePaymentReceipt | null = null;
   @Input() basePaymentRecoveryError: string | null = null;
+  @Input() reconcilingOperation: boolean = false;
 
   @Output() validateText = new EventEmitter<string>();
   @Output() confirmExit = new EventEmitter<string>();
   @Output() collectAndExit = new EventEmitter<string>();
   @Output() verifyBasePayment = new EventEmitter<void>();
   @Output() retryOperation = new EventEmitter<string>();
+  @Output() retryArchive = new EventEmitter<string>();
   @Output() refreshOperation = new EventEmitter<string>();
+  @Output() reconcileOperation = new EventEmitter<{ operationId: string; evidence: string }>();
   @Output() replayPendingExit = new EventEmitter<void>();
   @Output() checkPendingExitStatus = new EventEmitter<void>();
 
@@ -85,6 +88,7 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   manualText = '';
   submittedText = '';
   textFieldError: string | null = null;
+  reconcileEvidence = '';
   private lastSubmittedText = '';
   private autoSubmitTimer?: ReturnType<typeof setTimeout>;
   private suppressScannerFocusUntil = 0;
@@ -151,6 +155,52 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
     return this.vehicleResult || this.textResult;
   }
 
+  get localizedMatchType(): string {
+    const raw = String(this.anyResult?.matchType ?? '').trim();
+    if (!raw) return '';
+    const isAr = this.lang.current === 'ar';
+    switch (raw.toLowerCase()) {
+      case 'vehiclenumber':
+      case 'vehicle':
+        return isAr ? 'رقم السيارة' : 'Plate';
+      case 'cardnumber':
+      case 'card':
+        return isAr ? 'رقم الكارت' : 'Card';
+      case 'qrcode':
+      case 'qr':
+        return isAr ? 'رمز QR' : 'QR Code';
+      case 'ticketnumber':
+      case 'ticket':
+        return isAr ? 'رقم التذكرة' : 'Ticket #';
+      default:
+        return raw;
+    }
+  }
+
+  get localizedOperationStatus(): string {
+    const status = this.activeOperation?.status;
+    if (!status) return '';
+    const isAr = this.lang.current === 'ar';
+    switch (status) {
+      case 'Pending':
+        return isAr ? 'قيد الانتظار' : 'Pending';
+      case 'Published':
+        return isAr ? 'تم الإرسال' : 'Published';
+      case 'Acknowledged':
+        return isAr ? 'تم الاستلام' : 'Acknowledged';
+      case 'Completed':
+        return isAr ? 'مكتمل' : 'Completed';
+      case 'Failed':
+        return isAr ? 'فشل' : 'Failed';
+      case 'TimedOut':
+        return isAr ? 'انتهى الوقت' : 'Timed Out';
+      case 'Unknown':
+        return isAr ? 'غير مؤكد' : 'Unknown';
+      default:
+        return status;
+    }
+  }
+
   get isLoading(): boolean {
     return this.vehicleValidationLoading || this.textValidationLoading || this.openGateLoading;
   }
@@ -181,6 +231,19 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
 
   get failureReasons(): ExitEligibilityFailure[] {
     return this.eligibility?.failureReasons ?? this.anyResult?.failureReasons ?? [];
+  }
+
+  get secondaryFailureReasons(): ExitEligibilityFailure[] {
+    return this.failureReasons.filter((f) => f.code !== 'BasePaymentRequired');
+  }
+
+  get requiresOvernightPenalty(): boolean {
+    if (this.isValid || this.isExitCompletedState) return false;
+    return !!(
+      this.eligibility?.requiresOvernightPenalty ||
+      this.salaryBreakdown?.requiresOvernightPenalty ||
+      this.anyResult?.requiresOvernightPenalty
+    );
   }
 
   get baseFeeAmount(): number | null {
@@ -283,6 +346,30 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
     const isRetryableTerminal =
       op.status === 'Failed' || op.status === 'TimedOut' || op.status === 'Unknown';
     return isRetryableTerminal && !!(op.ticketId || this.anyResult?.ticketId);
+  }
+
+  get canRetryArchive(): boolean {
+    const op = this.activeOperation;
+    return !!op && op.status === 'Acknowledged' && !!op.retryAllowed;
+  }
+
+  get canReconcileNonExecution(): boolean {
+    const op = this.activeOperation;
+    return !!op && this.isSupervisor && (op.status === 'TimedOut' || op.status === 'Unknown');
+  }
+
+  onRetryArchive(): void {
+    if (this.activeOperation?.operationId && !this.openGateLoading) {
+      this.retryArchive.emit(this.activeOperation.operationId);
+    }
+  }
+
+  onSubmitReconcile(): void {
+    const opId = this.activeOperation?.operationId;
+    const evidence = this.reconcileEvidence.trim();
+    if (!opId || !evidence || evidence.length > 500 || this.reconcilingOperation) return;
+    this.reconcileOperation.emit({ operationId: opId, evidence });
+    this.reconcileEvidence = '';
   }
 
   onRetryOperation(): void {

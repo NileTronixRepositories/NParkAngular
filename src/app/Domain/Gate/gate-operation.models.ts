@@ -1,4 +1,4 @@
-export type GateOperationType = 'Entry' | 'Exit' | 'Manual';
+export type GateOperationType = 'Entry' | 'Exit' | 'Manual' | 'LockCardButton';
 
 export type GateOperationCompletionMode = 'Hardware' | 'Software';
 
@@ -56,6 +56,8 @@ export interface GateOperationResponse {
   retryAllowed: boolean;
   requiresReconciliation: boolean;
   reasonCode: string | null;
+  reasonMessage?: string | null;
+  isAutomaticVisitorEntry?: boolean;
 
   topic: string;
   payload: string;
@@ -106,12 +108,14 @@ export function isUncertainHttpOutcome(err: any): boolean {
 }
 
 const OPERATION_TYPE_MAP: Record<string, GateOperationType> = {
-  '0': 'Entry',
-  '1': 'Exit',
-  '2': 'Manual',
+  '1': 'Entry',
+  '2': 'Exit',
+  '3': 'Manual',
+  '4': 'LockCardButton',
   entry: 'Entry',
   exit: 'Exit',
   manual: 'Manual',
+  lockcardbutton: 'LockCardButton',
 };
 
 const COMPLETION_MODE_MAP: Record<string, GateOperationCompletionMode> = {
@@ -122,13 +126,13 @@ const COMPLETION_MODE_MAP: Record<string, GateOperationCompletionMode> = {
 };
 
 const OPERATION_STATUS_MAP: Record<string, GateOperationStatus> = {
-  '0': 'Pending',
-  '1': 'Published',
-  '2': 'Acknowledged',
-  '3': 'Completed',
-  '4': 'Failed',
-  '5': 'TimedOut',
-  '6': 'Unknown',
+  '1': 'Pending',
+  '2': 'Published',
+  '3': 'Acknowledged',
+  '4': 'Completed',
+  '5': 'Failed',
+  '6': 'TimedOut',
+  '7': 'Unknown',
   pending: 'Pending',
   published: 'Published',
   acknowledged: 'Acknowledged',
@@ -203,6 +207,8 @@ export function normalizeGateOperationResponse(raw: any): GateOperationResponse 
     retryAllowed: !!(raw?.retryAllowed ?? raw?.RetryAllowed),
     requiresReconciliation: !!(raw?.requiresReconciliation ?? raw?.RequiresReconciliation),
     reasonCode: raw?.reasonCode ?? raw?.ReasonCode ?? null,
+    reasonMessage: raw?.reasonMessage ?? raw?.ReasonMessage ?? null,
+    isAutomaticVisitorEntry: !!(raw?.isAutomaticVisitorEntry ?? raw?.IsAutomaticVisitorEntry),
 
     topic: String(raw?.topic ?? raw?.Topic ?? ''),
     payload: String(raw?.payload ?? raw?.Payload ?? ''),

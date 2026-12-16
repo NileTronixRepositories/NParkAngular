@@ -21,17 +21,28 @@
           [disabled]="isTextDisabled"
           (keydown.enter)="onTextEnter($event)"
           (blur)="onTextBlur($event)"
-          dir="ltr"
+          [attr.dir]="manualText.trim() ? 'auto' : null"
           [placeholder]="'scan_or_enter_exit_text_placeholder' | t"
         ></textarea>
+        <div class="validation-input-footer mt-2">
+          <div class="auto-validation-hint x-small d-flex align-items-center gap-2">
+            <i class="fa-solid fa-bolt"></i>
+            <span>{{ 'auto_validation_hint' | t }}</span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-np-validate btn-sm flex-shrink-0"
+            data-scanner-focus-stop="true"
+            [disabled]="isTextSubmitDisabled || !manualText.trim()"
+            (click)="onValidateText()"
+          >
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <span>{{ 'validate_now' | t }}</span>
+          </button>
+        </div>
         <div class="invalid-feedback d-block x-small mt-1" *ngIf="textFieldError || (validationError && !hasResult)">
           <i class="fa-solid fa-circle-exclamation me-1"></i>{{ textFieldError || validationError }}
         </div>
-      </div>
-
-      <div class="auto-validation-hint x-small d-flex align-items-center gap-2">
-        <i class="fa-solid fa-bolt"></i>
-        <span>{{ 'auto_validation_hint' | t }}</span>
       </div>
 
       <div
@@ -44,7 +55,7 @@
     </div>
 
     <div
-      *ngIf="validationMessage && !validationError"
+      *ngIf="validationMessage && !validationError && !activeOperation"
       class="alert py-2 px-2 x-small mb-0 validation-message"
     >
       <i class="fa-solid fa-circle-info me-1"></i>{{ validationMessage }}
@@ -85,8 +96,8 @@
             }}
           </h6>
         </div>
-        <span class="result-match-pill" *ngIf="anyResult.matchType">
-          {{ anyResult.matchType }}
+        <span class="result-match-pill" *ngIf="localizedMatchType">
+          {{ localizedMatchType }}
         </span>
       </div>
 
@@ -117,7 +128,11 @@
             <span class="result-meta-value">{{ anyResult.vehicleNumber }}</span>
           </div>
 
-          <div class="result-meta-cell" *ngIf="anyResult.cardNumber">
+          <div
+            class="result-meta-cell"
+            [class.result-meta-cell--full]="anyResult.ticketNumber && anyResult.vehicleNumber"
+            *ngIf="anyResult.cardNumber"
+          >
             <span class="result-meta-label">
               <i class="fa-regular fa-id-card"></i>
               <span>{{ 'card_number' | t }}</span>
@@ -177,9 +192,21 @@
               {{ outstandingAmountValue | number: '1.0-2' }} {{ 'egp' | t }}
             </strong>
           </div>
-          <div class="result-finance-row result-finance-row--overnight" *ngIf="requiredOvernightAmountValue > 0">
+          <div class="result-finance-row result-finance-row--overnight" *ngIf="requiresOvernightPenalty">
             <span>{{ 'required_overnight_penalty' | t }}</span>
-            <strong class="mono text-danger" dir="ltr">{{ requiredOvernightAmountValue | number: '1.0-2' }} {{ 'egp' | t }}</strong>
+            <strong class="text-danger x-small">{{ 'overnight_select_sanction_hint' | t }}</strong>
+          </div>
+        </div>
+
+        <div
+          class="result-reason result-reason--invalid"
+          *ngIf="!isValid && awaitingCollection && secondaryFailureReasons.length > 0"
+        >
+          <div class="d-flex flex-column gap-1 w-100 text-start">
+            <div *ngFor="let f of secondaryFailureReasons" class="d-flex align-items-center gap-2">
+              <i class="fa-solid fa-triangle-exclamation flex-shrink-0"></i>
+              <span>{{ f.message || f.code }}</span>
+            </div>
           </div>
         </div>
 
@@ -226,7 +253,11 @@
               <i *ngIf="op.status === 'Unknown'" class="fa-solid fa-circle-question text-warning"></i>
               <span>{{ operationStatusLabelKey | t }}</span>
             </span>
-            <span class="badge bg-light text-dark border mono">{{ op.status }}</span>
+            <span class="badge bg-light text-dark border fw-bold">{{ localizedOperationStatus }}</span>
+          </div>
+
+          <div class="x-small text-muted mt-1" *ngIf="op.reasonMessage && op.status !== 'Completed'">
+            {{ op.reasonMessage }}
           </div>
 
           <div class="d-flex flex-wrap gap-1 mt-2" *ngIf="op.status !== 'Completed'">
@@ -241,6 +272,16 @@
             </button>
 
             <button
+              *ngIf="canRetryArchive"
+              type="button"
+              class="btn btn-success btn-sm flex-grow-1"
+              (click)="onRetryArchive()"
+              [disabled]="openGateLoading"
+            >
+              <i class="fa-solid fa-box-archive me-1"></i>{{ 'retry_archive_operation' | t }}
+            </button>
+
+            <button
               *ngIf="canRetryNewExit"
               type="button"
               class="btn btn-primary btn-sm flex-grow-1"
@@ -249,6 +290,29 @@
             >
               <i class="fa-solid fa-arrow-rotate-right me-1"></i>{{ 'retry_operation' | t }}
             </button>
+          </div>
+
+          <div class="mt-2 pt-2 border-top" *ngIf="canReconcileNonExecution">
+            <div class="x-small fw-bold mb-1">{{ 'reconcile_non_execution' | t }}</div>
+            <div class="d-flex gap-1">
+              <input
+                type="text"
+                class="form-control form-control-sm"
+                maxlength="500"
+                [(ngModel)]="reconcileEvidence"
+                [placeholder]="'reconcile_evidence_placeholder' | t"
+                [disabled]="reconcilingOperation"
+              />
+              <button
+                type="button"
+                class="btn btn-outline-danger btn-sm flex-shrink-0"
+                (click)="onSubmitReconcile()"
+                [disabled]="reconcilingOperation || !reconcileEvidence.trim()"
+              >
+                <span *ngIf="reconcilingOperation" class="spinner-border spinner-border-sm"></span>
+                <span *ngIf="!reconcilingOperation">{{ 'confirm' | t }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -520,6 +584,10 @@
         <span class="badge bg-light text-dark border mono">{{ op.status }}</span>
       </div>
 
+      <div class="x-small text-muted mt-1" *ngIf="op.reasonMessage && op.status !== 'Completed'">
+        {{ op.reasonMessage }}
+      </div>
+
       <div class="d-flex flex-wrap gap-1 mt-2" *ngIf="op.status !== 'Completed'">
         <button
           *ngIf="!isTerminalFailedOperation"
@@ -532,6 +600,16 @@
         </button>
 
         <button
+          *ngIf="canRetryArchive"
+          type="button"
+          class="btn btn-success btn-sm flex-grow-1"
+          (click)="onRetryArchive()"
+          [disabled]="openGateLoading"
+        >
+          <i class="fa-solid fa-box-archive me-1"></i>{{ 'retry_archive_operation' | t }}
+        </button>
+
+        <button
           *ngIf="canRetryNewExit"
           type="button"
           class="btn btn-primary btn-sm flex-grow-1"
@@ -540,6 +618,29 @@
         >
           <i class="fa-solid fa-arrow-rotate-right me-1"></i>{{ 'retry_operation' | t }}
         </button>
+      </div>
+
+      <div class="mt-2 pt-2 border-top" *ngIf="canReconcileNonExecution">
+        <div class="x-small fw-bold mb-1">{{ 'reconcile_non_execution' | t }}</div>
+        <div class="d-flex gap-1">
+          <input
+            type="text"
+            class="form-control form-control-sm"
+            maxlength="500"
+            [(ngModel)]="reconcileEvidence"
+            [placeholder]="'reconcile_evidence_placeholder' | t"
+            [disabled]="reconcilingOperation"
+          />
+          <button
+            type="button"
+            class="btn btn-outline-danger btn-sm flex-shrink-0"
+            (click)="onSubmitReconcile()"
+            [disabled]="reconcilingOperation || !reconcileEvidence.trim()"
+          >
+            <span *ngIf="reconcilingOperation" class="spinner-border spinner-border-sm"></span>
+            <span *ngIf="!reconcilingOperation">{{ 'confirm' | t }}</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

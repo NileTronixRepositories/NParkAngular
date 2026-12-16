@@ -85,6 +85,19 @@
             <strong class="mono">{{ info.lprIp || '--' }}</strong>
           </div>
 
+          <div class="gate-info-item">
+            <i class="fa-solid fa-microchip"></i>
+            <span>{{ t('controller_device') }}</span>
+            <strong class="mono">{{ info.controlIp || '--' }}</strong>
+          </div>
+
+          <div class="gate-info-item" *ngIf="operationalPriceType !== null">
+            <i class="fa-solid fa-tags"></i>
+            <span>{{
+              operationalPriceType === 0 ? t('pricing_mode_enter') : t('pricing_mode_exit')
+            }}</span>
+          </div>
+
           <div
             class="gate-info-item printer-info-item"
             [class.printer-on]="info.hasQrPrinterName"
@@ -110,6 +123,45 @@
           </div>
         </div>
       </div>
+
+      <div class="gate-manual-open-slot" *ngIf="isExitGateConnectionReady">
+        <button
+          *ngIf="!confirmingManualOpen"
+          type="button"
+          class="btn btn-np-outline-navy btn-sm d-inline-flex align-items-center gap-2"
+          data-scanner-focus-stop="true"
+          [disabled]="manualOpenLoading || addingExitTicket"
+          (click)="requestManualOpenGate()"
+        >
+          <span *ngIf="manualOpenLoading" class="spinner-border spinner-border-sm"></span>
+          <i *ngIf="!manualOpenLoading" class="fa-solid fa-door-open"></i>
+          <span>{{ t('manual_open_gate') }}</span>
+        </button>
+
+        <div class="manual-open-confirm-bar" *ngIf="confirmingManualOpen">
+          <i class="fa-solid fa-triangle-exclamation text-warning"></i>
+          <span class="x-small fw-bold text-navy">{{ t('manual_open_confirm') }}</span>
+          <button
+            type="button"
+            class="btn btn-np-red-sm btn-sm fw-bold"
+            data-scanner-focus-stop="true"
+            [disabled]="manualOpenLoading"
+            (click)="confirmManualOpenGate()"
+          >
+            <span *ngIf="manualOpenLoading" class="spinner-border spinner-border-sm"></span>
+            <span *ngIf="!manualOpenLoading">{{ t('confirm') }}</span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm"
+            data-scanner-focus-stop="true"
+            [disabled]="manualOpenLoading"
+            (click)="cancelManualOpenGate()"
+          >
+            {{ t('cancel') }}
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -121,9 +173,11 @@
           <i class="fa-solid fa-coins"></i>
         </div>
         <div class="supervisor-kpi-content">
-          <span class="supervisor-kpi-label">{{ t('total_fees_today') }}</span>
+          <span class="supervisor-kpi-label">{{
+            supervisorUnsettledTotal !== null ? t('unsettled_balance_gate') : t('total_fees_today')
+          }}</span>
           <strong class="supervisor-kpi-value mono">
-            {{ totalPriceToday | number: '1.0-2' }}
+            {{ (supervisorUnsettledTotal ?? totalPriceToday) | number: '1.0-2' }}
             <span class="supervisor-kpi-unit">{{ t('egp') }}</span>
           </strong>
         </div>
@@ -136,16 +190,6 @@
         <div class="supervisor-kpi-content">
           <span class="supervisor-kpi-label">{{ t('ticketsExit') }}</span>
           <strong class="supervisor-kpi-value mono">{{ filtered.length }}</strong>
-        </div>
-      </div>
-
-      <div class="supervisor-kpi-card supervisor-kpi-card--crimson">
-        <div class="supervisor-kpi-icon supervisor-kpi-icon--crimson">
-          <i class="fa-solid fa-triangle-exclamation"></i>
-        </div>
-        <div class="supervisor-kpi-content">
-          <span class="supervisor-kpi-label">{{ t('sanctions') }}</span>
-          <strong class="supervisor-kpi-value mono">{{ allSanctions.length }}</strong>
         </div>
       </div>
 
@@ -164,9 +208,41 @@
     </div>
 
     <div
-      class="supervisor-bar-action"
+      class="supervisor-bar-action d-flex align-items-center gap-2 flex-wrap"
       *ngIf="!collectSummary && !exceedCollectSummary && !settlementResult"
     >
+      <ng-container *ngIf="isExitGateConnectionReady">
+        <button
+          *ngIf="!confirmingManualOpen"
+          class="btn btn-outline-primary btn-sm"
+          type="button"
+          [disabled]="manualOpenLoading"
+          (click)="requestManualOpenGate()"
+        >
+          <i class="fa-solid fa-door-open me-1"></i>
+          <span>{{ t('manual_open_gate') }}</span>
+        </button>
+        <ng-container *ngIf="confirmingManualOpen">
+          <button
+            class="btn btn-warning btn-sm fw-bold"
+            type="button"
+            [disabled]="manualOpenLoading"
+            (click)="confirmManualOpenGate()"
+          >
+            <span *ngIf="manualOpenLoading" class="spinner-border spinner-border-sm me-1"></span>
+            <span>{{ t('confirm') }}</span>
+          </button>
+          <button
+            class="btn btn-outline-secondary btn-sm"
+            type="button"
+            [disabled]="manualOpenLoading"
+            (click)="cancelManualOpenGate()"
+          >
+            {{ t('cancel') }}
+          </button>
+        </ng-container>
+      </ng-container>
+
       <button
         class="btn supervisor-collect-cta"
         type="button"
@@ -185,6 +261,53 @@
           class="spinner-border spinner-border-sm"
         ></span>
       </button>
+    </div>
+  </div>
+
+  <!-- Supervisor Non-Execution Reconciliation Panel (TimedOut / Unknown Gate Operations) -->
+  <div
+    class="card border-warning bg-warning-subtle bg-opacity-25 mb-3 p-2 p-sm-3"
+    *ngIf="isSupervisor && reconcilableGateOperations.length > 0"
+  >
+    <div class="d-flex align-items-center gap-2 fw-bold x-small text-warning-emphasis mb-2">
+      <i class="fa-solid fa-shield-halved"></i>
+      <span>{{ t('unresolved_gate_ops_title') }}</span>
+      <span class="badge bg-warning text-dark mono">{{ reconcilableGateOperations.length }}</span>
+    </div>
+    <div class="d-flex flex-column gap-2">
+      <div
+        class="p-2 bg-white rounded-3 border d-flex flex-column flex-md-row align-items-stretch align-items-md-center gap-2"
+        *ngFor="let op of reconcilableGateOperations"
+      >
+        <div class="d-flex flex-column min-w-0 flex-grow-1">
+          <div class="d-flex align-items-center gap-2 x-small">
+            <span class="badge bg-danger-subtle text-danger border mono">{{ op.status }}</span>
+            <span class="mono fw-bold text-truncate" dir="ltr">{{ op.operationId }}</span>
+          </div>
+          <div class="x-small text-muted" *ngIf="op.reasonMessage || op.reasonCode">
+            {{ op.reasonMessage || op.reasonCode }}
+          </div>
+        </div>
+        <div class="d-flex align-items-center gap-1 flex-grow-1">
+          <input
+            type="text"
+            class="form-control form-control-sm"
+            maxlength="500"
+            [(ngModel)]="supervisorReconcileEvidence[op.operationId]"
+            [placeholder]="t('reconcile_evidence_placeholder')"
+            [disabled]="reconcilingOperation"
+          />
+          <button
+            type="button"
+            class="btn btn-outline-danger btn-sm flex-shrink-0"
+            [disabled]="reconcilingOperation || !(supervisorReconcileEvidence[op.operationId] || '').trim()"
+            (click)="onSupervisorReconcileOperation(op.operationId)"
+          >
+            <span *ngIf="reconcilingOperation" class="spinner-border spinner-border-sm"></span>
+            <span *ngIf="!reconcilingOperation">{{ t('confirm') }}</span>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -238,12 +361,15 @@
         [verifyingBasePayment]="verifyingBasePayment"
         [verifiedBasePaymentReceipt]="verifiedBasePaymentReceipt"
         [basePaymentRecoveryError]="basePaymentRecoveryError"
+        [reconcilingOperation]="reconcilingOperation"
         (validateText)="onValidateExitByText($event)"
         (confirmExit)="onConfirmValidationExit($event)"
         (collectAndExit)="onCollectAndExitValidatedTicket($event)"
         (verifyBasePayment)="verifyPendingBasePayment()"
         (retryOperation)="onRetryExitGateOperation($event)"
+        (retryArchive)="onRetryArchiveOperation($event)"
         (refreshOperation)="onRefreshExitGateOperation($event)"
+        (reconcileOperation)="onReconcileNonExecution($event)"
         (replayPendingExit)="onRecoverPendingExitRequest()"
         (checkPendingExitStatus)="onCheckPendingExitStatus()"
       ></app-exit-validation-block-component>
@@ -265,6 +391,8 @@
         [externalSearchText]="headerTicketSearchText"
         [refreshNonce]="sanctionsTicketsRefreshNonce"
         [pendingSanctionRecovery]="pendingSanctionRecovery"
+        [canExitSelectedTicket]="canExitSelectedSanctionTicket"
+        [isSupervisor]="isSupervisor"
         (ticketSelected)="onExceedTicketSelected($event)"
         (toggleSanction)="onToggleSanction($event)"
         (registerExceed)="submitExceedForValidatedTicket()"
@@ -300,7 +428,7 @@
         (submitSupervisorCollect)="submitSupervisorCollect()"
         (closeSupervisorCollectModal)="closeSupervisorCollectModal()"
         (finishSupervisorCollect)="finishSupervisorCollect()"
-        (ticketSelected)="onTicketSelected($event)"
+        (ticketSelected)="onExitTableTicketSelected($event)"
       ></app-exit-tickets-table-block-component>
     </div>
   </div>
