@@ -56,8 +56,7 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
   let currentGateId: string;
   let currentUserName: string;
 
-  const UUID_V4_REGEX =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const PENDING_EXIT_STORAGE_KEY = 'npark_pending_exit_request_v1';
 
   const readSessionPending = (): PendingExitRequest[] => {
@@ -76,7 +75,12 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
   };
 
   const sameScope = (a: string, b: string): boolean =>
-    String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+    String(a ?? '')
+      .trim()
+      .toLowerCase() ===
+    String(b ?? '')
+      .trim()
+      .toLowerCase();
 
   const makeOp = (overrides: Partial<GateOperationResponse> = {}): GateOperationResponse =>
     normalizeGateOperationResponse({
@@ -194,11 +198,10 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
             sameScope(item.ticketId, ticketId),
         ) ?? null,
     );
-    gateOpStoreSpy.getPendingExitRequestsForContext.and.callFake(
-      (userId: string, gateId: string) =>
-        readSessionPending().filter(
-          (item) => sameScope(item.userId, userId) && sameScope(item.gateId, gateId),
-        ),
+    gateOpStoreSpy.getPendingExitRequestsForContext.and.callFake((userId: string, gateId: string) =>
+      readSessionPending().filter(
+        (item) => sameScope(item.userId, userId) && sameScope(item.gateId, gateId),
+      ),
     );
     gateOpStoreSpy.clearPendingExitRequest.and.callFake(
       (userId: string, gateId: string, ticketId: string, requestId?: string) => {
@@ -342,9 +345,7 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
         ticketNumber: 'T-100',
       } as any),
     );
-    ticketsSvcSpy.addExitTicket.and.returnValue(
-      of(new HttpResponse({ status: 200, body: swOp })),
-    );
+    ticketsSvcSpy.addExitTicket.and.returnValue(of(new HttpResponse({ status: 200, body: swOp })));
 
     const initialFocusNonce = component.focusValidationTextNonce;
     const initialSanctionsNonce = component.sanctionsTicketsRefreshNonce;
@@ -489,9 +490,7 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
     });
 
     // Subsequent REST completion for the same operation
-    ticketsSvcSpy.addExitTicket.and.returnValue(
-      of(new HttpResponse({ status: 200, body: swOp })),
-    );
+    ticketsSvcSpy.addExitTicket.and.returnValue(of(new HttpResponse({ status: 200, body: swOp })));
     component.addExitTicket({ id: 'ticket-dedup-1' } as any);
 
     expect(toastSpy.success).toHaveBeenCalledTimes(1);
@@ -719,9 +718,9 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
     expect(component.exitSubmissionUncertain).toBeTrue();
     expect(component.activeExitGateOperation).toBeNull();
     expect(toastSpy.success).not.toHaveBeenCalled();
-    expect(gateOpStoreSpy.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-tc02')?.requestId).toBe(
-      originalRequestId,
-    );
+    expect(
+      gateOpStoreSpy.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-tc02')?.requestId,
+    ).toBe(originalRequestId);
 
     // Replay reuses EXACT original UUID and recovers the completed operation
     component.onRecoverPendingExitRequest();
@@ -1113,7 +1112,9 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
     expect(component.activeExitGateOperation?.operationId).toBe('op-blocking-1');
     expect(gateOpStoreSpy.startPolling).toHaveBeenCalledWith('op-blocking-1');
     expect(component.exitSubmissionUncertain).toBeFalse();
-    expect(gateOpStoreSpy.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-pending-409')).toBeNull();
+    expect(
+      gateOpStoreSpy.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-pending-409'),
+    ).toBeNull();
   });
 
   it('handles TicketExited SignalR notification without price without crashing and filters cross-gate events', () => {
@@ -1146,8 +1147,22 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
       of({
         totalPrice: 40,
         items: [
-          { id: 'ticket-a', plate: 'ABC 123', action: 'OUT', time: '2026-12-16T09:00:00', gate: '2', price: 20 },
-          { id: 'ticket-b', plate: 'ABC 123', action: 'OUT', time: '2026-12-16T11:00:00', gate: '2', price: 20 },
+          {
+            id: 'ticket-a',
+            plate: 'ABC 123',
+            action: 'OUT',
+            time: '2026-12-16T09:00:00',
+            gate: '2',
+            price: 20,
+          },
+          {
+            id: 'ticket-b',
+            plate: 'ABC 123',
+            action: 'OUT',
+            time: '2026-12-16T11:00:00',
+            gate: '2',
+            price: 20,
+          },
         ],
       } as any),
     );
@@ -1168,7 +1183,9 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
       ticketExited: true,
       archived: true,
     });
-    gateOpSvcSpy.retryOperation.and.returnValue(of(new HttpResponse({ status: 200, body: completedOp })));
+    gateOpSvcSpy.retryOperation.and.returnValue(
+      of(new HttpResponse({ status: 200, body: completedOp })),
+    );
 
     component.onRetryArchiveOperation('op-ack-1');
 
@@ -1198,7 +1215,9 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
         isCollectByCashier: true,
       }),
     );
-    component.allSanctions = [{ id: 's-ov', name: 'Overnight', description: 'Overnight fine', amount: 50 }];
+    component.allSanctions = [
+      { id: 's-ov', name: 'Overnight', description: 'Overnight fine', amount: 50 },
+    ];
     exceedSvcSpy.create.and.returnValue(
       of({
         ticketExceedTransactionId: 'tx-ov-1',
@@ -1251,9 +1270,7 @@ describe('ExitgateComponent (Software & Hardware Exit Modes)', () => {
       completionMode: 'Software',
       ticketId: null,
     });
-    gateOpSvcSpy.openGate.and.returnValue(
-      of(new HttpResponse({ status: 200, body: manualOp })),
-    );
+    gateOpSvcSpy.openGate.and.returnValue(of(new HttpResponse({ status: 200, body: manualOp })));
 
     expect(component.confirmingManualOpen).toBeFalse();
     component.requestManualOpenGate();
