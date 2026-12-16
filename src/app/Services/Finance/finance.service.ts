@@ -10,8 +10,8 @@ import { Observable, map, throwError } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
 import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import { LanguageService } from '../i18n/language-service';
-import { GateType } from '../../Domain/Auth/auth.models';
-import { AuthResponse } from '../Auth/auth-service';
+import { AuthResponse, GateType } from '../../Domain/Auth/auth.models';
+import { mergePermissions, readJwtClaims } from '../../Domain/Auth/jwt-claims';
 import {
   DEFAULT_FINANCE_PAGE_SIZE,
   EmployeeBalance,
@@ -96,27 +96,17 @@ export class FinanceService {
           if (!token) {
             throw new Error('No token returned from supervisor login.');
           }
-          const payload = this.decodeJwtPayload(token);
-          const supervisorUserId = this.extractUserIdFromPayload(payload) || '';
-          const supervisorName =
-            this.extractUserNameFromPayload(payload) || body.userName || null;
-          const role =
-            String(res?.roleName ?? '').trim() || this.extractRoleFromPayload(payload);
-          const gateId = String(
-            res?.gateId ?? this.extractGateIdFromPayload(payload) ?? '',
-          ).trim();
-          const permissions = this.mergePermissions(
-            res?.permissions,
-            this.extractPermissionsFromPayload(payload),
-          );
-
+          const claims = readJwtClaims(token);
+          if (!claims?.userId || !claims.gateId || claims.expiresAt <= Date.now()) {
+            throw new Error('Invalid supervisor session');
+          }
           return {
             token,
-            supervisorUserId,
-            supervisorName,
-            gateId,
-            role,
-            permissions,
+            supervisorUserId: claims.userId,
+            supervisorName: claims.userName || body.userName || null,
+            gateId: String(claims.gateId),
+            role: res.roleName?.trim() || claims.role || '',
+            permissions: mergePermissions(res.permissions, claims.permissions),
           };
         }),
       );
@@ -577,107 +567,6 @@ export class FinanceService {
     if (val === 'ticketarchive' || val === 'archive') return 'TicketArchive';
     if (val === 'ticketexceedtransaction' || val === 'sanction') return 'TicketExceedTransaction';
     return 'Ticket';
-  }
-
-  // ==================== JWT HELPERS (ISOLATED FROM AUTH STORAGE) ====================
-
-  private decodeJwtPayload(token: string): Record<string, any> | null {
-    try {
-      const payload = token.split('.')[1];
-      if (!payload) return null;
-      const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
-      const padded = normalized.padEnd(
-        normalized.length + ((4 - (normalized.length % 4)) % 4),
-        '=',
-      );
-      return JSON.parse(atob(padded));
-    } catch {
-      return null;
-    }
-  }
-
-  private extractUserIdFromPayload(payload: Record<string, any> | null): string | null {
-    if (!payload) return null;
-    const id =
-      payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'] ??
-      payload['nameid'] ??
-      payload['sub'] ??
-      payload['userId'] ??
-      payload['UserId'] ??
-      payload['id'] ??
-      null;
-    return id !== null && id !== undefined && String(id).trim() ? String(id).trim() : null;
-  }
-
-  private extractUserNameFromPayload(payload: Record<string, any> | null): string | null {
-    if (!payload) return null;
-    const explicitName =
-      payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'] ??
-      payload['unique_name'] ??
-      payload['preferred_username'] ??
-      payload['userName'] ??
-      payload['UserName'] ??
-      payload['name'] ??
-      payload['Name'] ??
-      null;
-    if (explicitName && String(explicitName).trim()) {
-      return String(explicitName).trim();
-    }
-    const sub = payload['sub'];
-    if (sub && String(sub).trim() && !this.isUuidLike(String(sub).trim())) {
-      return String(sub).trim();
-    }
-    return null;
-  }
-
-  private isUuidLike(value: string): boolean {
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-  }
-
-  private extractRoleFromPayload(payload: Record<string, any> | null): string {
-    if (!payload) return '';
-    return String(
-      payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] ??
-        payload['role'] ??
-        payload['Role'] ??
-        '',
-    ).trim();
-  }
-
-  private extractGateIdFromPayload(payload: Record<string, any> | null): string | null {
-    if (!payload) return null;
-    const raw = payload['gateId'] ?? payload['GateId'] ?? payload['gate_id'] ?? null;
-    if (raw === null || raw === undefined) return null;
-    const str = String(raw).trim();
-    return str.length > 0 ? str : null;
-  }
-
-  private extractPermissionsFromPayload(payload: Record<string, any> | null): string[] {
-    if (!payload) return [];
-    const raw =
-      payload['permission'] ??
-      payload['permissions'] ??
-      payload['Permissions'] ??
-      payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/permission'] ??
-      [];
-    if (Array.isArray(raw)) {
-      return raw.map((item) => String(item).trim()).filter(Boolean);
-    }
-    if (typeof raw === 'string' && raw.trim()) {
-      return [raw.trim()];
-    }
-    return [];
-  }
-
-  private mergePermissions(primary?: string[] | null, secondary?: string[] | null): string[] {
-    const merged = new Set<string>();
-    for (const list of [primary ?? [], secondary ?? []]) {
-      for (const perm of list) {
-        const trimmed = String(perm ?? '').trim();
-        if (trimmed) merged.add(trimmed);
-      }
-    }
-    return Array.from(merged);
   }
 
   // ==================== PRIMITIVE FIELD EXTRACTORS ====================

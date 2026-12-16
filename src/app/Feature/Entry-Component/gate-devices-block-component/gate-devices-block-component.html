@@ -1,122 +1,104 @@
-<div class="card shadow-sm gate-devices-card">
+<div class="card h-100 shadow-soft gate-devices-card">
   <div class="card-header">
     <div class="d-flex justify-content-between align-items-center gap-2">
-      <div class="min-w-0 d-flex flex-column gap-1">
-        <h6 class="mb-0 fw-bold d-flex align-items-center gap-2">
-          <span class="card-header-icon">
-            <i class="fa-solid fa-server"></i>
-          </span>
-          <span>{{ t('gate_devices') }}</span>
-        </h6>
-        <div
-          class="header-vehicle d-inline-flex align-items-center gap-1 min-w-0"
-          *ngIf="displayPlate.trim()"
-        >
-          <span class="header-vehicle-label">{{ t('vehicle_number') }}</span>
-          <span class="header-vehicle-value mono text-truncate">{{ displayPlate }}</span>
+      <div class="min-w-0 d-flex align-items-center gap-2">
+        <span class="card-header-icon" aria-hidden="true">
+          <i class="fa-solid fa-server"></i>
+        </span>
+        <div class="min-w-0">
+          <h6 class="mb-0 fw-bold text-truncate">{{ t('gate_devices') }}</h6>
+          <div
+            class="header-vehicle d-inline-flex align-items-center gap-1 min-w-0"
+            *ngIf="displayPlate.trim()"
+          >
+            <span class="header-vehicle-label">{{ t('vehicle_number') }}</span>
+            <span class="header-vehicle-value mono text-truncate">{{ displayPlate }}</span>
+          </div>
         </div>
       </div>
-      <div class="x-small text-muted flex-shrink-0">{{ t('devices_status') }}</div>
+
+      <span
+        *ngIf="gatePeripheral as gp"
+        class="status-chip flex-shrink-0"
+        [class.status-chip--on]="gp.hasLpr"
+        [class.status-chip--off]="!gp.hasLpr"
+      >
+        <i
+          class="fa-solid"
+          [class.fa-circle-check]="gp.hasLpr"
+          [class.fa-circle-xmark]="!gp.hasLpr"
+          aria-hidden="true"
+        ></i>
+        <span>{{ gp.hasLpr ? t('device_connected') : t('device_not_connected') }}</span>
+      </span>
     </div>
   </div>
 
-  <div class="card-body d-flex flex-column gap-2">
-    <!-- Vehicle Camera / Scanned Document Preview -->
-    <div class="vehicle-images-capture-row d-flex align-items-center justify-content-between gap-2">
-      <label
-        class="form-label x-small fw-bold text-muted text-uppercase mb-0 d-flex align-items-center gap-1"
-      >
-        <i class="fa-solid fa-images"></i>
-        <span>{{ t('vehicle_images') }}</span>
-      </label>
-      <button
-        type="button"
-        class="btn btn-outline-dark btn-xs camera-snapshot-btn camera-snapshot-indicator"
-        [class.capture-attention]="!cameraSnapshotDisabled"
-        [title]="cameraSnapshotTitle || t('take_snapshot')"
-        [disabled]="cameraSnapshotDisabled || cameraSnapshotLoading"
-        (click)="onCameraSnapshotClick()"
-      >
-        <i class="fa-solid fa-camera" *ngIf="!cameraSnapshotLoading"></i>
-        <span class="spinner-border spinner-border-sm" *ngIf="cameraSnapshotLoading"></span>
-      </button>
-    </div>
-
-    <div class="scanned-card-premium rounded-3 border overflow-hidden">
-      <div class="camera-bar text-white p-2 x-small d-flex align-items-center gap-2">
-        <i class="fa-solid fa-video"></i>
-        <span>{{ t('scanner_ready') }}</span>
-      </div>
-      <div class="p-2 bg-white">
+  <div class="card-body d-flex flex-column">
+    <!-- Front Camera Preview (flat, no nested cards) -->
+    <div class="device-section">
+      <div class="device-section-head">
+        <span class="device-section-title text-truncate">
+          <i class="fa-solid fa-video" aria-hidden="true"></i>
+          <span class="text-truncate">{{ t('scanner_ready') }}</span>
+        </span>
         <button
-          *ngIf="scannedFile; else scannedDocumentPreview"
           type="button"
-          class="preview-box preview-box-button scanned-preview-box border rounded-2 bg-light d-flex align-items-center justify-content-center overflow-hidden w-100"
-          (click)="openScannedPreview()"
-          [attr.aria-label]="scannedFile.name"
+          class="btn camera-snapshot-btn"
+          [class.camera-snapshot-btn--ready]="!cameraSnapshotDisabled"
+          [title]="cameraSnapshotTitle || t('take_snapshot')"
+          [attr.aria-label]="cameraSnapshotTitle || t('take_snapshot')"
+          [disabled]="cameraSnapshotDisabled || cameraSnapshotLoading"
+          (click)="onCameraSnapshotClick()"
         >
-          <img [src]="scannedFile.safeUrl" class="preview-media" [alt]="scannedFile.name" />
+          <i class="fa-solid fa-camera" *ngIf="!cameraSnapshotLoading" aria-hidden="true"></i>
+          <span
+            class="spinner-border spinner-border-sm"
+            *ngIf="cameraSnapshotLoading"
+            aria-hidden="true"
+          ></span>
+          <span>{{ t('take_snapshot') }}</span>
         </button>
+      </div>
 
-        <ng-template #scannedDocumentPreview>
-          <div
-            class="preview-box scanned-preview-box border rounded-2 bg-light d-flex align-items-center justify-content-center overflow-hidden"
-          >
-            <div class="camera-placeholder text-center">
-              <div class="camera-placeholder-icon">
-                <i class="fa-solid fa-camera"></i>
-              </div>
-              <div class="x-small text-muted mt-1">{{ t('take_snapshot') }}</div>
-            </div>
-          </div>
-        </ng-template>
+      <button
+        *ngIf="scannedFile; else scannedDocumentPreview"
+        type="button"
+        class="preview-box preview-box-button scanned-preview-box d-flex align-items-center justify-content-center overflow-hidden w-100"
+        (click)="openScannedPreview()"
+        [attr.aria-label]="scannedFile.name"
+      >
+        <img [src]="scannedFile.safeUrl" class="preview-media" [alt]="scannedFile.name" />
+      </button>
 
-        <div class="samples-strip mt-2" *ngIf="uploadedVehicleImages.length">
-          <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
-            <div class="x-small fw-bold text-navy">
-              {{ t('vehicle_images_attached') }}
-            </div>
-            <span class="badge pill theme-green">{{ uploadedVehicleImages.length }}</span>
-          </div>
-
-          <div class="samples-grid">
-            <div class="sample-tile" *ngFor="let file of uploadedVehicleImages; let i = index">
-              <button type="button" class="btn p-0 w-100" (click)="openScannedPreview(file)" [title]="file.name">
-                <img [src]="file.safeUrl" class="sample-media" [alt]="file.name" />
-                <span class="d-block text-truncate small">{{ file.name }}</span>
-              </button>
-              <button type="button" class="sample-remove btn btn-danger btn-sm"
-                (click)="removeVehicleImage.emit(i)" [attr.aria-label]="t('deleteDoc') + ' ' + file.name">
-                <i class="fa-solid fa-xmark"></i>
-              </button>
-            </div>
+      <ng-template #scannedDocumentPreview>
+        <div
+          class="preview-box scanned-preview-box d-flex align-items-center justify-content-center overflow-hidden w-100"
+        >
+          <div class="camera-placeholder text-center">
+            <i class="fa-solid fa-camera camera-placeholder-icon" aria-hidden="true"></i>
+            <div class="x-small text-muted fw-semibold">{{ t('take_snapshot') }}</div>
           </div>
         </div>
-      </div>
+      </ng-template>
     </div>
 
+    <!-- LPR Plate Input & Optional Vehicle Images -->
     <ng-container *ngIf="gatePeripheral as gp; else noGateDevices">
-      <!-- LPR Device -->
-      <div class="device-row p-2 rounded-3 border">
-        <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2">
-          <div class="d-flex align-items-center gap-2">
-            <i class="fa-solid fa-video text-navy"></i>
-            <span class="device-name x-small fw-bold">{{ t('lpr_device') }}</span>
-          </div>
-          <span
-            class="badge rounded-pill x-small"
-            [class.theme-green]="gp.hasLpr"
-            [class.theme-red]="!gp.hasLpr"
-          >
-            {{ gp.hasLpr ? t('device_connected') : t('device_not_connected') }}
-          </span>
+      <div class="device-section device-section--lpr">
+        <div class="device-section-head">
+          <label class="device-section-title text-truncate" for="lprPlateInput">
+            <i class="fa-solid fa-car-rear" aria-hidden="true"></i>
+            <span class="text-truncate">{{ t('lpr_device') }}</span>
+          </label>
         </div>
 
-        <div class="input-group">
+        <div class="lpr-plate-group">
           <textarea
             #manualLprPlateArea
+            id="lprPlateInput"
             rows="1"
-            class="form-control text-center plate-input"
+            class="form-control mono text-center plate-input"
             [ngModel]="displayPlate"
             (ngModelChange)="onPlateChange($event, manualLprPlateArea)"
             (keydown)="onPlateKeydown($event)"
@@ -127,46 +109,72 @@
             [placeholder]="t('plate')"
           ></textarea>
           <button
-            class="btn btn-dark"
+            class="btn btn-np-navy lpr-send-btn"
             type="button"
             (click)="onPlateAction()"
             [title]="t(issueOnPlateAction ? 'issue_ticket' : 'check_plate')"
             [attr.aria-label]="t(issueOnPlateAction ? 'issue_ticket' : 'check_plate')"
             [disabled]="adding || !manualLprPlate.trim()"
           >
-            <i class="fa-solid" [class.fa-ticket]="issueOnPlateAction" [class.fa-magnifying-glass]="!issueOnPlateAction" *ngIf="!adding"></i>
-            <span *ngIf="adding" class="spinner-border spinner-border-sm"></span>
+            <i
+              class="fa-solid"
+              [class.fa-ticket]="issueOnPlateAction"
+              [class.fa-magnifying-glass]="!issueOnPlateAction"
+              *ngIf="!adding"
+              aria-hidden="true"
+            ></i>
+            <span *ngIf="adding" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
           </button>
         </div>
 
-        <div class="mt-2">
-          <label class="lpr-upload-trigger d-flex gap-2 align-items-center rounded-3 p-2">
-            <input
-              type="file"
-              class="visually-hidden"
-              [accept]="vehicleImageAccept"
-              multiple
-              (change)="onVehicleImagesChange($event)"
-            />
-            <span class="lpr-upload-icon">
-              <i class="fa-solid fa-paperclip"></i>
-            </span>
-            <span class="lpr-upload-text">{{ t('vehicle_images_optional') }}</span>
-            <span
-              class="badge rounded-pill bg-primary-subtle text-primary x-small ms-auto"
-              *ngIf="uploadedVehicleImages.length"
-            >
-              {{ uploadedVehicleImages.length }}
-            </span>
-          </label>
+        <label class="lpr-upload-trigger">
+          <input
+            type="file"
+            class="visually-hidden"
+            [accept]="vehicleImageAccept"
+            multiple
+            (change)="onVehicleImagesChange($event)"
+          />
+          <i class="fa-solid fa-paperclip lpr-upload-icon" aria-hidden="true"></i>
+          <span class="lpr-upload-text">{{ t('vehicle_images_optional') }}</span>
+          <span
+            class="badge rounded-pill lpr-upload-count ms-auto"
+            *ngIf="uploadedVehicleImages.length"
+          >
+            {{ uploadedVehicleImages.length }}
+          </span>
+        </label>
+
+        <div class="samples-strip" *ngIf="uploadedVehicleImages.length">
+          <div class="samples-grid">
+            <div class="sample-tile" *ngFor="let file of uploadedVehicleImages; let i = index">
+              <button
+                type="button"
+                class="sample-preview-btn"
+                (click)="openScannedPreview(file)"
+                [title]="file.name"
+              >
+                <img [src]="file.safeUrl" class="sample-media" [alt]="file.name" />
+                <span class="sample-name text-truncate" dir="ltr">{{ file.name }}</span>
+              </button>
+              <button
+                type="button"
+                class="sample-remove"
+                (click)="removeVehicleImage.emit(i)"
+                [attr.aria-label]="t('deleteDoc') + ' ' + file.name"
+              >
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </ng-container>
 
     <ng-template #noGateDevices>
-      <div class="text-center p-3 border border-dashed rounded-3 bg-light">
-        <i class="fa-solid fa-server text-muted fs-3 mb-2 d-block opacity-50"></i>
-        <div class="x-small text-muted">{{ t('no_gate_devices') }}</div>
+      <div class="empty-devices-box text-center">
+        <i class="fa-solid fa-server text-muted fs-5 mb-1 d-block opacity-50" aria-hidden="true"></i>
+        <div class="x-small text-muted fw-semibold">{{ t('no_gate_devices') }}</div>
       </div>
     </ng-template>
   </div>
@@ -180,7 +188,7 @@
   <div class="scan-preview-dialog" (click)="$event.stopPropagation()">
     <div class="scan-preview-header">
       <div class="scan-preview-title text-truncate">
-        <i class="fa-regular fa-image text-navy"></i>
+        <i class="fa-regular fa-image text-navy" aria-hidden="true"></i>
         <span dir="ltr">{{ previewFile.name }}</span>
       </div>
       <button
@@ -189,7 +197,7 @@
         (click)="closeScannedPreview()"
         [attr.aria-label]="t('close')"
       >
-        <i class="fa-solid fa-xmark"></i>
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
       </button>
     </div>
     <div class="scan-preview-body">

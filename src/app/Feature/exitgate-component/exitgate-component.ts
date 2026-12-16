@@ -318,9 +318,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   private selectedTicketValidExitDate: { ticketId: string; validExitDate: string } | null = null;
   private readonly financeSvc = inject(FinanceService);
 
-  // ====== Tokens / roles ======
-  cashierToken: string | null = null;
-
   // ====== Dashboard KPI ======
   totalPriceToday = 0;
   scannedFile: { name: string; url: string; safeUrl?: any; type: string; bytes: any } | null = null;
@@ -477,7 +474,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   // ========= Lifecycle =========
 
   ngOnInit(): void {
-    this.cashierToken = this.auth.token;
     this.initGatePeripheral();
     this.loadGateConnectionInfo();
     this.loadOperationalPricingMode();
@@ -509,6 +505,20 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         this.lprSignalRError = 'LPR SignalR connection failed';
         this.cdr.markForCheck();
       });
+
+    this.hubSubscriptions.add(
+      this.auth.sessionChanged$?.subscribe(() => {
+        if (!this.auth.isLoggedIn()) {
+          this.exitTour.cancelTour();
+          this.hubSubscriptions.unsubscribe();
+          void Promise.allSettled([
+            this.dashboardHub.stop(),
+            this.scanHub.stop(),
+            this.lprSignalR.stop(),
+          ]);
+        }
+      }),
+    );
 
     this.hubSubscriptions.add(
       this.scanHub.scan$.subscribe((msg) => {
@@ -574,6 +584,15 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   private handleScannedFile(msg: ScanFileMessage): void {
+    const currentGateId = this.auth.getGateId();
+    if (
+      msg.stationId &&
+      currentGateId &&
+      !this.sameId(msg.stationId, currentGateId)
+    ) {
+      return;
+    }
+
     console.log(
       '%c ExitgateComponent: [SCAN EVENT] Handling file: ' + msg.fileName,
       'color: #00ffff; font-weight: bold;',

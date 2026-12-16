@@ -4,7 +4,7 @@
   [attr.dir]="dir()"
 >
   <!-- Page Header -->
-  <div class="page-header mb-3 fade-in-down">
+  <div class="page-header mb-2 fade-in-down">
     <div
       class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-3"
     >
@@ -59,7 +59,7 @@
     </div>
   </div>
 
-  <div class="gate-flow-panel mb-3" *ngIf="!isSupervisor">
+  <div class="gate-flow-panel mb-2" *ngIf="!isSupervisor">
     <div class="gate-quick-strip">
       <div class="gate-strip-section gate-strip-info">
         <div class="gate-connection-line">
@@ -84,12 +84,12 @@
           <div class="gate-info-item">
             <i class="fa-solid fa-desktop"></i>
             <span>{{ t('pc_device') }}</span>
-            <strong class="mono">{{ info.pcIp || '--' }}</strong>
+            <strong class="mono" dir="ltr">{{ info.pcIp || '--' }}</strong>
           </div>
           <div class="gate-info-item">
             <i class="fa-solid fa-video"></i>
             <span>{{ t('lpr_device') }}</span>
-            <strong class="mono">{{ info.lprIp || '--' }}</strong>
+            <strong class="mono" dir="ltr">{{ info.lprIp || '--' }}</strong>
           </div>
           <div
             class="gate-info-item printer-info-item"
@@ -126,7 +126,7 @@
 
   <app-gate-balance (settle)="showFinanceV2SettlementModal = true" />
 
-  <div class="entry-workspace mb-3" [class.supervisor-entry-workspace]="isSupervisor">
+  <div class="entry-workspace mb-2" [class.supervisor-entry-workspace]="isSupervisor">
     <!-- Block 1: Gate Devices -->
     <div class="entry-devices-panel" *ngIf="!isSupervisor">
       <app-gate-devices-block-component

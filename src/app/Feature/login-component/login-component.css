@@ -506,7 +506,7 @@
   color: var(--np-danger);
 }
 
-/* Remember Me */
+/* Tab-isolated session notice */
 .auth-options {
   display: flex;
   align-items: center;
@@ -514,32 +514,20 @@
   margin-top: 0.1rem;
 }
 
-.remember-control {
+.tab-session-note {
+  margin: 0;
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
-  cursor: pointer;
-  user-select: none;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #475569;
+  line-height: 1.4;
 }
 
-.remember-checkbox {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--np-red);
-  cursor: pointer;
-  border-radius: 4px;
-}
-
-.remember-checkbox:focus-visible {
-  outline: 2px solid var(--np-red);
-  outline-offset: 2px;
-}
-
-.remember-text {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: #334155;
+.tab-session-note i {
+  color: var(--np-red);
+  flex-shrink: 0;
 }
 
 /* Primary Submit Button */

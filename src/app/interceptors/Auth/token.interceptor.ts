@@ -1,27 +1,31 @@
 import { HttpInterceptorFn } from '@angular/common/http';
-import { takeUntil } from 'rxjs';
+import { EMPTY, catchError, takeUntil, throwError } from 'rxjs';
 import { inject } from '@angular/core';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { environment } from '../../Shared/environment/environment';
 
 export const tokenInterceptor: HttpInterceptorFn = (req, next) => {
-  const auth = inject(AuthService);
-  const token = auth.token;
-
-  const isApiCall = req.url.startsWith(environment.baseUrl);
-  const isAuthCall =
-    req.url.includes('/api/auth/login') || req.url.includes('/api/auth/loginfirsttime');
-
-  if (!isApiCall || !token || isAuthCall || req.headers.has('Authorization')) {
+  const base = environment.baseUrl.replace(/\/+$/, '') + '/';
+  if (!req.url.startsWith(base) || req.headers.has('Authorization')) return next(req);
+  const path = req.url.slice(base.length).split(/[?#]/, 1)[0].replace(/\/+$/, '').toLowerCase();
+  if (path === 'health' || /^auth\/(login|loginfirsttime|supervisorlogin|logout)$/.test(path)) {
     return next(req);
   }
 
-  const authReq = req.clone({
-    setHeaders: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  const auth = inject(AuthService);
+  if (!auth.token) return next(req);
+  const token = auth.activeToken();
+  if (!token) return EMPTY;
 
-  if (req.url.endsWith('/auth/CheckGate')) return next(authReq);
-  return next(authReq).pipe(takeUntil(auth.sessionChanged$));
+  const authReq = req.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
+  const response = next(authReq).pipe(
+    catchError((error) => {
+      if (error.status !== 401) return throwError(() => error);
+      auth.expireSession(token);
+      return EMPTY;
+    }),
+  );
+
+  // CheckGate replaces the token while its own success is being delivered.
+  return path === 'auth/checkgate' ? response : response.pipe(takeUntil(auth.sessionChanged$));
 };

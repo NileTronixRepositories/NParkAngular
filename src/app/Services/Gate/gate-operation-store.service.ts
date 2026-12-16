@@ -33,8 +33,14 @@ export class GateOperationStoreService implements OnDestroy {
   private readonly auth = inject(AuthService);
 
   private get storageKey(): string {
-    if (this.auth.getGateData()?.gateType !== 1) return STORAGE_KEY;
-    return `${STORAGE_KEY}:${this.auth.getGateId() ?? ''}:${this.auth.userId ?? ''}`;
+    const gateId = String(this.auth.getGateId() ?? '')
+      .trim()
+      .toLowerCase();
+    const userId = String(this.auth.userId ?? '')
+      .trim()
+      .toLowerCase();
+    if (!gateId && !userId) return STORAGE_KEY;
+    return `${STORAGE_KEY}:${gateId}:${userId}`;
   }
 
   private readonly api = inject(GateOperationService);
@@ -57,6 +63,7 @@ export class GateOperationStoreService implements OnDestroy {
   constructor() {
     this.subscriptions.add(
       this.hub.gateOperationStatusChanged$.subscribe((op) => {
+        if (!this.matchesCurrentGateScope(op.gateId)) return;
         this.upsertOperation(op, false);
       }),
     );
@@ -228,7 +235,7 @@ export class GateOperationStoreService implements OnDestroy {
     }
 
     for (const ref of this.readPersistedRefs()) {
-      if (isUnresolvedGateOperationStatus(ref.status)) {
+      if (isUnresolvedGateOperationStatus(ref.status) && this.matchesCurrentGateScope(ref.gateId)) {
         unresolvedIds.add(ref.operationId);
       }
     }
@@ -325,6 +332,13 @@ export class GateOperationStoreService implements OnDestroy {
     this.writePendingExitRequests(remaining);
   }
 
+  private matchesCurrentGateScope(eventGateId: string | number | null | undefined): boolean {
+    if (!this.auth.hasGateScope()) return true;
+    const target = String(eventGateId ?? '').trim();
+    if (!target) return true;
+    return this.sameScopeKey(target, String(this.auth.getGateId() ?? ''));
+  }
+
   private sameScopeKey(a: string | null | undefined, b: string | null | undefined): boolean {
     return String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
   }
@@ -397,8 +411,9 @@ export class GateOperationStoreService implements OnDestroy {
   }
 
   private readPersistedRefs(): PersistedGateOperationRef[] {
+    if (typeof sessionStorage === 'undefined') return [];
     try {
-      const raw = localStorage.getItem(this.storageKey);
+      const raw = sessionStorage.getItem(this.storageKey);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
@@ -408,8 +423,13 @@ export class GateOperationStoreService implements OnDestroy {
   }
 
   private writePersistedRefs(refs: PersistedGateOperationRef[]): void {
+    if (typeof sessionStorage === 'undefined') return;
     try {
-      localStorage.setItem(this.storageKey, JSON.stringify(refs));
+      if (refs.length === 0) {
+        sessionStorage.removeItem(this.storageKey);
+      } else {
+        sessionStorage.setItem(this.storageKey, JSON.stringify(refs));
+      }
     } catch {
       // Ignore storage quota errors
     }

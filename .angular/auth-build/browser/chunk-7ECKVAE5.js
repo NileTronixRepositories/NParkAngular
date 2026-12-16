@@ -1,0 +1,1 @@
+var r={admin:"f47ac10b-58cc-4372-a567-0e02b2c3d479",entranceCashier:"11111111-1111-1111-1111-111111111111",exitCashier:"22222222-2222-2222-2222-222222222222",supervisor:"3f47ac10-b58c-4372-a567-0e02b2c3d480"};function t(n){let e=String(n??"").trim().toLowerCase();return e===r.entranceCashier||e===r.exitCashier}export{r as a,t as b};

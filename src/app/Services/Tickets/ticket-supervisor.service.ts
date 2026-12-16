@@ -7,11 +7,10 @@ import {
   CollectEnterTicketsResponse,
   UncollectedEnterTicketsResponse,
 } from '../../Domain/tickets/tickets.model';
-import { AuthResponse } from '../Auth/auth-service';
 import { TicketCoreService } from './ticket-core.service';
 import { LanguageService } from '../i18n/language-service';
 import { environment } from '../../Shared/environment/environment';
-import { GateType } from '../../Domain/Auth/auth.models';
+import { AuthResponse, GateType } from '../../Domain/Auth/auth.models';
 
 export interface SupervisorEntryCollectSession {
   token: string;

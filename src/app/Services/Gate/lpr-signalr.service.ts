@@ -87,10 +87,12 @@ export class LprSignalRService {
   }
 
   private registerHandlers(): void {
-    if (!this.conn) return;
+    const connection = this.conn;
+    if (!connection) return;
 
-    this.conn.off('lprVehicleDetected');
-    this.conn.on('lprVehicleDetected', (payload: LprVehicleDetectedEvent | any) => {
+    connection.off('lprVehicleDetected');
+    connection.on('lprVehicleDetected', (payload: LprVehicleDetectedEvent | any) => {
+      if (connection !== this.conn) return;
       const event: LprVehicleDetectedEvent = {
         gateId: payload?.gateId ?? payload?.GateId ?? '',
         vehicleNumber: payload?.vehicleNumber ?? payload?.VehicleNumber ?? '',
@@ -100,8 +102,9 @@ export class LprSignalRService {
       this.vehicleDetectedSubject.next(event);
     });
 
-    this.conn.off('mqttCaptureDetected');
-    this.conn.on('mqttCaptureDetected', (payload: MqttCaptureDetectedEvent | any) => {
+    connection.off('mqttCaptureDetected');
+    connection.on('mqttCaptureDetected', (payload: MqttCaptureDetectedEvent | any) => {
+      if (connection !== this.conn) return;
       const rawStatus = payload?.operationStatus ?? payload?.OperationStatus;
       const event: MqttCaptureDetectedEvent = {
         deviceId: String(payload?.deviceId ?? payload?.DeviceId ?? '').trim(),

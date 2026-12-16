@@ -42,7 +42,7 @@ export class DashboardHubService {
     this.hub = new signalR.HubConnectionBuilder()
       .withUrl(environment.hubUrl, {
         withCredentials: false,
-        accessTokenFactory: () => this.auth.token ?? '',
+        accessTokenFactory: () => this.auth.activeToken() ?? '',
       })
       .withAutomaticReconnect()
       .build();
@@ -88,7 +88,8 @@ export class DashboardHubService {
 
   /** Starts the connection (rebuilds if authenticated gate JWT changed) */
   async start(): Promise<void> {
-    const currentToken = this.auth.token ?? '';
+    const currentToken = this.auth.activeToken();
+    if (!currentToken) return;
     if (this.hub && this.connectedToken !== null && this.connectedToken !== currentToken) {
       await this.reconnect();
       return;
@@ -110,7 +111,7 @@ export class DashboardHubService {
   }
 
   async reconnect(): Promise<void> {
-    const token = this.auth.token;
+    const token = this.auth.activeToken();
     await this.stop();
     if (!token || this.auth.token !== token) return;
     await this.start();

@@ -8,8 +8,7 @@ import {
   CreateTicketExceedTransactionRequest,
   CreateTicketExceedTransactionResponse,
 } from '../../Domain/TicketExceedTransaction/ticket-exceed-transaction.models';
-import { GateType } from '../../Domain/Auth/auth.models';
-import { AuthResponse } from '../Auth/auth-service';
+import { AuthResponse, GateType } from '../../Domain/Auth/auth.models';
 import { LanguageService } from '../i18n/language-service';
 
 @Injectable({ providedIn: 'root' })
