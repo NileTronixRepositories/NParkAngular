@@ -1,3 +1,5 @@
+import { PricingCatalog, currentPlanLabel, pricingLabel } from '../../../Domain/Pricing/pricing-tree';
+import { PricingTree } from '../../../Shared/pricing-tree/pricing-tree';
 import { CommonModule } from '@angular/common';
 import {
   Component,
@@ -12,7 +14,6 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import {
   FinancialOperationState,
   MembershipReceipt,
@@ -40,7 +41,7 @@ import { ToastServices } from '../../../Services/Toster/toast-services';
 @Component({
   selector: 'app-membership-renew-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, PricingTree],
   templateUrl: './membership-renew-modal.component.html',
   styleUrl: './membership-renew-modal.component.css',
 })
@@ -53,7 +54,8 @@ export class MembershipRenewModalComponent implements OnInit {
 
   // Signal Inputs (FE-04) so all derived pricing, duration & expiry computeds stay reactive
   readonly membership = input.required<ParkingMembershipDto>();
-  readonly plans = input<SubscriptionPlan[]>([]);
+  readonly catalog = input<PricingCatalog<SubscriptionPlan> | null>(null);
+  readonly plansError = input<string | null>(null);
   readonly loadingPlans = input<boolean>(false);
 
   @Output() closed = new EventEmitter<void>();
@@ -77,20 +79,21 @@ export class MembershipRenewModalComponent implements OnInit {
   selectedPlan = computed<SubscriptionPlan | null>(() => {
     const id = this.selectedPlanId();
     if (!id) return null;
-    return this.plans().find((p) => p.id === id) ?? null;
+    return this.catalog()?.byId.get(id) ?? null;
+  });
+
+  selectedPlanLabel = computed<string>(() => {
+    const plan = this.selectedPlan();
+    if (!plan) return '';
+    return pricingLabel(plan.name, this.catalog()?.parentById.get(plan.id)?.name);
   });
 
   selectedPlanRemoved = computed<boolean>(() => {
     const id = this.selectedPlanId();
-    return !!id && !this.loadingPlans() && !this.selectedPlan() && !this.isFrozen();
+    return !!id && !this.plansError() && !this.loadingPlans() && !this.selectedPlan() && !this.isFrozen();
   });
 
-  currentPlanLabel = computed<string>(() => {
-    const member = this.membership();
-    if (member?.pricingSchemeName) return member.pricingSchemeName;
-    const match = this.plans().find((p) => p.id === member?.pricingSchemeId);
-    return match?.name || member?.pricingSchemeId || '—';
-  });
+  currentPlanLabel = computed(() => currentPlanLabel(this.membership(), this.catalog()));
 
   isExpired = computed(() => isCairoDateExpired(this.membership()?.endDate));
 
@@ -128,7 +131,7 @@ export class MembershipRenewModalComponent implements OnInit {
     // Detects changes to pricingSchemeId, price, durationType, durationValue, plan removal, or endDate.
     effect(() => {
       const member = this.membership();
-      const plansList = this.plans();
+      const plansList = this.catalog()?.byId;
       const plan = this.selectedPlan();
       const frozen = this.isFrozen();
 
@@ -137,10 +140,10 @@ export class MembershipRenewModalComponent implements OnInit {
         if (frozen) return;
 
         // Initial default plan selection if plans arrive asynchronously
-        if (!this.initializedDefaultPlan && !this.selectedPlanId() && plansList.length > 0) {
+        if (!this.initializedDefaultPlan && !this.selectedPlanId() && plansList?.size) {
           this.initializedDefaultPlan = true;
           if (member?.pricingSchemeId) {
-            const match = plansList.find((p) => p.id === member.pricingSchemeId);
+            const match = plansList.get(member.pricingSchemeId);
             if (match) {
               this.selectedPlanId.set(match.id);
               this.lastQuoteSignature = this.buildQuoteSignature(member, match);
@@ -174,9 +177,9 @@ export class MembershipRenewModalComponent implements OnInit {
 
   private initializeSelection(): void {
     const member = this.membership();
-    const plansList = this.plans();
-    if (member?.pricingSchemeId && plansList.length > 0) {
-      const match = plansList.find((p) => p.id === member.pricingSchemeId) ?? null;
+    const plansList = this.catalog()?.byId;
+    if (member?.pricingSchemeId && plansList?.size) {
+      const match = plansList.get(member.pricingSchemeId) ?? null;
       if (match) {
         this.initializedDefaultPlan = true;
         this.selectedPlanId.set(match.id);
@@ -203,7 +206,8 @@ export class MembershipRenewModalComponent implements OnInit {
   }
 
   onPlanChange(planId: string): void {
-    if (this.isFrozen()) return;
+    if (this.isFrozen() || this.loadingPlans() || this.selectedPlanId() === planId ||
+        !this.catalog()?.byId.has(planId)) return;
     this.selectedPlanId.set(planId);
     const plan = this.selectedPlan();
     this.lastQuoteSignature = this.buildQuoteSignature(this.membership(), plan);
@@ -336,7 +340,7 @@ export class MembershipRenewModalComponent implements OnInit {
         this.opState.set('Succeeded');
 
         const planName =
-          this.plans().find((p) => p.id === receipt.pricingSchemeId)?.name ??
+          this.catalog()?.byId.get(receipt.pricingSchemeId)?.name ??
           this.selectedPlan()?.name ??
           '';
 

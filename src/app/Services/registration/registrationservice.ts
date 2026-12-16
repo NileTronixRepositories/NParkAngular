@@ -1,3 +1,4 @@
+import { EntranceLeaf, PricingTreeDto, indexPricingTree } from '../../Domain/Pricing/pricing-tree';
 import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable, map } from 'rxjs';
@@ -27,6 +28,18 @@ export class Registrationservice {
   private membershipsBase = `${environment.baseUrl}/ParkingMemberships`;
 
   constructor(private http: HttpClient) {}
+
+  getSubscriptionTree() {
+    return this.http.get<PricingTreeDto<SubscriptionPlan>>(`${this.pricingBase}/GetWithoudPagination`, {
+      params: { view: 'tree' },
+    }).pipe(map(tree => indexPricingTree(tree, PricingSchemeType.Subscription)));
+  }
+
+  getEntranceTree() {
+    return this.http.get<PricingTreeDto<EntranceLeaf>>(`${this.pricingBase}/enter-price-schema-for-selection`, {
+      params: { view: 'tree' },
+    }).pipe(map(tree => indexPricingTree(tree, PricingSchemeType.Entrance)));
+  }
 
   getAll(): Observable<SubscriptionPlan[]> {
     return this.http

@@ -12,6 +12,14 @@ import { ToastServices } from '../../Services/Toster/toast-services';
 import { TicketComponent } from './ticket-component';
 
 describe('TicketComponent camera entry', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
   it('checks the raw camera plate once and waits for confirmed issuance after ACK', async () => {
     const events = new Subject<LprVehicleDetectedEvent>();
     const plate = 'أ  ب ج 123';
@@ -124,6 +132,197 @@ describe('TicketComponent camera entry', () => {
     expect(success).toHaveBeenCalledTimes(1);
     detect();
     // Any duplicate POST, manual gate command or extra membership lookup fails verification.
+    http.verify();
+  });
+
+  it('loads entrance pricing tree once, expands locally with zero HTTP calls, resets on price change/removal, and submits leaf ID only (HPR-FE-T22..T36)', async () => {
+    let activeGate = 'gate-1';
+    const events = new Subject<LprVehicleDetectedEvent>();
+
+    await TestBed.configureTestingModule({
+      imports: [TicketComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {
+            role: 'EntranceCashier',
+            userName: 'cashier-1',
+            isLoggedIn: () => true,
+            getGateId: () => activeGate,
+            getGateData: () => ({ gateNumber: 1, gateType: 1 }),
+          },
+        },
+        {
+          provide: LprSignalRService,
+          useValue: {
+            vehicleDetected$: events,
+            mqttCaptureDetected$: new Subject(),
+            start: async () => {},
+            stop: async () => {},
+          },
+        },
+      ],
+    }).compileComponents();
+
+    spyOn(TestBed.inject(DashboardHubService), 'start').and.resolveTo();
+    const scanner = TestBed.inject(ScanHubService);
+    spyOn(scanner, 'start').and.resolveTo();
+    spyOn(scanner, 'joinStation').and.resolveTo();
+
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(TicketComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    http.expectOne((r) => r.url.endsWith('/Gate/operations')).flush([]);
+    http.match((r) => r.url.endsWith('/Gate/GetAll')).forEach((r) => r.flush([]));
+    http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
+    http.expectOne((r) => r.url.endsWith('/Gate/gate-1/connection-info')).flush({
+      lprIp: null,
+      hasScanner: false,
+    });
+    http.expectOne((r) => r.url.endsWith('/Operational')).flush({ gateId: 'gate-1', priceType: 0 });
+
+    // Single tree request, never calls administrative PricingSchemeCategory/GetAll
+    http.expectNone((r) => r.url.includes('/PricingSchemeCategory'));
+    const treeReq = http.expectOne((r) =>
+      r.urlWithParams.endsWith('/PricingSchema/enter-price-schema-for-selection?view=tree'),
+    );
+    treeReq.flush({
+      pricingSchemeType: 1,
+      categories: [
+        {
+          id: 'cat-civ',
+          name: 'Civilian',
+          children: [{ id: 'leaf-civ-car', name: 'Passenger Car', salary: 20, pricingSchemeType: 1 }],
+        },
+        {
+          id: 'cat-mil',
+          name: 'Military',
+          children: [{ id: 'leaf-mil-car', name: 'Passenger Car', salary: 10, pricingSchemeType: 1 }],
+        },
+      ],
+      standaloneSchemes: [{ id: 'leaf-vip', name: 'VIP', salary: 100, pricingSchemeType: 1 }],
+    });
+    fixture.detectChanges();
+
+    // Expand parent categories locally -> ZERO HTTP requests and NO payment confirmation mutation (T23/T35)
+    component.onPricingSchemaSelected('leaf-civ-car');
+    component.onEntrancePaymentConfirmedChange(true);
+    fixture.detectChanges();
+    const headers = Array.from(
+      fixture.nativeElement.querySelectorAll('app-pricing-tree button[aria-expanded]'),
+    ) as HTMLButtonElement[];
+    expect(headers.length).toBe(2);
+    headers[1].click();
+    fixture.detectChanges();
+    expect(component.entrancePaymentConfirmed).toBeTrue();
+    http.expectNone(() => true);
+
+    // Selecting another leaf resets confirmation (T28)
+    await component.onPricingSchemaSelected('leaf-mil-car');
+    expect(component.selectedPricingSchemaId).toBe('leaf-mil-car');
+    expect(component.entrancePaymentConfirmed).toBeFalse();
+
+    // Refresh with changed price resets confirmation (T29)
+    component.onEntrancePaymentConfirmedChange(true);
+    component.retryPricingSchemasLoad();
+    http
+      .expectOne((r) => r.urlWithParams.endsWith('/enter-price-schema-for-selection?view=tree'))
+      .flush({
+        pricingSchemeType: 1,
+        categories: [
+          {
+            id: 'cat-mil',
+            name: 'Military',
+            children: [{ id: 'leaf-mil-car', name: 'Passenger Car', salary: 15, pricingSchemeType: 1 }],
+          },
+        ],
+        standaloneSchemes: [],
+      });
+    expect(component.entrancePaymentConfirmed).toBeFalse();
+    expect(component.selectedPricingSchemaId).toBe('leaf-mil-car');
+
+    // Refresh where selected leaf disappeared clears selection (T30) & empty tree does not loop (T31)
+    component.retryPricingSchemasLoad();
+    http
+      .expectOne((r) => r.urlWithParams.endsWith('/enter-price-schema-for-selection?view=tree'))
+      .flush({ pricingSchemeType: 1, categories: [], standaloneSchemes: [] });
+    expect(component.selectedPricingSchemaId).toBe('');
+    expect(component.pricingCatalog?.leaves.length).toBe(0);
+    // Calling createTicket without selection must NOT loop-fetch the already loaded empty tree
+    await component.createTicket();
+    http.expectNone((r) => r.urlWithParams.includes('enter-price-schema-for-selection'));
+
+    // Malformed flat response produces localized compatibility error (T32/T68)
+    component.retryPricingSchemasLoad();
+    http
+      .expectOne((r) => r.urlWithParams.endsWith('/enter-price-schema-for-selection?view=tree'))
+      .flush([]);
+    expect(component.pricingCatalog).toBeNull();
+    expect(component.pricingSchemasError).toBeTruthy();
+
+    // Stale tree response after gate context change is ignored (T34)
+    component.retryPricingSchemasLoad();
+    const staleReq = http.expectOne((r) =>
+      r.urlWithParams.endsWith('/enter-price-schema-for-selection?view=tree'),
+    );
+    activeGate = 'gate-2';
+    staleReq.flush({
+      pricingSchemeType: 1,
+      categories: [],
+      standaloneSchemes: [{ id: 'leaf-stale', name: 'Stale', salary: 5, pricingSchemeType: 1 }],
+    });
+    expect(component.pricingCatalog).toBeNull();
+
+    // Restore gate and verify visitor AddTicketV2 sends leaf PricingSchemaId & ExpectedBasePrice, never CategoryId (T36)
+    activeGate = 'gate-1';
+    component.retryPricingSchemasLoad();
+    http
+      .expectOne((r) => r.urlWithParams.endsWith('/enter-price-schema-for-selection?view=tree'))
+      .flush({
+        pricingSchemeType: 1,
+        categories: [
+          {
+            id: 'cat-civ',
+            name: 'Civilian',
+            children: [{ id: 'leaf-civ-car', name: 'Passenger Car', salary: 20, pricingSchemeType: 1 }],
+          },
+        ],
+        standaloneSchemes: [],
+      });
+    await component.onPricingSchemaSelected('leaf-civ-car');
+    component.manualLprPlate = 'ABC 123';
+    await component.createTicket();
+    const lookupReq = http.expectOne((r) => r.url.endsWith('/ParkingMemberships/IsMemberShip'));
+    lookupReq.flush({ IsExist: false });
+    const addReq = http.expectOne((r) => r.url.endsWith('/Ticket/AddTicketV2'));
+    const body: FormData = addReq.request.body;
+    expect(body.get('PricingSchemaId')).toBe('leaf-civ-car');
+    expect(body.get('ExpectedBasePrice')).toBe('20');
+    expect(body.has('CategoryId')).toBeFalse();
+    expect(body.has('categoryId')).toBeFalse();
+    addReq.flush(
+      {
+        entryRequestId: 'req-vis-1',
+        status: 'Completed',
+        entryStatus: 'Issued',
+        entryConfirmationStatus: 'Confirmed',
+        ticketIssued: true,
+        ticketId: 'vis-ticket-1',
+        isSubscriber: false,
+        paymentConfirmed: true,
+        paidAmount: 20,
+        price: 20,
+      },
+      { status: 200, statusText: 'OK' },
+    );
+    http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
+
+    fixture.destroy();
     http.verify();
   });
 });

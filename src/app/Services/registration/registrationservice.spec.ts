@@ -100,4 +100,36 @@ describe('Registrationservice', () => {
     req.flush({});
     expect(error).toHaveBeenCalledTimes(1);
   });
+
+  it('loads each tree once and resolves duplicate names by parent and leaf IDs', () => {
+    service.getSubscriptionTree().subscribe(tree => {
+      expect(tree.byId.get(plan.id)?.price).toBe(0);
+      expect(tree.parentById.get('second')?.name).toBe('Military');
+      expect(tree.leaves.length).toBe(2);
+    });
+    http.expectOne(r => r.urlWithParams.endsWith('/GetWithoudPagination?view=tree')).flush({
+      pricingSchemeType: 2, standaloneSchemes: [], categories: [
+        { id: 'a', name: 'Civilian', children: [plan] },
+        { id: 'b', name: 'Military', children: [{ ...plan, id: 'second' }] },
+      ],
+    });
+    service.getEntranceTree().subscribe(tree => expect(tree.leaves.length).toBe(0));
+    http.expectOne(r => r.urlWithParams.endsWith('/enter-price-schema-for-selection?view=tree')).flush({
+      pricingSchemeType: 1, standaloneSchemes: [], categories: [],
+    });
+  });
+
+  it('fails the entire tree for flat, nested, duplicate, mismatched or invalid financial data', () => {
+    const group = { id: 'group', name: 'G', children: [plan] };
+    const tree = { pricingSchemeType: 2, standaloneSchemes: [], categories: [group] };
+    for (const bad of [[], {}, { ...tree, pricingSchemeType: 1 }, { ...tree, standaloneSchemes: [plan] },
+      ...[{ price: -1 }, { durationValue: 0 }, { durationType: 4 }, { id: '' }, { id: 'group' },
+        { children: [] }, { pricingSchemeType: 3 }].map(values =>
+          ({ ...tree, categories: [{ ...group, children: [{ ...plan, ...values }] }] }))]) {
+      const error = jasmine.createSpy();
+      service.getSubscriptionTree().subscribe({ error });
+      http.expectOne(r => r.urlWithParams.endsWith('?view=tree')).flush(bad);
+      expect(error).toHaveBeenCalledTimes(1);
+    }
+  });
 });

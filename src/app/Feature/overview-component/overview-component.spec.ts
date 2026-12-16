@@ -11,9 +11,10 @@ import { OverviewTourService } from '../../Services/OverView/overview-tour.servi
 describe('OverviewComponent', () => {
   let component: OverviewComponent;
   let fixture: ComponentFixture<OverviewComponent>;
+  let overviewSpy: jasmine.SpyObj<OverviewServices>;
 
   beforeEach(async () => {
-    const overviewSpy = jasmine.createSpyObj<OverviewServices>('OverviewServices', [
+    overviewSpy = jasmine.createSpyObj<OverviewServices>('OverviewServices', [
       'getDashboard',
       'getTicketsInsidePark',
       'getActiveMemberships',
@@ -53,5 +54,33 @@ describe('OverviewComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('formats current category labels for categorized, standalone, and legacy membership reports (HPR-FE-T61/T62/T64)', () => {
+    expect(
+      component.currentPlanLabel({
+        pricingSchemeId: 'plan-1',
+        pricingSchemeName: 'Monthly',
+        pricingCategoryId: 'cat-1',
+        pricingCategoryName: 'Civilian',
+      }),
+    ).toBe('Civilian / Monthly');
+
+    expect(
+      component.currentPlanLabel({
+        pricingSchemeId: 'plan-2',
+        pricingSchemeName: 'VIP Annual',
+        pricingCategoryId: null,
+        pricingCategoryName: null,
+      }),
+    ).toBe('VIP Annual');
+
+    // Older backend response without pricingCategoryName falls back safely
+    expect(
+      component.currentPlanLabel({
+        pricingSchemeId: 'plan-3',
+        pricingSchemeName: 'Legacy Plan',
+      }),
+    ).toBe('Legacy Plan');
   });
 });

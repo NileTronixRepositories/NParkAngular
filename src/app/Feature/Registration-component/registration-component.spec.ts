@@ -1,3 +1,4 @@
+import { indexPricingTree } from '../../Domain/Pricing/pricing-tree';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -21,6 +22,14 @@ function createFakeJwt(payload: Record<string, unknown>): string {
     }),
   );
   return `${header}.${body}.sig`;
+}
+
+function subscriptionCatalog(plans: SubscriptionPlan[]) {
+  return indexPricingTree<SubscriptionPlan>({
+    pricingSchemeType: 2,
+    categories: [{ id: 'civilian', name: 'Civilian', children: plans.slice(0, 1) }],
+    standaloneSchemes: plans.slice(1),
+  }, 2);
 }
 
 describe('RegistrationComponent (FE-01 Reactive Form Submission State)', () => {
@@ -82,12 +91,12 @@ describe('RegistrationComponent (FE-01 Reactive Form Submission State)', () => {
     );
 
     regSpy = jasmine.createSpyObj<Registrationservice>('Registrationservice', [
-      'getAll',
+      'getSubscriptionTree',
       'getMemberships',
       'addMembership',
       'updateMembership',
     ]);
-    regSpy.getAll.and.returnValue(of(plans));
+    regSpy.getSubscriptionTree.and.returnValue(of(subscriptionCatalog(plans)));
     regSpy.getMemberships.and.returnValue(
       of({
         currentPage: 1,
@@ -218,5 +227,52 @@ describe('RegistrationComponent (FE-01 Reactive Form Submission State)', () => {
     fixture.detectChanges();
     expect(component.formValid()).toBeFalse();
     expect(component.canSubmitEdit()).toBeFalse();
+  });
+
+  it('reuses loaded subscription tree for renewal modal, expands locally without HTTP, and formats current plan labels (HPR-FE-T41/T45/T46/T60/T62/T64)', () => {
+    expect(regSpy.getSubscriptionTree).toHaveBeenCalledTimes(1);
+
+    // Expanding parent category in registration form makes zero extra tree requests
+    const header = fixture.nativeElement.querySelector(
+      'app-pricing-tree button[aria-expanded]',
+    ) as HTMLButtonElement;
+    expect(header).toBeTruthy();
+    header.click();
+    fixture.detectChanges();
+    expect(regSpy.getSubscriptionTree).toHaveBeenCalledTimes(1);
+
+    // Selecting categorized plan displays Category / Plan label
+    component.selectPlan('plan-paid');
+    fixture.detectChanges();
+    expect(component.selectedPlanLabel()).toBe('Civilian / Annual VIP');
+
+    // Opening renewal modal reuses existing catalog with ZERO additional tree requests and auto-expands parent
+    const categorizedMember: ParkingMembershipDto = {
+      ...legacyMember,
+      pricingSchemeId: 'plan-paid',
+      pricingSchemeName: 'Monthly',
+      pricingCategoryId: 'civilian',
+      pricingCategoryName: 'Civilian',
+    };
+    component.openRenewModal(categorizedMember);
+    fixture.detectChanges();
+    expect(regSpy.getSubscriptionTree).toHaveBeenCalledTimes(1);
+    const modalHeader = fixture.nativeElement.querySelector(
+      'app-membership-renew-modal app-pricing-tree button[aria-expanded]',
+    ) as HTMLButtonElement;
+    expect(modalHeader?.getAttribute('aria-expanded')).toBe('true');
+
+    // Current membership row labels: categorized, standalone (null), and legacy fallback (undefined)
+    expect(component.planNameForRow(categorizedMember)).toBe('Civilian / Monthly');
+    expect(
+      component.planNameForRow({
+        ...legacyMember,
+        pricingSchemeId: 'plan-free',
+        pricingSchemeName: 'Free Pass',
+        pricingCategoryId: null,
+        pricingCategoryName: null,
+      }),
+    ).toBe('Free Pass');
+    expect(component.planNameForRow(legacyMember)).toBe('Retired 2024 Plan');
   });
 });

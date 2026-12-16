@@ -1,3 +1,4 @@
+import { indexPricingTree, EntranceLeaf } from '../../Domain/Pricing/pricing-tree';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -112,10 +113,10 @@ describe('FIN-021 — Operational Pricing Configuration Service & Entry Integrat
       configSpy.getOperationalConfiguration.and.callFake(() => opConfig$.asObservable());
 
       registrationSpy = jasmine.createSpyObj<Registrationservice>('Registrationservice', [
-        'getEnterPriceSchemasForSelection',
+        'getEntranceTree',
       ]);
-      registrationSpy.getEnterPriceSchemasForSelection.and.returnValue(
-        of([{ id: 'schema-1', name: 'Car', salary: 25 } as any]),
+      registrationSpy.getEntranceTree.and.returnValue(
+        of(indexPricingTree<EntranceLeaf>({ pricingSchemeType: 1, categories: [], standaloneSchemes: [{ id: 'schema-1', pricingSchemeType: 1, name: 'Car', salary: 25 }] }, 1)),
       );
 
       ticketsSpy = jasmine.createSpyObj<TicketsServices>('TicketsServices', [
@@ -248,7 +249,7 @@ describe('FIN-021 — Operational Pricing Configuration Service & Entry Integrat
       expect(component.requiresEntrancePricingSchema).toBeFalse();
       expect(component.isExitCollectionMode).toBeFalse();
       expect(configSpy.getConfiguration).not.toHaveBeenCalled();
-      expect(registrationSpy.getEnterPriceSchemasForSelection).not.toHaveBeenCalled();
+      expect(registrationSpy.getEntranceTree).not.toHaveBeenCalled();
     });
 
     it('resolves Exit Pricing (1) without fetching entrance tariffs and clears obsolete tariff selections', () => {
@@ -260,7 +261,7 @@ describe('FIN-021 — Operational Pricing Configuration Service & Entry Integrat
       expect(component.isExitCollectionMode).toBeTrue();
       expect(component.requiresEntrancePricingSchema).toBeFalse();
       expect(component.selectedPricingSchemaId).toBe('');
-      expect(registrationSpy.getEnterPriceSchemasForSelection).not.toHaveBeenCalled();
+      expect(registrationSpy.getEntranceTree).not.toHaveBeenCalled();
     });
 
     it('resolves Entrance Pricing (0) and only then loads entrance tariffs', () => {
@@ -269,7 +270,7 @@ describe('FIN-021 — Operational Pricing Configuration Service & Entry Integrat
       expect(component.operationalConfigStatus).toBe('Ready');
       expect(component.collectionPriceType).toBe(PriceType.Entry);
       expect(component.requiresEntrancePricingSchema).toBeTrue();
-      expect(registrationSpy.getEnterPriceSchemasForSelection).toHaveBeenCalledTimes(1);
+      expect(registrationSpy.getEntranceTree).toHaveBeenCalledTimes(1);
     });
 
     it('never defaults to Entrance Pricing on 401, 403 GateForbidden, 409 OperationalUnavailable, or timeout', () => {
@@ -297,7 +298,7 @@ describe('FIN-021 — Operational Pricing Configuration Service & Entry Integrat
         expect(component.collectionPriceType).toBeNull();
         expect(component.requiresEntrancePricingSchema).toBeFalse();
         expect(component.operationalConfigErrorKind).toBe(tc.expectedKind as any);
-        expect(registrationSpy.getEnterPriceSchemasForSelection).not.toHaveBeenCalled();
+        expect(registrationSpy.getEntranceTree).not.toHaveBeenCalled();
       }
     });
 

@@ -1,4 +1,8 @@
-import { Component, computed, effect, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ExitLeaf, PricingCatalog, PricingContractError, pricingLabel } from '../../Domain/Pricing/pricing-tree';
+import { PricingTree } from '../../Shared/pricing-tree/pricing-tree';
+import { AuthService } from '../../Services/Auth/auth-service';
+import { Component, computed, DestroyRef, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CdkDropList, CdkDrag, CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
@@ -22,12 +26,16 @@ export interface PickedExitTierItem extends RepeatedPricingDto {
 @Component({
   selector: 'app-visitor-component',
   standalone: true,
-  imports: [CommonModule, FormsModule, CdkDropList, CdkDrag],
+  imports: [PricingTree, CommonModule, FormsModule, CdkDropList, CdkDrag],
   templateUrl: './visitor-component.html',
   styleUrls: ['./visitor-component.css'],
 })
 export class VisitorComponent implements OnInit, OnDestroy {
   // ===== DI =====
+  private destroyRef = inject(DestroyRef);
+  private auth = inject(AuthService);
+  readonly canRead = this.auth.hasPermission('Read');
+  readonly canSave = this.auth.hasPermission('Create');
   private visitorServices = inject(VisitorServices);
   private toast = inject(ToastServices);
   private visitorTour = inject(VisitorTourService);
@@ -55,7 +63,7 @@ export class VisitorComponent implements OnInit, OnDestroy {
       price: 'السعر',
       type: 'النوع',
       total: 'عدد الساعات',
-      repeated: 'الفئة',
+      repeated: 'نوع التعريفة',
       yes: 'خروج',
       no: 'غير متوافق',
       hint_click_update: 'اضغط على أي شريحة لعرض تفاصيلها أو أضفها لترتيب الخروج.',
@@ -96,7 +104,7 @@ export class VisitorComponent implements OnInit, OnDestroy {
       price: 'Price',
       type: 'Duration',
       total: 'Hours',
-      repeated: 'Category',
+      repeated: 'Pricing Type',
       yes: 'Exit',
       no: 'Incompatible',
       hint_click_update: 'Click any tier to inspect its details or add it to the exit order.',
@@ -133,52 +141,50 @@ export class VisitorComponent implements OnInit, OnDestroy {
   loading = signal(false);
   saving = signal(false);
   error = signal<string | null>(null);
-  orderWarning = signal<string | null>(null);
-
-  allItems = signal<RepeatedPricingDto[]>([]);
+  orderLoading = signal(false);
+  orderError = signal(false);
+  catalog = signal<PricingCatalog<ExitLeaf> | null>(null);
   picked = signal<PickedExitTierItem[]>([]);
   active = signal<RepeatedPricingDto | null>(null);
   q = signal('');
-
   private uidCounter = 0;
 
-  // Filtered view of block (1)
-  filtered = computed(() => {
-    const term = this.q().trim().toLowerCase();
-    if (!term) return this.allItems();
-    return this.allItems().filter((i) =>
-      [i.name, String(i.price), i.totalHours ?? '', this.mapDuration(i.durationType)]
-        .join(' ')
-        .toLowerCase()
-        .includes(term),
-    );
+  readonly locked = computed(() => !this.canSave || !this.canRead || this.saving() ||
+    this.orderLoading() || this.orderError() || this.loading() || !this.catalog() || !!this.error());
+
+  readonly orderWarning = computed(() => {
+    const catalog = this.catalog();
+    const invalid = this.picked().some(item => item.pricingSchemeType !== PricingSchemeType.Exit ||
+      (catalog && !catalog.byId.has(item.id)));
+    return invalid ? this.t('incompatible_order_warning') : null;
   });
 
-  // ===== Lifecycle =====
+  readonly matches = computed(() => {
+    const term = this.q().trim().toLowerCase();
+    const catalog = this.catalog();
+    if (!term || !catalog) return null;
+    return new Set(catalog.leaves.filter(item =>
+      [this.label(item), item.price, item.totalHours, this.mapDuration(item.durationType)]
+        .join(' ').toLowerCase().includes(term),
+    ).map(item => item.id));
+  });
+
+  label(item: RepeatedPricingDto) {
+    const catalog = this.catalog();
+    const current = catalog?.byId.get(item.id);
+    return pricingLabel(current?.name ?? item.name,
+      current ? catalog?.parentById.get(item.id)?.name : item.categoryName);
+  }
+
   ngOnInit() {
     this.fetch();
     this.loadOrder();
-  }
-
-  constructor() {
-    effect(() => {
-      const a = this.active();
-      if (!a) return;
-      const stillExists =
-        this.allItems().some((x) => x.id === a.id) || this.picked().some((x) => x.id === a.id);
-      if (!stillExists) this.active.set(null);
-    });
   }
 
   // ===== Helpers =====
   private toPickedItem(item: RepeatedPricingDto): PickedExitTierItem {
     this.uidCounter += 1;
     return { ...item, _uid: `${item.id}_${this.uidCounter}` };
-  }
-
-  private refreshOrderWarning(items: PickedExitTierItem[]): void {
-    const hasInvalid = items.some((it) => it.pricingSchemeType !== PricingSchemeType.Exit);
-    this.orderWarning.set(hasInvalid ? this.t('incompatible_order_warning') : null);
   }
 
   mapDuration(d: number): string {
@@ -204,56 +210,52 @@ export class VisitorComponent implements OnInit, OnDestroy {
     return this.active()?.id === item.id;
   }
 
-  trackById(_: number, it: RepeatedPricingDto) {
-    return it.id;
-  }
-
   trackByUid(_: number, it: PickedExitTierItem) {
     return it._uid;
   }
 
   // ===== API =====
   fetch() {
+    if (!this.canRead || this.loading() || this.saving()) return;
     this.loading.set(true);
     this.error.set(null);
-
-    this.visitorServices.getRepeated().subscribe({
-      next: (res) => {
-        this.allItems.set(res ?? []);
+    this.visitorServices.getExitTree().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: catalog => {
+        this.catalog.set(catalog);
+        const active = this.active();
+        if (active) this.active.set(catalog.byId.get(active.id) ?? null);
+        this.picked.update(items => items.map(item => ({ ...item, ...catalog.byId.get(item.id) })));
         this.loading.set(false);
       },
-      error: (err) => {
+      error: err => {
         this.loading.set(false);
-        this.error.set(this.t('failed_load'));
-        this.toast.fromProblem(err);
+        this.error.set(err instanceof PricingContractError
+          ? err.localized(this.isRTL()) : this.t('failed_load'));
+        if (!(err instanceof PricingContractError)) this.toast.fromProblem(err);
       },
     });
   }
 
   loadOrder() {
-    this.loading.set(true);
-
-    this.visitorServices.getOrder().subscribe({
-      next: (order: RepeatedPricingDto[]) => {
-        const sorted = [...(order ?? [])].sort(
-          (a, b) => ((a?.count ?? 9999) as number) - ((b?.count ?? 9999) as number),
-        );
-
-        const pickedItems = sorted.map((item) => this.toPickedItem(item));
-        this.picked.set(pickedItems);
-        this.refreshOrderWarning(pickedItems);
-        this.loading.set(false);
+    if (!this.canRead || this.orderLoading()) return;
+    this.orderLoading.set(true);
+    this.orderError.set(false);
+    this.visitorServices.getOrder().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: order => {
+        const sorted = [...order].sort((a, b) => (a.count ?? Infinity) - (b.count ?? Infinity));
+        this.picked.set(sorted.map(item => this.toPickedItem(item)));
+        this.orderLoading.set(false);
       },
-      error: (err) => {
-        console.error(err);
-        this.loading.set(false);
+      error: err => {
+        this.orderLoading.set(false);
+        this.orderError.set(true);
         this.toast.fromProblem(err);
       },
     });
   }
 
   submitOrder() {
-    if (this.saving()) return;
+    if (this.locked()) return;
 
     const items = this.picked();
     if (items.length === 0) {
@@ -261,9 +263,7 @@ export class VisitorComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const hasIncompatible = items.some((p) => p.pricingSchemeType !== PricingSchemeType.Exit);
-    if (hasIncompatible) {
-      this.orderWarning.set(this.t('incompatible_order_warning'));
+    if (this.orderWarning()) {
       this.toast.warn(this.t('incompatible_order_warning'));
       return;
     }
@@ -274,7 +274,7 @@ export class VisitorComponent implements OnInit, OnDestroy {
     }));
 
     this.saving.set(true);
-    this.visitorServices.addOrder(orderSchema).subscribe({
+    this.visitorServices.addOrder(orderSchema).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (res) => {
         this.saving.set(false);
         this.toast.fromSuccess(res, this.t('order_added'));
@@ -293,7 +293,7 @@ export class VisitorComponent implements OnInit, OnDestroy {
           return;
         }
 
-        if (status === 422 || codes.includes('PricingScheme.Exit.Required')) {
+        if (status === 404 || status === 422 || codes.includes('PricingScheme.Exit.Required')) {
           // Refresh available Exit schemes to identify invalid selections while preserving unsaved order
           this.fetch();
         }
@@ -307,32 +307,32 @@ export class VisitorComponent implements OnInit, OnDestroy {
   }
 
   /** Allow adding the same Exit pricing tier at different positions */
-  addToPicked(item: RepeatedPricingDto) {
-    if (item.pricingSchemeType !== PricingSchemeType.Exit) return;
-    const next = [...this.picked(), this.toPickedItem(item)];
-    this.picked.set(next);
-    this.refreshOrderWarning(next);
+  addToPicked(id: string) {
+    const item = this.catalog()?.byId.get(id);
+    if (!item || this.locked()) return;
+    this.picked.update(items => [...items, this.toPickedItem(item)]);
     this.active.set(item);
   }
 
   removeFromPicked(item: PickedExitTierItem) {
+    if (this.locked()) return;
     const next = this.picked().filter((x) => x._uid !== item._uid);
     this.picked.set(next);
-    this.refreshOrderWarning(next);
     if (this.active()?.id === item.id && !next.some((x) => x.id === item.id)) {
       this.active.set(null);
     }
   }
 
   dropReorder(ev: CdkDragDrop<PickedExitTierItem[]>) {
+    if (this.locked()) return;
     const arr = [...this.picked()];
     moveItemInArray(arr, ev.previousIndex, ev.currentIndex);
     this.picked.set(arr);
   }
 
   clearPicked() {
+    if (this.locked()) return;
     this.picked.set([]);
-    this.orderWarning.set(null);
     this.active.set(null);
   }
 

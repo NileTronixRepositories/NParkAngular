@@ -1,3 +1,5 @@
+import { Observable, Subscription } from 'rxjs';
+import { AuthService } from '../../Services/Auth/auth-service';
 import { Component, DestroyRef, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, Validators, ReactiveFormsModule } from '@angular/forms';
@@ -8,13 +10,12 @@ import {
   DurationType,
   EnterPricingSchemaUpdateDto,
   ExitPricingSchemaAddDto,
-  ExitPricingSchemaUpdateDto,
+  PricingCategoryDto,
   PricingSchemaAddDto,
   PricingSchemaRow,
   PricingSchemaUpdateRequest,
   PricingSchemeType,
   SubscriptionPricingSchemaAddDto,
-  SubscriptionPricingSchemaUpdateDto,
 } from '../../Domain/Subscription-type/subscription-type.models';
 
 import { SubscriptionType } from '../../Services/subscription-type/subscription-type';
@@ -25,7 +26,7 @@ import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
 import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 
 type PricingFormShape = {
-  id: FormControl<string | null>;
+  categoryId: FormControl<string | null>;
   name: FormControl<string>;
   durationType: FormControl<DurationType>;
   startTime: FormControl<string | null>;
@@ -75,7 +76,19 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
       subtitle: 'إدارة تعريفات الدخول والاشتراكات وشرائح التحصيل عند الخروج',
       add: 'إضافة',
       edit: 'تعديل',
-      category_label: 'فئة التعريفة',
+      type_label: 'نوع التعريفة',
+      categories: 'إدارة الفئات',
+      parent: 'الفئة الرئيسية',
+      standalone: 'بدون فئة',
+      all_parents: 'جميع الفئات',
+      category_name: 'اسم الفئة',
+      children: 'عدد التعريفات',
+      no_categories: 'لا توجد فئات لهذا النوع.',
+      has_children: 'انقل التعريفات أو أزل ارتباطها قبل حذف الفئة.',
+      delete_category: 'هل تريد حذف هذه الفئة الفارغة؟',
+      category_error: 'تعذر تحميل الفئات.',
+      category_saved: 'تم تحديث الفئات.',
+      denied: 'لا تملك صلاحية العرض.',
       cat_all: 'الكل',
       cat_entrance: 'تعريفة التحصيل عند الدخول',
       cat_subscription: 'تعريفة الاشتراك',
@@ -84,8 +97,8 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
       badge_subscription: 'اشتراك',
       badge_exit: 'خروج',
       badge_unknown: 'غير محدد',
-      category_readonly_hint: 'لا يمكن تغيير فئة التعريفة أثناء التعديل. لإنشاء فئة أخرى أضف تعريفة جديدة.',
-      invalid_category_edit: 'فئة هذه التعريفة غير صالحة أو غير مدعومة للتعديل.',
+      type_readonly_hint: 'لا يمكن تغيير نوع التعريفة أثناء التعديل. لإنشاء نوع آخر أضف تعريفة جديدة.',
+      invalid_type_edit: 'نوع هذه التعريفة غير صالحة أو غير مدعومة للتعديل.',
       field_name: 'اسم التعريفة',
       name_placeholder_entrance: 'مثال: سيارة ملاكي / شاحنة',
       name_placeholder_subscription: 'مثال: اشتراك شهري / اشتراك سنوي',
@@ -115,7 +128,7 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
       search_placeholder: 'بحث بالاسم...',
       col_index: '#',
       col_name: 'الاسم',
-      col_category: 'الفئة',
+      col_type: 'النوع',
       col_details: 'المدة / الفترة',
       col_price: 'السعر',
       col_actions: 'إجراءات',
@@ -149,7 +162,19 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
       subtitle: 'Manage Entrance, Subscription, and Exit pricing schemes',
       add: 'Add',
       edit: 'Edit',
-      category_label: 'Pricing Category',
+      type_label: 'Pricing Type',
+      categories: 'Manage categories',
+      parent: 'Parent category',
+      standalone: 'Standalone',
+      all_parents: 'All categories',
+      category_name: 'Category name',
+      children: 'Schemes',
+      no_categories: 'No categories for this type.',
+      has_children: 'Move or detach all schemes before deleting a category.',
+      delete_category: 'Delete this empty category?',
+      category_error: 'Could not load categories.',
+      category_saved: 'Categories updated.',
+      denied: 'Read permission required.',
       cat_all: 'All Pricing Schemes',
       cat_entrance: 'Entrance Pricing',
       cat_subscription: 'Subscription Pricing',
@@ -158,9 +183,9 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
       badge_subscription: 'Subscription',
       badge_exit: 'Exit',
       badge_unknown: 'Unknown',
-      category_readonly_hint:
-        'Category cannot be changed while editing. Create a new scheme for another category.',
-      invalid_category_edit: 'This pricing scheme has an unsupported or missing category.',
+      type_readonly_hint:
+        'Pricing type cannot be changed while editing. Create a new scheme for another pricing type.',
+      invalid_type_edit: 'This pricing scheme has an unsupported or missing type.',
       field_name: 'Scheme Name',
       name_placeholder_entrance: 'e.g., Private Car / Truck',
       name_placeholder_subscription: 'e.g., Monthly Subscription / Annual Pass',
@@ -190,7 +215,7 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
       search_placeholder: 'Search by name...',
       col_index: '#',
       col_name: 'Name',
-      col_category: 'Category',
+      col_type: 'Type',
       col_details: 'Duration / Window',
       col_price: 'Price',
       col_actions: 'Actions',
@@ -230,6 +255,7 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
   isRTL = computed(() => this.i18n.isRTL());
 
   // ===== Paging & Server-side Filtering =====
+  readonly trackRow = (_: number, row: PricingSchemaRow) => row.id;
   page = signal(1);
   pageSize = signal(10);
   totalPages = signal(1);
@@ -242,15 +268,37 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
   saving = signal(false);
   rows = signal<PricingSchemaRow[]>([]);
   query = signal<string>('');
-  activeCategoryFilter = signal<PricingSchemeType | null>(null);
+  activeTypeFilter = signal<PricingSchemeType | null>(null);
 
-  selectedCategory = signal<PricingSchemeType>(PricingSchemeType.Entrance);
+  selectedType = signal<PricingSchemeType>(PricingSchemeType.Entrance);
   mobileSheetOpen = signal(false);
   private editingRowId = signal<string | null>(null);
   private listRequestSeq = 0;
+  private categoryRequest?: Subscription;
+  private initialParent: string | null = null;
+  private readonly auth = inject(AuthService);
+  readonly canRead = this.auth.hasPermission('Read');
+  readonly canCreate = this.auth.hasPermission('Create');
+  readonly canUpdate = this.auth.hasPermission('Update');
+  readonly canDelete = this.auth.hasPermission('Delete');
+  readonly types = [PricingSchemeType.Entrance, PricingSchemeType.Subscription, PricingSchemeType.Exit];
+  readonly categories = signal<PricingCategoryDto[]>([]);
+  readonly categoriesLoading = signal(false);
+  readonly categoryError = signal(false);
+  readonly parentFilter = signal('');
+  readonly managerType = signal(PricingSchemeType.Entrance);
+  readonly renaming = signal<string | null>(null);
+  readonly categoryName = new FormControl('', {
+    nonNullable: true, validators: [Validators.pattern(/\S/), Validators.required, Validators.maxLength(100)],
+  });
+  readonly filteredParents = computed(() => this.categories().filter(c =>
+    !this.activeTypeFilter() || c.pricingSchemeType === this.activeTypeFilter()));
+  readonly formParents = computed(() => this.categories().filter(c => c.pricingSchemeType === this.selectedType()));
+  readonly managedParents = computed(() => this.categories().filter(c => c.pricingSchemeType === this.managerType()));
+  readonly busy = computed(() => this.saving() || this.categoriesLoading() || this.categoryError());
 
   form = this.fb.group<PricingFormShape>({
-    id: this.fb.control<string | null>(null),
+    categoryId: this.fb.control<string | null>(null),
     name: this.fb.control<string>('', {
       nonNullable: true,
       validators: [Validators.required, Validators.minLength(2)],
@@ -267,14 +315,14 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
 
   // ===== Lifecycle =====
   ngOnInit(): void {
-    this.applyCategoryRules();
-    this.loadRows();
+    this.applyTypeRules();
+    this.refresh();
 
     this.form.controls.durationType.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
-        if (this.selectedCategory() === PricingSchemeType.Subscription) {
-          this.applyCategoryRules();
+        if (this.selectedType() === PricingSchemeType.Subscription) {
+          this.applyTypeRules();
         }
       });
   }
@@ -283,10 +331,64 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
     this.altaeriffaTourService.cancelTour();
   }
 
-  // ===== Category & Filter Controls =====
-  setCategoryFilter(category: PricingSchemeType | null): void {
-    if (this.activeCategoryFilter() === category) return;
-    this.activeCategoryFilter.set(category);
+  refresh(): void {
+    if (!this.canRead) return;
+    this.categoryRequest?.unsubscribe();
+    this.categoriesLoading.set(true);
+    this.categoryError.set(false);
+    this.categoryRequest = this.api.listCategories().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: categories => {
+        this.categories.set(categories);
+        this.categoriesLoading.set(false);
+        const exists = (id: string | null) => categories.some(c => c.id === id);
+        if (this.parentFilter() && this.parentFilter() !== 'standalone' && !exists(this.parentFilter())) {
+          this.setParentFilter('');
+        }
+        if (this.renaming() && !exists(this.renaming())) this.editCategory();
+        const selected = this.form.controls.categoryId.value;
+        if (selected && !exists(selected)) this.resetForm();
+      },
+      error: err => {
+        this.categoryError.set(true);
+        this.categoriesLoading.set(false);
+        this.toast.fromProblem(err);
+      },
+    });
+    this.loadRows();
+  }
+
+  editCategory(category?: PricingCategoryDto): void {
+    this.renaming.set(category?.id ?? null);
+    this.categoryName.reset(category?.name ?? '');
+  }
+
+  saveCategory(): void {
+    const id = this.renaming();
+    const pricingSchemeType = this.managerType();
+    if (!this.canRead || this.busy() || this.categoryName.invalid || !this.types.includes(pricingSchemeType) ||
+        !(id ? this.canUpdate : this.canCreate)) return;
+    const name = this.categoryName.value.trim();
+    this.write(id ? this.api.renameCategory({ id, name }) : this.api.createCategory({ name, pricingSchemeType }),
+      'category_saved', () => this.editCategory());
+  }
+
+  removeCategory(category: PricingCategoryDto): void {
+    if (!this.canRead || !this.canDelete || this.busy() || category.childrenCount !== 0 ||
+        !confirm(this.t('delete_category'))) return;
+    this.write(this.api.deleteCategory(category.id), 'category_saved', () => this.editCategory());
+  }
+
+  setParentFilter(id: string): void {
+    this.parentFilter.set(id);
+    this.page.set(1);
+    this.loadRows();
+  }
+
+  // ===== Pricing type & filters =====
+  setTypeFilter(type: PricingSchemeType | null): void {
+    if (this.activeTypeFilter() === type) return;
+    this.activeTypeFilter.set(type);
+    this.parentFilter.set('');
     this.page.set(1);
     this.loadRows();
   }
@@ -304,35 +406,36 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
     this.loadRows();
   }
 
-  selectCategory(category: PricingSchemeType): void {
+  selectType(type: PricingSchemeType): void {
     if (this.editingRowId()) return;
-    if (this.selectedCategory() === category) return;
+    if (this.selectedType() === type) return;
 
     const preservedName = this.form.controls.name.value;
-    this.selectedCategory.set(category);
+    this.selectedType.set(type);
 
-    // Clear incompatible fields on category switch
+    // Clear incompatible fields on type switch
     this.form.patchValue(
       {
+        categoryId: null,
         name: preservedName,
         price: null,
         durationType:
-          category === PricingSchemeType.Exit ? DurationType.Hours : DurationType.Days,
-        totalDays: category === PricingSchemeType.Subscription ? 30 : null,
-        totalHours: category === PricingSchemeType.Exit ? 1 : null,
-        startTime: category === PricingSchemeType.Subscription ? '00:00' : null,
-        endTime: category === PricingSchemeType.Subscription ? '23:59' : null,
+          type === PricingSchemeType.Exit ? DurationType.Hours : DurationType.Days,
+        totalDays: type === PricingSchemeType.Subscription ? 30 : null,
+        totalHours: type === PricingSchemeType.Exit ? 1 : null,
+        startTime: type === PricingSchemeType.Subscription ? '00:00' : null,
+        endTime: type === PricingSchemeType.Subscription ? '23:59' : null,
       },
       { emitEvent: false },
     );
 
     this.form.markAsUntouched();
-    this.applyCategoryRules();
+    this.applyTypeRules();
   }
 
-  openMobileSheet(category?: PricingSchemeType): void {
-    if (!this.editingRowId() && category) {
-      this.selectCategory(category);
+  openMobileSheet(type?: PricingSchemeType): void {
+    if (!this.editingRowId() && type) {
+      this.selectType(type);
     }
     this.mobileSheetOpen.set(true);
   }
@@ -346,16 +449,16 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
     return this.editingRowId();
   }
 
-  isEntranceCategory(): boolean {
-    return this.selectedCategory() === PricingSchemeType.Entrance;
+  isEntranceType(): boolean {
+    return this.selectedType() === PricingSchemeType.Entrance;
   }
 
-  isSubscriptionCategory(): boolean {
-    return this.selectedCategory() === PricingSchemeType.Subscription;
+  isSubscriptionType(): boolean {
+    return this.selectedType() === PricingSchemeType.Subscription;
   }
 
-  isExitCategory(): boolean {
-    return this.selectedCategory() === PricingSchemeType.Exit;
+  isExitType(): boolean {
+    return this.selectedType() === PricingSchemeType.Exit;
   }
 
   isDays(): boolean {
@@ -371,7 +474,7 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
   }
 
   setSubscriptionDuration(mode: DurationType): void {
-    if (!this.isSubscriptionCategory()) return;
+    if (!this.isSubscriptionType()) return;
     this.form.controls.durationType.setValue(mode, { emitEvent: true });
     if (mode === DurationType.Days && !this.form.controls.totalDays.value) {
       this.form.controls.totalDays.setValue(30, { emitEvent: false });
@@ -388,10 +491,10 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
         emitEvent: false,
       });
     }
-    this.applyCategoryRules();
+    this.applyTypeRules();
   }
 
-  categoryLabel(type: PricingSchemeType | null | undefined): string {
+  typeLabel(type: PricingSchemeType | null | undefined): string {
     switch (type) {
       case PricingSchemeType.Entrance:
         return this.t('badge_entrance');
@@ -404,7 +507,7 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
     }
   }
 
-  categoryFullLabel(type: PricingSchemeType): string {
+  typeFullLabel(type: PricingSchemeType): string {
     switch (type) {
       case PricingSchemeType.Entrance:
         return this.t('cat_entrance');
@@ -416,8 +519,8 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
   }
 
   namePlaceholder(): string {
-    if (this.isEntranceCategory()) return this.t('name_placeholder_entrance');
-    if (this.isExitCategory()) return this.t('name_placeholder_exit');
+    if (this.isEntranceType()) return this.t('name_placeholder_entrance');
+    if (this.isExitType()) return this.t('name_placeholder_exit');
     return this.t('name_placeholder_subscription');
   }
 
@@ -444,7 +547,7 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
   }
 
   isTimeWindowInvalid(): boolean {
-    if (!this.isSubscriptionCategory()) return false;
+    if (!this.isSubscriptionType()) return false;
     const start = this.toHms(this.form.controls.startTime.value);
     const end = this.toHms(this.form.controls.endTime.value);
     if (!start || !end) return true;
@@ -466,8 +569,8 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
   }
 
   // ===== Validation Rules =====
-  private applyCategoryRules(): void {
-    const cat = this.selectedCategory();
+  private applyTypeRules(): void {
+    const cat = this.selectedType();
     const dt = this.form.controls.durationType.value;
 
     this.form.controls.startTime.clearValidators();
@@ -515,12 +618,14 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
 
   // ===== CRUD =====
   loadRows(): void {
+    if (!this.canRead) return;
     const seq = ++this.listRequestSeq;
     this.loading.set(true);
     this.loadError.set(null);
 
     this.api
-      .list(this.page(), this.pageSize(), this.query(), this.activeCategoryFilter())
+      .list(this.page(), this.pageSize(), this.query(), this.activeTypeFilter(), this.parentFilter())
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
           if (seq !== this.listRequestSeq) return;
@@ -557,9 +662,10 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
 
   resetForm(): void {
     this.editingRowId.set(null);
-    const cat = this.selectedCategory();
+    this.initialParent = null;
+    const cat = this.selectedType();
     this.form.reset({
-      id: null,
+      categoryId: null,
       name: '',
       durationType: cat === PricingSchemeType.Exit ? DurationType.Hours : DurationType.Days,
       startTime: cat === PricingSchemeType.Subscription ? '00:00' : null,
@@ -569,161 +675,90 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
       totalDays: cat === PricingSchemeType.Subscription ? 30 : null,
     });
     this.mobileSheetOpen.set(false);
-    this.applyCategoryRules();
+    this.applyTypeRules();
   }
 
   cancelEdit(): void {
     this.resetForm();
   }
 
-  public normalizeId(obj: any): string | null {
-    const v = obj?.id ?? obj?.Id ?? obj?.pricingSchemaId ?? obj?.PricingSchemaId ?? null;
-    if (v === null || v === undefined) return null;
-    const s = String(v).trim();
-    return s.length ? s : null;
-  }
-
   edit(r: PricingSchemaRow): void {
+    if (!this.canUpdate || this.saving() || !r.id) return;
     if (!r.pricingSchemeType) {
-      this.toast.warn(this.t('invalid_category_edit'));
+      this.toast.warn(this.t('invalid_type_edit'));
       return;
     }
 
-    const id = this.normalizeId(r);
-    if (!id) return;
-
-    this.editingRowId.set(id);
-    this.selectedCategory.set(r.pricingSchemeType);
-
-    if (r.pricingSchemeType === PricingSchemeType.Entrance) {
-      this.form.setValue({
-        id,
-        name: r.name ?? '',
-        durationType: DurationType.Days,
-        startTime: null,
-        endTime: null,
-        price: r.price ?? null,
-        totalHours: null,
-        totalDays: null,
-      });
-    } else if (r.pricingSchemeType === PricingSchemeType.Exit) {
-      this.form.setValue({
-        id,
-        name: r.name ?? '',
-        durationType: DurationType.Hours,
-        startTime: null,
-        endTime: null,
-        price: r.price ?? null,
-        totalHours: r.totalHours ?? 1,
-        totalDays: null,
-      });
-    } else {
-      const dt = r.durationType ?? DurationType.Days;
-      this.form.setValue({
-        id,
-        name: r.name ?? '',
-        durationType: dt,
-        startTime: this.toHmForInput(r.startTime) || '00:00',
-        endTime: this.toHmForInput(r.endTime) || '23:59',
-        price: r.price ?? null,
-        totalHours: dt === DurationType.Hours ? (r.totalHours ?? 1) : null,
-        totalDays: dt === DurationType.Days ? (r.totalDays ?? 1) : null,
-      });
-    }
-
-    this.applyCategoryRules();
+    this.editingRowId.set(r.id);
+    this.selectedType.set(r.pricingSchemeType);
+    this.initialParent = r.categoryId ?? null;
+    const subscription = this.isSubscriptionType();
+    const durationType = subscription ? r.durationType :
+      this.isExitType() ? DurationType.Hours : DurationType.Days;
+    this.form.reset({
+      categoryId: this.initialParent,
+      name: r.name,
+      price: r.price,
+      durationType,
+      startTime: subscription ? this.toHmForInput(r.startTime) || '00:00' : null,
+      endTime: subscription ? this.toHmForInput(r.endTime) || '23:59' : null,
+      totalHours: durationType === DurationType.Hours ? r.totalHours ?? 1 : null,
+      totalDays: subscription && durationType === DurationType.Days ? r.totalDays ?? 1 : null,
+    }, { emitEvent: false });
+    this.applyTypeRules();
     this.mobileSheetOpen.set(true);
   }
 
   save(): void {
-    this.applyCategoryRules();
+    const id = this.editingRowId();
+    if (!this.canRead || this.busy() || !(id ? this.canUpdate : this.canCreate)) return;
+    this.applyTypeRules();
     this.form.markAllAsTouched();
-
     if (!this.validateCurrentForm()) return;
 
-    const isEdit = !!this.editingRowId();
-    const cat = this.selectedCategory();
-    const v = this.form.getRawValue();
-    this.saving.set(true);
+    const { categoryId, name, price } = this.form.getRawValue();
+    if (categoryId !== null && !this.formParents().some(c => c.id === categoryId)) return;
+    const assignment = categoryId === this.initialParent ? {} : { categoryId };
+    const request = id
+      ? this.api.update({ ...this.buildUpdateRequest(id), ...assignment })
+      : this.isEntranceType()
+        ? this.api.createEnterPriceSchema({ name: name.trim(), salary: Number(price), ...assignment })
+        : this.api.add({ ...this.buildAddDto(), ...assignment });
 
-    if (isEdit) {
-      const dto = this.buildUpdateRequest();
-      this.api.update(dto).subscribe({
-        next: (res) => {
-          this.saving.set(false);
-          this.resetForm();
-          this.loadRows();
-          this.toast.fromSuccess(res, this.t('updated_success'));
-        },
-        error: (err) => {
-          this.saving.set(false);
-          this.toast.fromProblem(err);
-        },
-      });
-      return;
-    }
-
-    if (cat === PricingSchemeType.Entrance) {
-      this.api
-        .createEnterPriceSchema({
-          name: (v.name ?? '').trim(),
-          salary: Number(v.price ?? 0),
-        })
-        .subscribe({
-          next: (res) => {
-            this.saving.set(false);
-            this.page.set(1);
-            this.resetForm();
-            this.loadRows();
-            this.toast.fromSuccess(res, this.t('added_success'));
-          },
-          error: (err) => {
-            this.saving.set(false);
-            this.toast.fromProblem(err);
-          },
-        });
-      return;
-    }
-
-    const dto = this.buildAddDto();
-    this.api.add(dto).subscribe({
-      next: (res) => {
-        this.saving.set(false);
-        this.page.set(1);
-        this.resetForm();
-        this.loadRows();
-        this.toast.fromSuccess(res, this.t('added_success'));
-      },
-      error: (err) => {
-        this.saving.set(false);
-        this.toast.fromProblem(err);
-      },
+    this.write(request, id ? 'updated_success' : 'added_success', () => {
+      if (!id) this.page.set(1);
+      this.resetForm();
     });
   }
 
   remove(r: PricingSchemaRow): void {
-    if (!confirm(this.t('confirm_delete'))) return;
-    const id = this.normalizeId(r);
-    if (!id) return;
+    if (!this.canRead || !this.canDelete || this.busy() || !r.id || !confirm(this.t('confirm_delete'))) return;
+    this.write(this.api.delete(r.id), 'deleted_success', () => {
+      if (this.editingRowId() === r.id) this.resetForm();
+      this.page.set(1);
+    });
+  }
 
-    this.api.delete(id).subscribe({
-      next: (res) => {
-        if (this.editingRowId() === id) {
-          this.resetForm();
-        }
-        this.page.set(1);
-        this.loadRows();
-        this.toast.fromSuccess(res, this.t('deleted_success'));
+  private write(request: Observable<unknown>, message: string, done: () => void): void {
+    this.saving.set(true);
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: result => {
+        this.saving.set(false);
+        done();
+        this.refresh();
+        this.toast.fromSuccess(result, this.t(message));
       },
-      error: (err) => {
+      error: err => {
+        this.saving.set(false);
         this.toast.fromProblem(err);
+        if (err.status === 404 || err.status === 409) this.refresh();
       },
     });
   }
 
   private validateCurrentForm(): boolean {
     const errors: string[] = [];
-    const cat = this.selectedCategory();
+    const cat = this.selectedType();
     const v = this.form.getRawValue();
 
     if (!v.name || v.name.trim().length < 2) {
@@ -771,7 +806,7 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
 
   private buildAddDto(): PricingSchemaAddDto {
     const v = this.form.getRawValue();
-    if (this.selectedCategory() === PricingSchemeType.Exit) {
+    if (this.selectedType() === PricingSchemeType.Exit) {
       return {
         name: v.name.trim(),
         pricingSchemeType: PricingSchemeType.Exit,
@@ -803,56 +838,12 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
     return dto;
   }
 
-  private buildUpdateRequest(): PricingSchemaUpdateRequest {
-    const id = this.editingRowId();
-    if (!id) {
-      throw new Error('Cannot update without a valid id');
-    }
-
-    const v = this.form.getRawValue();
-    const cat = this.selectedCategory();
-
-    if (cat === PricingSchemeType.Entrance) {
-      return {
-        id,
-        name: v.name.trim(),
-        price: Number(v.price ?? 0),
-        pricingSchemeType: PricingSchemeType.Entrance,
-        isEnterPriceSchema: true,
-      } satisfies EnterPricingSchemaUpdateDto;
-    }
-
-    if (cat === PricingSchemeType.Exit) {
-      return {
-        id,
-        name: v.name.trim(),
-        pricingSchemeType: PricingSchemeType.Exit,
-        durationType: DurationType.Hours,
-        totalHours: Number(v.totalHours ?? 1),
-        price: Number(v.price ?? 0),
-        isRepeated: true,
-        isEnterPriceSchema: false,
-      } satisfies ExitPricingSchemaUpdateDto;
-    }
-
-    const dto: SubscriptionPricingSchemaUpdateDto = {
-      id,
-      name: v.name.trim(),
-      pricingSchemeType: PricingSchemeType.Subscription,
-      durationType: v.durationType,
-      price: Number(v.price ?? 0),
-      startTime: this.toHms(v.startTime) ?? '00:00:00',
-      endTime: this.toHms(v.endTime) ?? '23:59:59',
-      isRepeated: false,
-      isEnterPriceSchema: false,
-    };
-
-    if (v.durationType === DurationType.Days) {
-      dto.totalDays = Number(v.totalDays ?? 1);
-    } else if (v.durationType === DurationType.Hours) {
-      dto.totalHours = Number(v.totalHours ?? 1);
-    }
-
-    return dto;
+  private buildUpdateRequest(id: string): PricingSchemaUpdateRequest {
+    if (!this.isEntranceType()) return { id, ...this.buildAddDto() };
+    const { name, price } = this.form.getRawValue();
+    return {
+      id, name: name.trim(), price: Number(price),
+      pricingSchemeType: PricingSchemeType.Entrance, isEnterPriceSchema: true,
+    } satisfies EnterPricingSchemaUpdateDto;
   }
 }

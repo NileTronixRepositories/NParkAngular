@@ -1,3 +1,4 @@
+import type { CurrentPricingClassification } from '../Pricing/pricing-tree';
 import { MembershipRevenueTotals } from '../Membership/membership-finance.models';
 
 export type { MembershipRevenueTotals } from '../Membership/membership-finance.models';
@@ -79,7 +80,7 @@ export interface TicketAdminDto {
   ticketInfo: string;
 }
 
-export interface MembershipBaseDto {
+export interface MembershipBaseDto extends CurrentPricingClassification {
   id: string;
   name: string;
   phone: string;

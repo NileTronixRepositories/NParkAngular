@@ -89,34 +89,15 @@
         </span>
       </div>
 
-      <div class="pricing-schema-grid" *ngIf="pricingSchemas.length; else noPricingSchemas">
-        <button
-          type="button"
-          class="pricing-schema-btn"
-          *ngFor="let schema of pricingSchemas; let i = index"
-          [ngClass]="'schema-tone-' + (i % 6)"
-          [class.selected]="selectedPricingSchemaId === schema.id"
-          [disabled]="pricingSchemasLoading || adding"
-          (click)="onPricingSchemaChange(schema.id)"
-        >
-          <div class="schema-top">
-            <span class="schema-dot"></span>
-            <span class="schema-name">{{ schema.name }}</span>
-          </div>
-          <div
-            class="schema-price mono"
-            *ngIf="schema.salary !== null && schema.salary !== undefined"
-          >
-            {{ schema.salary | number: '1.2-2' }}
-            <span class="schema-currency">{{ t('currency') }}</span>
-          </div>
-        </button>
-      </div>
+      <app-pricing-tree *ngIf="pricingCatalog?.leaves?.length && pricingCatalog as catalog; else noPricingSchemas"
+        [catalog]="catalog" [selectedId]="selectedPricingSchemaId"
+        [disabled]="pricingSchemasLoading || adding || lprMembershipStatus === 'checking'"
+        (selected)="onPricingSchemaChange($event)" />
 
       <ng-template #noPricingSchemas>
         <div
           *ngIf="!pricingSchemasLoading"
-          class="empty-pricing-state x-small text-muted border rounded-3 bg-light px-3 py-2 text-center d-flex flex-column gap-2 align-items-center"
+          class="x-small text-muted border rounded-3 bg-light px-3 py-2 text-center d-flex flex-column gap-2 align-items-center"
         >
           <div>
             <i class="fa-solid fa-tag me-1 opacity-50"></i>
@@ -140,8 +121,12 @@
       <!-- Finance V2: Single-click Collect & Create Ticket CTA (displays authoritative tariff amount) -->
       <div
         class="mt-2 p-2 border rounded-3 bg-light d-flex flex-column gap-2"
-        *ngIf="selectedPricingSchema as activeSchema"
+        *ngIf="selectedPricingSchema"
       >
+        <div class="d-flex justify-content-between align-items-center x-small gap-2">
+          <span class="text-muted">{{ t('pricing_schema') }}</span>
+          <bdi class="fw-semibold text-navy text-truncate">{{ selectedPricingLabel }}</bdi>
+        </div>
         <div class="d-flex justify-content-between align-items-center x-small">
           <span class="text-muted">{{ t('selected_tariff_due') }}</span>
           <strong class="mono text-navy" dir="ltr">

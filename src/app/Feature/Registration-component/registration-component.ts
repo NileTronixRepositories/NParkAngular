@@ -1,3 +1,5 @@
+import { PricingCatalog, PricingContractError, currentPlanLabel, pricingLabel } from '../../Domain/Pricing/pricing-tree';
+import { PricingTree } from '../../Shared/pricing-tree/pricing-tree';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectorRef,
@@ -69,6 +71,7 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
   selector: 'app-registration-component',
   standalone: true,
   imports: [
+    PricingTree,
     CommonModule,
     ReactiveFormsModule,
     TranslatePipePipe,
@@ -428,7 +431,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   previewOpen = signal(false);
   currentPreview = signal<DocumentItem | null>(null);
 
-  schemas = signal<SubscriptionPlan[]>([]);
+  catalog = signal<PricingCatalog<SubscriptionPlan> | null>(null);
   loadingSchemas = signal(false);
   schemasError = signal<string | null>(null);
 
@@ -488,7 +491,13 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   selectedPlan = computed<SubscriptionPlan | null>(() => {
     const id = this.selectedPlanId();
     if (!id) return null;
-    return this.schemas().find((s) => s.id === id) ?? null;
+    return this.catalog()?.byId.get(id) ?? null;
+  });
+
+  selectedPlanLabel = computed<string>(() => {
+    const plan = this.selectedPlan();
+    if (!plan) return '';
+    return pricingLabel(plan.name, this.catalog()?.parentById.get(plan.id)?.name);
   });
 
   isFreeSelectedPlan = computed(() => {
@@ -506,7 +515,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   canSubmitCreate = computed(() => {
     if (this.isEditing() || !this.canCreate) return false;
-    if (this.saving() || this.isCreateFrozen()) return false;
+    if (this.saving() || this.isCreateFrozen() || this.loadingSchemas()) return false;
     if (!this.formValid()) return false;
     const plan = this.selectedPlan();
     if (!plan) return false;
@@ -626,7 +635,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   private onSelectedPlanChanged(planId: string | null): void {
     if (this.isEditing() || this.isCreateFrozen()) return;
-    const plan = planId ? this.schemas().find((s) => s.id === planId) ?? null : null;
+    const plan = planId ? this.catalog()?.byId.get(planId) ?? null : null;
     this.lastSelectedPlanQuoteKey = plan ? this.buildPlanQuoteKey(plan) : null;
     // Always reset payment confirmation whenever selected plan changes
     this.paymentConfirmed.set(false);
@@ -699,19 +708,28 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   // ===== Data =====
+  selectPlan(id: string) {
+    if (this.isEditing() || this.isCreateFrozen() || this.loadingSchemas() ||
+        !this.catalog()?.byId.has(id) || this.selectedPlanId() === id) return;
+    const control = this.form.controls['pricingSchemaId'];
+    control.setValue(id);
+    control.markAsTouched();
+    control.markAsDirty();
+  }
+
   loadPricingSchemas() {
+    if (this.loadingSchemas()) return;
     this.loadingSchemas.set(true);
     this.schemasError.set(null);
-    this.svc.getAll().subscribe({
-      next: (list) => {
-        const compatible = list ?? [];
-        this.schemas.set(compatible);
+    this.hubSubscriptions.add(this.svc.getSubscriptionTree().subscribe({
+      next: (catalog) => {
+        this.catalog.set(catalog);
         this.loadingSchemas.set(false);
 
         // If a selected plan's price or duration changed after refresh, reset payment confirmation
         const currentId = this.selectedPlanId();
         if (!this.isEditing() && !this.isCreateFrozen() && currentId) {
-          const updated = compatible.find((s) => s.id === currentId);
+          const updated = catalog.byId.get(currentId);
           if (!updated) {
             this.form.get('pricingSchemaId')?.setValue(null);
             this.paymentConfirmed.set(false);
@@ -725,13 +743,13 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         }
       },
       error: (err) => {
-        console.error(err);
-        this.schemas.set([]);
-        this.schemasError.set(this.t('schemasLoadFailed'));
-        this.toast.fromProblem(err);
+        this.catalog.set(null);
+        this.schemasError.set(err instanceof PricingContractError
+          ? err.localized(this.lang.isRTL()) : this.t('schemasLoadFailed'));
+        if (!(err instanceof PricingContractError)) this.toast.fromProblem(err);
         this.loadingSchemas.set(false);
       },
-    });
+    }));
   }
 
   load() {
@@ -943,7 +961,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       return;
     }
 
-    if (this.isCreateFrozen()) return;
+    if (this.isCreateFrozen() || this.loadingSchemas()) return;
 
     this.form.markAllAsTouched();
     this.form.get('plate')?.markAllAsTouched();
@@ -1272,9 +1290,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   // ===== Presentation Helpers =====
   planNameForRow(row: ParkingMembershipDto): string {
-    if (row.pricingSchemeName) return row.pricingSchemeName;
-    const match = this.schemas().find((s) => s.id === row.pricingSchemeId);
-    return match?.name || row.pricingSchemeId || '—';
+    return currentPlanLabel(row, this.catalog());
   }
 
   isMembershipExpired(row: ParkingMembershipDto): boolean {

@@ -8,7 +8,26 @@ export enum DurationType {
   Year = 3,
 }
 
-export interface SubscriptionPricingSchemaAddDto {
+export interface PricingCategoryDto {
+  id: string;
+  name: string;
+  pricingSchemeType: PricingSchemeType;
+  childrenCount: number;
+}
+
+export type CreatePricingCategoryRequest = Pick<PricingCategoryDto, 'name' | 'pricingSchemeType'>;
+export type UpdatePricingCategoryRequest = Pick<PricingCategoryDto, 'id' | 'name'>;
+
+export interface CategoryAssignment {
+  categoryId?: string | null;
+}
+
+export interface PricingClassification {
+  categoryId: string | null;
+  categoryName: string | null;
+}
+
+export interface SubscriptionPricingSchemaAddDto extends CategoryAssignment {
   name: string;
   pricingSchemeType: PricingSchemeType.Subscription;
   durationType: DurationType;
@@ -21,7 +40,7 @@ export interface SubscriptionPricingSchemaAddDto {
   isEnterPriceSchema?: false;
 }
 
-export interface ExitPricingSchemaAddDto {
+export interface ExitPricingSchemaAddDto extends CategoryAssignment {
   name: string;
   pricingSchemeType: PricingSchemeType.Exit;
   durationType: DurationType.Hours;
@@ -33,7 +52,7 @@ export interface ExitPricingSchemaAddDto {
 
 export type PricingSchemaAddDto = SubscriptionPricingSchemaAddDto | ExitPricingSchemaAddDto;
 
-export interface EnterPricingSchemaUpdateDto {
+export interface EnterPricingSchemaUpdateDto extends CategoryAssignment {
   id: string;
   name: string;
   price: number;
@@ -58,7 +77,7 @@ export type PricingSchemaUpdateRequest =
   | SubscriptionPricingSchemaUpdateDto
   | ExitPricingSchemaUpdateDto;
 
-export interface PricingSchemaRow {
+export interface PricingSchemaRow extends Partial<PricingClassification> {
   id: string;
   name: string;
   pricingSchemeType: PricingSchemeType | null;
@@ -72,12 +91,12 @@ export interface PricingSchemaRow {
   isEnterPriceSchema: boolean;
 }
 
-export interface CreateEnterPricingSchemaRequest {
+export interface CreateEnterPricingSchemaRequest extends CategoryAssignment {
   name: string;
   salary: number;
 }
 
-export interface CreateEnterPricingSchemaResponse {
+export interface CreateEnterPricingSchemaResponse extends Partial<PricingClassification> {
   id: string;
   name: string;
   salary: number;

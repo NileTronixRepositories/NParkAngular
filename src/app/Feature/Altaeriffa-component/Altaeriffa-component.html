@@ -21,7 +21,7 @@
     <div class="header-actions">
       <button
         type="button"
-        class="mobile-add-btn"
+        class="mobile-add-btn" *ngIf="canCreate"
         (click)="openMobileSheet(PricingSchemeType.Entrance)"
       >
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
@@ -39,11 +39,12 @@
     </div>
   </header>
 
+  <ng-template #denied><div role="alert" class="alert alert-danger">{{ t('denied') }}</div></ng-template>
   <!-- Main Responsive Split Layout (65% Table / 35% Sticky Form) -->
-  <div class="pricing-grid">
+  <div class="pricing-grid" *ngIf="canRead; else denied">
     <!-- Table / List Section -->
     <section class="pricing-list-panel subscription-table-card">
-      <!-- Toolbar: Title + Search + Server-side Category Filter Chips -->
+      <!-- Toolbar: Title + Search + Server-side Type Filter Chips -->
       <div class="list-toolbar">
         <div class="list-toolbar__top">
           <div class="list-heading">
@@ -73,21 +74,80 @@
           </div>
         </div>
 
-        <!-- Server-side Category Filter Chips -->
-        <div class="filter-chips" role="group" [attr.aria-label]="t('col_category')">
+        <details class="border rounded-3 p-2">
+          <summary class="fw-semibold">{{ t('categories') }}</summary>
+          <form class="d-flex flex-wrap align-items-center gap-2 my-2" (submit)="$event.preventDefault(); saveCategory()">
+            <select #type class="form-select form-select-sm w-auto" [attr.aria-label]="t('type_label')"
+              [value]="managerType()" [disabled]="!!renaming() || saving()" (change)="managerType.set(+type.value)">
+              @for (item of types; track item) {
+                <option [value]="item">{{ typeLabel(item) }}</option>
+              }
+            </select>
+            @if (renaming() || canCreate) {
+              <input class="form-control form-control-sm w-auto flex-grow-1" maxlength="100" required
+                [formControl]="categoryName" [placeholder]="t('category_name')" [attr.aria-label]="t('category_name')" />
+              <button class="btn btn-primary btn-sm" type="submit" [disabled]="busy() || categoryName.invalid">
+                {{ t(renaming() ? 'save' : 'add') }}
+              </button>
+              @if (renaming()) {
+                <button type="button" class="btn btn-light btn-sm" [disabled]="saving()" (click)="editCategory()">
+                  {{ t('reset') }}
+                </button>
+              }
+            }
+          </form>
+          @if (!categoryError() && !categoriesLoading()) {
+            @for (category of managedParents(); track category.id) {
+              <div class="d-flex align-items-center flex-wrap gap-2 border-top py-2">
+                <bdi class="text-break flex-grow-1">{{ category.name }}</bdi>
+                <span class="badge text-bg-light">{{ t('children') }} · {{ category.childrenCount }}</span>
+                @if (canUpdate) {
+                  <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="busy()"
+                    [attr.aria-label]="t('edit') + ' ' + category.name"
+                    (click)="editCategory(category)">{{ t('edit') }}</button>
+                }
+                @if (canDelete) {
+                  <button type="button" class="btn btn-sm btn-outline-danger"
+                    [disabled]="busy() || category.childrenCount !== 0"
+                    [title]="category.childrenCount !== 0 ? t('has_children') : t('delete_action')"
+                    [attr.aria-label]="(category.childrenCount !== 0 ? t('has_children') : t('delete_action')) + ' ' + category.name"
+                    (click)="removeCategory(category)">
+                    {{ t('delete_action') }}
+                  </button>
+                }
+              </div>
+            } @empty {
+              <div class="text-muted small">{{ t('no_categories') }}</div>
+            }
+            @if (canDelete && managedParents().length) {
+              <small class="text-muted">{{ t('has_children') }}</small>
+            }
+          }
+        </details>
+        @if (categoryError()) {
+          <div role="alert" class="text-danger">
+            {{ t('category_error') }}
+            <button type="button" class="btn btn-link btn-sm" (click)="refresh()">{{ t('retry') }}</button>
+          </div>
+        } @else if (categoriesLoading()) {
+          <span role="status">{{ t('loading') }}</span>
+        }
+
+
+        <div class="filter-chips" role="group" [attr.aria-label]="t('col_type')">
           <button
             type="button"
             class="filter-chip"
-            [class.is-active]="activeCategoryFilter() === null"
-            (click)="setCategoryFilter(null)"
+            [class.is-active]="activeTypeFilter() === null"
+            (click)="setTypeFilter(null)"
           >
             {{ t('cat_all') }}
           </button>
           <button
             type="button"
             class="filter-chip"
-            [class.is-active]="activeCategoryFilter() === PricingSchemeType.Entrance"
-            (click)="setCategoryFilter(PricingSchemeType.Entrance)"
+            [class.is-active]="activeTypeFilter() === PricingSchemeType.Entrance"
+            (click)="setTypeFilter(PricingSchemeType.Entrance)"
           >
             <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
             {{ t('cat_entrance') }}
@@ -95,8 +155,8 @@
           <button
             type="button"
             class="filter-chip"
-            [class.is-active]="activeCategoryFilter() === PricingSchemeType.Subscription"
-            (click)="setCategoryFilter(PricingSchemeType.Subscription)"
+            [class.is-active]="activeTypeFilter() === PricingSchemeType.Subscription"
+            (click)="setTypeFilter(PricingSchemeType.Subscription)"
           >
             <i class="fa-regular fa-id-card" aria-hidden="true"></i>
             {{ t('cat_subscription') }}
@@ -104,12 +164,20 @@
           <button
             type="button"
             class="filter-chip"
-            [class.is-active]="activeCategoryFilter() === PricingSchemeType.Exit"
-            (click)="setCategoryFilter(PricingSchemeType.Exit)"
+            [class.is-active]="activeTypeFilter() === PricingSchemeType.Exit"
+            (click)="setTypeFilter(PricingSchemeType.Exit)"
           >
             <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
             {{ t('cat_exit') }}
           </button>
+          <select #parent class="form-select form-select-sm w-auto mw-100" [attr.aria-label]="t('parent')"
+            [disabled]="busy()" [value]="parentFilter()" (change)="setParentFilter(parent.value)">
+            <option value="">{{ t('all_parents') }}</option>
+            <option value="standalone">{{ t('standalone') }}</option>
+            @for (category of filteredParents(); track category.id) {
+              <option [value]="category.id">{{ typeLabel(category.pricingSchemeType) }} / {{ category.name }}</option>
+            }
+          </select>
         </div>
       </div>
 
@@ -135,7 +203,8 @@
             <tr>
               <th class="col-index">{{ t('col_index') }}</th>
               <th>{{ t('col_name') }}</th>
-              <th>{{ t('col_category') }}</th>
+              <th>{{ t('col_type') }}</th>
+              <th>{{ t('parent') }}</th>
               <th>{{ t('col_details') }}</th>
               <th>{{ t('col_price') }}</th>
               <th class="col-actions">{{ t('col_actions') }}</th>
@@ -143,8 +212,8 @@
           </thead>
           <tbody>
             <tr
-              *ngFor="let r of rows(); let i = index"
-              [class.is-editing]="editingId() && normalizeId(r) === editingId()"
+              *ngFor="let r of rows(); let i = index; trackBy: trackRow"
+              [class.is-editing]="editingId() && r.id === editingId()"
             >
               <td class="col-index num-cell" dir="ltr">
                 {{ (page() - 1) * pageSize() + (i + 1) }}
@@ -160,10 +229,11 @@
                     "
                     [class.type-badge--exit]="r.pricingSchemeType === PricingSchemeType.Exit"
                   >
-                    {{ categoryLabel(r.pricingSchemeType) }}
+                    {{ typeLabel(r.pricingSchemeType) }}
                   </span>
                 </div>
               </td>
+              <td>{{ r.categoryName || t('standalone') }}</td>
               <td class="window-cell num-cell" dir="ltr">
                 {{ rowDetailsLabel(r) }}
               </td>
@@ -178,7 +248,7 @@
                     type="button"
                     class="action-btn action-btn--edit"
                     (click)="edit(r)"
-                    [disabled]="!r.pricingSchemeType"
+                    [disabled]="!canUpdate || busy() || !r.pricingSchemeType"
                     [title]="t('edit_action')"
                   >
                     <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
@@ -188,7 +258,7 @@
                     type="button"
                     class="action-btn action-btn--delete"
                     (click)="remove(r)"
-                    [disabled]="!normalizeId(r)"
+                    [disabled]="!canDelete || busy() || !r.id"
                     [title]="t('delete_action')"
                   >
                     <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
@@ -198,7 +268,7 @@
             </tr>
 
             <tr *ngIf="!rows().length">
-              <td colspan="6" class="empty-row">
+              <td colspan="7" class="empty-row">
                 <i class="fa-solid fa-inbox empty-row__icon" aria-hidden="true"></i>
                 <p>{{ t('empty_search') }}</p>
               </td>
@@ -211,12 +281,13 @@
       <div class="mobile-cards-list" *ngIf="!loading() && !loadError()">
         <article
           class="mobile-scheme-card"
-          *ngFor="let r of rows()"
-          [class.is-editing]="editingId() && normalizeId(r) === editingId()"
+          *ngFor="let r of rows(); trackBy: trackRow"
+          [class.is-editing]="editingId() && r.id === editingId()"
         >
           <div class="mobile-scheme-card__top">
             <div>
               <h3 class="mobile-scheme-card__name">{{ r.name }}</h3>
+              <small>{{ r.categoryName || t('standalone') }}</small>
               <div class="type-badges">
                 <span
                   class="type-badge"
@@ -226,7 +297,7 @@
                   "
                   [class.type-badge--exit]="r.pricingSchemeType === PricingSchemeType.Exit"
                 >
-                  {{ categoryLabel(r.pricingSchemeType) }}
+                  {{ typeLabel(r.pricingSchemeType) }}
                 </span>
               </div>
             </div>
@@ -244,7 +315,7 @@
               <button
                 type="button"
                 class="action-btn action-btn--edit"
-                [disabled]="!r.pricingSchemeType"
+                [disabled]="!canUpdate || busy() || !r.pricingSchemeType"
                 (click)="edit(r)"
               >
                 <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
@@ -254,7 +325,7 @@
                 type="button"
                 class="action-btn action-btn--delete"
                 (click)="remove(r)"
-                [disabled]="!normalizeId(r)"
+                [disabled]="!canDelete || busy() || !r.id"
                 [attr.aria-label]="t('delete_action')"
               >
                 <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
@@ -314,15 +385,15 @@
       [class.is-mobile-open]="mobileSheetOpen()"
     >
       <div class="form-panel-header">
-        <div class="form-tabs form-tabs--three" role="tablist" [attr.aria-label]="t('category_label')">
+        <div class="form-tabs" role="tablist" [attr.aria-label]="t('type_label')">
           <button
             type="button"
             role="tab"
             class="form-tab subscription-enter-price-card"
-            [class.is-active]="isEntranceCategory()"
-            [attr.aria-selected]="isEntranceCategory()"
+            [class.is-active]="isEntranceType()"
+            [attr.aria-selected]="isEntranceType()"
             [disabled]="!!editingId()"
-            (click)="selectCategory(PricingSchemeType.Entrance)"
+            (click)="selectType(PricingSchemeType.Entrance)"
           >
             <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
             <span>{{ t('badge_entrance') }}</span>
@@ -332,10 +403,10 @@
             type="button"
             role="tab"
             class="form-tab"
-            [class.is-active]="isSubscriptionCategory()"
-            [attr.aria-selected]="isSubscriptionCategory()"
+            [class.is-active]="isSubscriptionType()"
+            [attr.aria-selected]="isSubscriptionType()"
             [disabled]="!!editingId()"
-            (click)="selectCategory(PricingSchemeType.Subscription)"
+            (click)="selectType(PricingSchemeType.Subscription)"
           >
             <i class="fa-regular fa-id-card" aria-hidden="true"></i>
             <span>{{ t('badge_subscription') }}</span>
@@ -345,10 +416,10 @@
             type="button"
             role="tab"
             class="form-tab"
-            [class.is-active]="isExitCategory()"
-            [attr.aria-selected]="isExitCategory()"
+            [class.is-active]="isExitType()"
+            [attr.aria-selected]="isExitType()"
             [disabled]="!!editingId()"
-            (click)="selectCategory(PricingSchemeType.Exit)"
+            (click)="selectType(PricingSchemeType.Exit)"
           >
             <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
             <span>{{ t('badge_exit') }}</span>
@@ -365,29 +436,38 @@
         </button>
       </div>
 
-      <!-- Editing Banner (Read-only Category) -->
+      <!-- Editing Banner (Read-only Type) -->
       <div class="edit-banner" *ngIf="editingId()">
         <div>
           <div>
             <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
-            {{ t('edit') }} — <strong>{{ categoryFullLabel(selectedCategory()) }}</strong>
+            {{ t('edit') }} — <strong>{{ typeFullLabel(selectedType()) }}</strong>
           </div>
-          <small class="d-block opacity-75 mt-1">{{ t('category_readonly_hint') }}</small>
+          <small class="d-block opacity-75 mt-1">{{ t('type_readonly_hint') }}</small>
         </div>
         <button type="button" class="edit-banner__cancel" (click)="cancelEdit()">
           {{ t('reset') }}
         </button>
       </div>
 
-      <!-- Category-Specific Form -->
+      <!-- Type-Specific Form -->
       <div class="form-body" [formGroup]="form">
         <p class="enter-hint">
           <i class="fa-solid fa-tag" aria-hidden="true"></i>
-          <span>{{ categoryFullLabel(selectedCategory()) }}</span>
+          <span>{{ typeFullLabel(selectedType()) }}</span>
         </p>
 
         <div class="form-grid-fields">
-          <!-- Name (All Categories) -->
+          <div class="field-group field-group--full">
+            <label class="field-label" for="scheme-parent">{{ t('parent') }}</label>
+            <select class="field-input" id="scheme-parent" formControlName="categoryId">
+              <option [ngValue]="null">{{ t('standalone') }}</option>
+              @for (category of formParents(); track category.id) {
+                <option [ngValue]="category.id">{{ category.name }}</option>
+              }
+            </select>
+          </div>
+
           <div class="field-group field-group--full">
             <label class="field-label" for="scheme-name">{{ t('field_name') }}</label>
             <input
@@ -406,7 +486,7 @@
           </div>
 
           <!-- Subscription: Duration Type -->
-          <div class="field-group field-group--full" *ngIf="isSubscriptionCategory()">
+          <div class="field-group field-group--full" *ngIf="isSubscriptionType()">
             <label class="field-label">{{ t('duration_type') }}</label>
             <div class="duration-segmented subscription-duration-toggle" role="group">
               <button
@@ -440,7 +520,7 @@
           </div>
 
           <!-- Subscription: Total Days (Days only) -->
-          <div class="field-group" *ngIf="isSubscriptionCategory() && isDays()">
+          <div class="field-group" *ngIf="isSubscriptionType() && isDays()">
             <label class="field-label" for="scheme-days">{{ t('total_days') }}</label>
             <div class="input-with-unit">
               <input
@@ -465,7 +545,7 @@
           </div>
 
           <!-- Subscription (Hours) OR Exit (Fixed Hours): Total Hours -->
-          <div class="field-group" *ngIf="(isSubscriptionCategory() && isHours()) || isExitCategory()">
+          <div class="field-group" *ngIf="(isSubscriptionType() && isHours()) || isExitType()">
             <label class="field-label" for="scheme-hours">{{ t('total_hours') }}</label>
             <div class="input-with-unit">
               <input
@@ -489,13 +569,13 @@
             </div>
           </div>
 
-          <!-- Price (All Categories) -->
+          <!-- Price (All Types) -->
           <div
             class="field-group subscription-price-field"
-            [class.field-group--full]="isEntranceCategory() || (isSubscriptionCategory() && isYear())"
+            [class.field-group--full]="isEntranceType() || (isSubscriptionType() && isYear())"
           >
             <label class="field-label" for="scheme-price">
-              {{ isEntranceCategory() ? t('entrance_price_label') : t('price_label') }}
+              {{ isEntranceType() ? t('entrance_price_label') : t('price_label') }}
             </label>
             <div class="input-with-unit">
               <input
@@ -504,7 +584,7 @@
                 class="field-input field-input--bare"
                 dir="ltr"
                 formControlName="price"
-                [min]="isEntranceCategory() ? 0.01 : 0"
+                [min]="isEntranceType() ? 0.01 : 0"
                 step="0.01"
                 placeholder="0.00"
               />
@@ -516,7 +596,7 @@
             >
               <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
               <span>{{
-                isEntranceCategory() ? t('entrance_price_required') : t('price_required')
+                isEntranceType() ? t('entrance_price_required') : t('price_required')
               }}</span>
             </div>
           </div>
@@ -524,7 +604,7 @@
           <!-- Subscription: Required Time Window -->
           <div
             class="field-group field-group--full subscription-time-window"
-            *ngIf="isSubscriptionCategory()"
+            *ngIf="isSubscriptionType()"
           >
             <div class="time-grid">
               <div class="field-group">
@@ -562,7 +642,7 @@
         </div>
 
         <div class="form-actions subscription-form-actions">
-          <button type="button" class="primary-btn" (click)="save()" [disabled]="saving()">
+          <button type="button" class="primary-btn" (click)="save()" [disabled]="busy() || !(editingId() ? canUpdate : canCreate)">
             <ng-container *ngIf="!saving()">
               <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
               <span>{{ editingId() ? t('edit') : t('save') }}</span>
