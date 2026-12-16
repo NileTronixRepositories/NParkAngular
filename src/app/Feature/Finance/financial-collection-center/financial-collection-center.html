@@ -38,6 +38,8 @@
     [canReadMemberships]="canReadMemberships"
     [userDirectory]="userDirectory()"
     [gateDirectory]="gateDirectory()"
+    [receiptPrinterName]="receiptPrinterName()"
+    [autoPrintReceipt]="!!receiptPrinterName()"
     (reauthRequired)="onReauthRequired()"
   ></app-parking-settlement-panel>
 </div>

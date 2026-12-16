@@ -3551,6 +3551,14 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.openSupervisorCollectModal();
   }
 
+  get settlementReceiptPrinterName(): string | null {
+    return (
+      this.gateConnectionInfo?.receiptPrinterName?.trim() ||
+      environment.receiptPrinterName?.trim() ||
+      null
+    );
+  }
+
   openFinanceV2SettlementModal(): void {
     this.showSupervisorCollectModal = false;
     this.showFinanceV2SettlementModal = true;

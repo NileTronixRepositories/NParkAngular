@@ -45,6 +45,8 @@ import { I18N_DICT } from '../../../Services/i18n/i18n.tokens';
 import { TranslatePipePipe } from '../../../Services/i18n/translate-pipe-pipe';
 import { ErrorExtractorService } from '../../../Services/Shared/error-extractor.service';
 import { ToastServices } from '../../../Services/Toster/toast-services';
+import { TicketPrintService } from '../../../Services/Print/ticket-print.service';
+import { GateType } from '../../../Domain/Auth/auth.models';
 import {
   formatBusinessDate,
   formatUtcInCairo,
@@ -74,6 +76,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   private readonly auth = inject(AuthService);
   private readonly errorExtractor = inject(ErrorExtractorService);
   private readonly toast = inject(ToastServices);
+  private readonly ticketPrint = inject(TicketPrintService);
 
   /** Optional temporary supervisor JWT (when launched from Entry/Exit gate modal without touching cashier auth). */
   @Input() supervisorToken: string | null = null;
@@ -89,6 +92,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   @Input() canReadMemberships = false;
   @Input() userDirectory: ReadonlyMap<string, string> = new Map();
   @Input() gateDirectory: ReadonlyMap<string, string> = new Map();
+  @Input() receiptPrinterName: string | null = null;
+  @Input() printReceiptEnabled = true;
+  @Input() autoPrintReceipt = false;
 
   @Output() receiptConfirmed = new EventEmitter<ParkingSettlementReceipt>();
   @Output() reauthRequired = new EventEmitter<void>();
@@ -165,6 +171,10 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   recoveryInfoMessage = signal<string | null>(null);
   confirmedReceipt = signal<ParkingSettlementReceipt | null>(null);
   showReceiptModal = signal(false);
+  receiptPrintState = signal<
+    'idle' | 'printing' | 'printed' | 'failed' | 'unknown' | 'missing_printer'
+  >('idle');
+  receiptPrintMessage = signal<string | null>(null);
 
   // ==================== HISTORY TAB (WP I) ====================
   historyLoading = signal(false);
@@ -226,6 +236,8 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   private previewSub?: Subscription;
   private historySub?: Subscription;
   private detailSub?: Subscription;
+  private printSub?: Subscription;
+  private autoPrintedSettlementIds = new Set<string>();
 
   // ==================== COMPUTED HELPERS ====================
 
@@ -311,6 +323,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     this.activeContextVersion++;
     this.confirmationSub?.unsubscribe();
     this.statusSub?.unsubscribe();
+    this.printSub?.unsubscribe();
     this.supervisorToken = null;
     this.cancelInFlightReads();
     if (this.quickCopyTimer) {
@@ -328,6 +341,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     this.confirmedReceipt.set(null);
     this.showReceiptModal.set(false);
     this.detailReceipt.set(null);
+    this.resetReceiptPrintState();
     this.recoveryInfoMessage.set(null);
     this.quickAutoSelectPending = false;
     this.quickShowItems.set(false);
@@ -873,6 +887,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
           this.toast.success(this.t('receiptTitle'));
           this.receiptConfirmed.emit(receipt);
+          this.autoPrintConfirmedReceipt(receipt);
 
           // Refresh authoritative balances and history
           this.loadEmployees();
@@ -1032,6 +1047,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           }
           this.toast.success(this.t('receiptTitle'));
           this.receiptConfirmed.emit(receipt);
+          this.autoPrintConfirmedReceipt(receipt);
           this.loadEmployees();
           if (!this.gateQuickMode) {
             this.loadUnsettled();
@@ -1099,6 +1115,101 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
   closeReceiptModal(): void {
     this.showReceiptModal.set(false);
+    this.resetReceiptPrintState();
+  }
+
+  // ==================== THERMAL RECEIPT PRINTING ====================
+
+  private resetReceiptPrintState(): void {
+    this.printSub?.unsubscribe();
+    this.receiptPrintState.set('idle');
+    this.receiptPrintMessage.set(null);
+  }
+
+  private autoPrintConfirmedReceipt(receipt: ParkingSettlementReceipt): void {
+    if (!this.autoPrintReceipt) return;
+    const key = String(receipt.settlementId ?? '').trim().toLowerCase();
+    if (key && this.autoPrintedSettlementIds.has(key)) return;
+    if (key) {
+      this.autoPrintedSettlementIds.add(key);
+    }
+    this.printSettlementReceipt(receipt);
+  }
+
+  printSettlementReceipt(receipt: ParkingSettlementReceipt | null): void {
+    if (!receipt || this.receiptPrintState() === 'printing') return;
+
+    const job = this.ticketPrint.buildParkingSettlementReceiptJob({
+      receipt,
+      receiptPrinterName: this.receiptPrinterName,
+      printReceiptEnabled: this.printReceiptEnabled,
+      gateNumber: this.gateNumber,
+      gateTypeLabel: this.resolvedGateTypeLabel(),
+      employeeName: this.employeeDisplayName(receipt.employeeUserId),
+      supervisorName: this.employeeDisplayName(receipt.supervisorUserId, 'supervisor'),
+    });
+
+    if (!job) {
+      const msg = this.t('receiptPrinterMissing');
+      this.receiptPrintState.set('missing_printer');
+      this.receiptPrintMessage.set(msg);
+      this.toast.warn(msg);
+      return;
+    }
+
+    this.printSub?.unsubscribe();
+    const ctxVer = this.activeContextVersion;
+    this.receiptPrintState.set('printing');
+    this.receiptPrintMessage.set(this.t('printingReceipt'));
+
+    this.printSub = this.ticketPrint.printHtmlJobsDetailed([job]).subscribe({
+      next: (results) => {
+        if (ctxVer !== this.activeContextVersion) return;
+        const result = results[0];
+        if (result?.success) {
+          const msg = this.t('receiptPrintSent');
+          this.receiptPrintState.set('printed');
+          this.receiptPrintMessage.set(msg);
+          this.toast.success(msg);
+          return;
+        }
+        if (result?.outcome === 'unknown' || result?.outcomeUncertain) {
+          const msg = this.t('receiptPrintUnknown');
+          this.receiptPrintState.set('unknown');
+          this.receiptPrintMessage.set(msg);
+          this.toast.warn(msg);
+          return;
+        }
+        const msg = this.t('receiptPrintFailed');
+        this.receiptPrintState.set('failed');
+        this.receiptPrintMessage.set(msg);
+        this.toast.error(msg);
+      },
+      error: () => {
+        if (ctxVer !== this.activeContextVersion) return;
+        const msg = this.t('receiptPrintFailed');
+        this.receiptPrintState.set('failed');
+        this.receiptPrintMessage.set(msg);
+        this.toast.error(msg);
+      },
+    });
+  }
+
+  private resolvedGateTypeLabel(): string | null {
+    const raw = this.gateType;
+    if (raw === null || raw === undefined || raw === '') return null;
+    const numeric = Number(raw);
+    if (
+      numeric === GateType.Entrance ||
+      String(raw).toLowerCase() === 'entrance' ||
+      String(raw).toLowerCase() === 'enter'
+    ) {
+      return this.t('gateTypeEntry');
+    }
+    if (numeric === GateType.Exit || String(raw).toLowerCase() === 'exit') {
+      return this.t('gateTypeExit');
+    }
+    return String(raw);
   }
 
   // ==================== GATE QUICK MODE UX HELPERS ====================
@@ -1287,6 +1398,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   openHistoryDetails(settlementId: string): void {
     if (!settlementId || !this.canSubmitParkingSettlement) return;
     this.detailSub?.unsubscribe();
+    this.resetReceiptPrintState();
     const ctxVer = this.activeContextVersion;
     this.detailLoading.set(true);
     this.detailReceipt.set(null);
@@ -1314,6 +1426,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
   closeHistoryDetails(): void {
     this.detailReceipt.set(null);
+    this.resetReceiptPrintState();
   }
 
   onHistoryPageChange(nextPage: number): void {

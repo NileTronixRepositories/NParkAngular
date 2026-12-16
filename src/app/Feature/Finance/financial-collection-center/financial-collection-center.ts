@@ -34,6 +34,7 @@ export class FinancialCollectionCenterComponent implements OnInit {
 
   readonly gateDirectory = signal<ReadonlyMap<string, string>>(new Map());
   readonly userDirectory = signal<ReadonlyMap<string, string>>(new Map());
+  readonly receiptPrinterName = signal<string | null>(null);
 
   get supervisorUserId(): string | null {
     return this.auth.userId || this.auth.userName;
@@ -88,6 +89,16 @@ export class FinancialCollectionCenterComponent implements OnInit {
         }
         this.gateDirectory.set(map);
       });
+
+    if (this.gateId) {
+      this.gateSvc
+        .getGateConnectionInfo(this.gateId)
+        .pipe(catchError(() => of(null)))
+        .subscribe((info) => {
+          const printer = info?.receiptPrinterName?.trim() || null;
+          this.receiptPrinterName.set(printer);
+        });
+    }
   }
 
   onReauthRequired(): void {

@@ -230,6 +230,8 @@
     [gateId]="activeGateId"
     [gateNumber]="gatePeripheral?.gateNumber ?? null"
     [gateType]="1"
+    [receiptPrinterName]="gateConnectionInfo?.receiptPrinterName ?? null"
+    [autoPrintReceipt]="true"
     (settlementConfirmed)="onFinanceV2SettlementConfirmed($event)"
     (closed)="showFinanceV2SettlementModal = false"
   ></app-supervisor-finance-v2-modal>

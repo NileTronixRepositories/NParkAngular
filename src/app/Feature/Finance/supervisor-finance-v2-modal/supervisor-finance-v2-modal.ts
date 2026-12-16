@@ -51,6 +51,9 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   @Input() gateId: string | number | null = null;
   @Input() gateNumber: number | null = null;
   @Input() gateType: GateType = GateType.Entrance;
+  @Input() receiptPrinterName: string | null = null;
+  @Input() printReceiptEnabled = true;
+  @Input() autoPrintReceipt = true;
 
   @Output() closed = new EventEmitter<void>();
   @Output() settlementConfirmed = new EventEmitter<ParkingSettlementReceipt>();

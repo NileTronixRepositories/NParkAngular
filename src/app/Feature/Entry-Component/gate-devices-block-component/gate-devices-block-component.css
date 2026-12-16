@@ -37,8 +37,8 @@
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  background: rgba(16, 36, 59, 0.07);
-  color: #10243b;
+  background: #e0f2fe;
+  color: #0284c7;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -140,6 +140,14 @@
   flex-shrink: 0;
 }
 
+.device-section-title i.fa-video {
+  color: #7c3aed;
+}
+
+.device-section-title i.fa-car-rear {
+  color: #2563eb;
+}
+
 .camera-snapshot-btn {
   min-height: 26px;
   padding: 0.14rem 0.5rem;
@@ -175,8 +183,12 @@
 }
 
 .camera-snapshot-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.55;
   color: #64748b;
+}
+
+.camera-snapshot-btn:not(.camera-snapshot-btn--ready) i.fa-camera {
+  color: #7c3aed;
 }
 
 /* ===== Seamless Camera Viewport ===== */
@@ -221,7 +233,8 @@
 
 .camera-placeholder-icon {
   font-size: 1.35rem;
-  color: #94a3b8;
+  color: #7c3aed;
+  opacity: 0.52;
 }
 
 /* ===== Unified RTL/LTR-safe LPR Plate Input Group ===== */
@@ -328,13 +341,13 @@
 }
 
 .lpr-upload-icon {
-  color: #64748b;
+  color: #0d9488;
   font-size: 0.74rem;
   flex-shrink: 0;
 }
 
 .lpr-upload-trigger:hover .lpr-upload-icon {
-  color: #10243b;
+  color: #0f766e;
 }
 
 .lpr-upload-text {
@@ -472,6 +485,10 @@
   color: #10243b;
   font-size: 0.78rem;
   font-weight: 800;
+}
+
+.scan-preview-title i {
+  color: #4f46e5;
 }
 
 .scan-preview-close {

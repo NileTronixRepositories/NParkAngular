@@ -985,6 +985,36 @@
       </div>
 
       <div class="fin-modal-body">
+        <div
+          *ngIf="receiptPrintState() !== 'idle'"
+          class="fin-print-status mb-3"
+          [class.fin-print-status--printing]="receiptPrintState() === 'printing'"
+          [class.fin-print-status--printed]="receiptPrintState() === 'printed'"
+          [class.fin-print-status--warn]="
+            receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'
+          "
+          [class.fin-print-status--error]="receiptPrintState() === 'failed'"
+          role="status"
+        >
+          <span
+            *ngIf="receiptPrintState() === 'printing'"
+            class="spinner-border spinner-border-sm flex-shrink-0"
+          ></span>
+          <i
+            *ngIf="receiptPrintState() === 'printed'"
+            class="fa-solid fa-print flex-shrink-0"
+          ></i>
+          <i
+            *ngIf="receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'"
+            class="fa-solid fa-triangle-exclamation flex-shrink-0"
+          ></i>
+          <i
+            *ngIf="receiptPrintState() === 'failed'"
+            class="fa-solid fa-circle-exclamation flex-shrink-0"
+          ></i>
+          <span>{{ receiptPrintMessage() }}</span>
+        </div>
+
         <div class="fin-receipt-grid">
           <div>
             <span class="text-muted x-small fw-bold">{{ 'settlementId' | t }}</span>
@@ -1069,6 +1099,30 @@
       </div>
 
       <div class="fin-modal-footer">
+        <button
+          type="button"
+          class="btn btn-fin-outline"
+          [disabled]="receiptPrintState() === 'printing'"
+          (click)="printSettlementReceipt(receipt)"
+        >
+          <span
+            *ngIf="receiptPrintState() === 'printing'"
+            class="spinner-border spinner-border-sm"
+          ></span>
+          <i *ngIf="receiptPrintState() !== 'printing'" class="fa-solid fa-print"></i>
+          <span>
+            {{
+              receiptPrintState() === 'printing'
+                ? ('printingReceipt' | t)
+                : receiptPrintState() === 'printed' ||
+                    receiptPrintState() === 'failed' ||
+                    receiptPrintState() === 'unknown'
+                  ? ('reprintReceiptBtn' | t)
+                  : ('printReceiptBtn' | t)
+            }}
+          </span>
+        </button>
+
         <button
           type="button"
           class="btn btn-fin-primary"
@@ -1787,6 +1841,37 @@
           </div>
         </div>
 
+        <!-- Thermal Print Status Feedback -->
+        <div
+          *ngIf="receiptPrintState() !== 'idle'"
+          class="fin-print-status"
+          [class.fin-print-status--printing]="receiptPrintState() === 'printing'"
+          [class.fin-print-status--printed]="receiptPrintState() === 'printed'"
+          [class.fin-print-status--warn]="
+            receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'
+          "
+          [class.fin-print-status--error]="receiptPrintState() === 'failed'"
+          role="status"
+        >
+          <span
+            *ngIf="receiptPrintState() === 'printing'"
+            class="spinner-border spinner-border-sm flex-shrink-0"
+          ></span>
+          <i
+            *ngIf="receiptPrintState() === 'printed'"
+            class="fa-solid fa-print flex-shrink-0"
+          ></i>
+          <i
+            *ngIf="receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'"
+            class="fa-solid fa-triangle-exclamation flex-shrink-0"
+          ></i>
+          <i
+            *ngIf="receiptPrintState() === 'failed'"
+            class="fa-solid fa-circle-exclamation flex-shrink-0"
+          ></i>
+          <span>{{ receiptPrintMessage() }}</span>
+        </div>
+
         <!-- Readable Summary Info Grid (Names & Gate Number, not raw GUIDs) -->
         <div class="gq-receipt-meta-grid">
           <div class="gq-meta-item">
@@ -1923,9 +2008,33 @@
         </div>
       </div>
 
-      <!-- Step 3 Sticky Footer: 1-Click Exit to Gate (or Settle Next Employee) -->
+      <!-- Step 3 Sticky Footer: Print Receipt + 1-Click Exit to Gate (or Settle Next Employee) -->
       <div class="gq-sticky-footer">
         <div class="gq-footer-actions">
+          <button
+            type="button"
+            class="btn btn-fin-outline gq-print-btn"
+            [disabled]="receiptPrintState() === 'printing'"
+            (click)="printSettlementReceipt(receipt)"
+          >
+            <span
+              *ngIf="receiptPrintState() === 'printing'"
+              class="spinner-border spinner-border-sm"
+            ></span>
+            <i *ngIf="receiptPrintState() !== 'printing'" class="fa-solid fa-print"></i>
+            <span>
+              {{
+                receiptPrintState() === 'printing'
+                  ? ('printingReceipt' | t)
+                  : receiptPrintState() === 'printed' ||
+                      receiptPrintState() === 'failed' ||
+                      receiptPrintState() === 'unknown'
+                    ? ('reprintReceiptBtn' | t)
+                    : ('printReceiptBtn' | t)
+              }}
+            </span>
+          </button>
+
           <button
             *ngIf="inspectableEmployees().length > 0"
             type="button"
