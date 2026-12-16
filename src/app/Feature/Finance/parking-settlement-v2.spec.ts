@@ -738,4 +738,206 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(component.isQuickReceiptView()).toBeFalse();
   });
+
+  it('auto-prints thermal settlement receipt on confirmation when autoPrintReceipt and receiptPrinterName are set', () => {
+    component.gateQuickMode = true;
+    component.gateNumber = 1;
+    component.gateType = 1;
+    component.supervisorName = 'Supervisor';
+    component.preferredEmployeeUserId = emp1;
+    component.userDirectory = new Map([[emp1.toLowerCase(), 'Entrance Cashier']]);
+    component.receiptPrinterName = 'XP-80C';
+    component.autoPrintReceipt = true;
+
+    fixture.detectChanges();
+    flushInitialEmployees([
+      {
+        employeeUserId: emp1,
+        gateId,
+        baseAmount: 130,
+        baseCount: 2,
+        sanctionAmount: 0,
+        sanctionCount: 0,
+        membershipAmount: 0,
+        membershipCount: 0,
+        transactionCount: 2,
+        totalAmount: 130,
+      },
+    ]);
+
+    const row1 = makeLine({
+      sourceRecordId: '10000000-0000-0000-0000-000000000101',
+      employeeUserId: emp1,
+      amount: 50,
+    });
+    const row2 = makeLine({
+      sourceRecordId: '10000000-0000-0000-0000-000000000102',
+      employeeUserId: emp1,
+      amount: 80,
+    });
+
+    httpMock
+      .expectOne((r) => r.url === `${baseUrl}/unsettled`)
+      .flush({
+        data: [row1, row2],
+        pageNumber: 1,
+        pageSize: MAX_PARKING_SETTLEMENT_ITEMS,
+        totalItems: 2,
+        totals: zeroRevenue,
+      });
+
+    httpMock.expectOne(`${baseUrl}/settlements/preview`).flush({
+      employeeUserId: emp1,
+      gateId,
+      eligible: true,
+      totalAmount: 130,
+      transactionCount: 2,
+      items: [],
+      unavailable: [],
+      alreadySettled: [],
+    });
+
+    component.physicalHandoverConfirmed.set(true);
+    component.confirmSettlement();
+
+    const confirmReq = httpMock.expectOne(`${baseUrl}/settlements`);
+    const receipt = makeReceipt(confirmReq.request.body.requestId, [
+      { category: 'Base', sourceRecordId: row1.sourceRecordId, amount: 50 },
+      { category: 'Base', sourceRecordId: row2.sourceRecordId, amount: 80 },
+    ]);
+    confirmReq.flush(receipt);
+
+    // Post-confirm refreshes employees
+    httpMock.expectOne((r) => r.url === `${baseUrl}/employees`).flush({
+      data: [],
+      pageNumber: 1,
+      pageSize: 25,
+      totalItems: 0,
+      totals: zeroRevenue,
+    });
+
+    // Thermal print job sent automatically to local print service
+    expect(component.receiptPrintState()).toBe('printing');
+    const printReq = httpMock.expectOne(`${environment.printBaseUrl}/Print/html`);
+    expect(printReq.request.method).toBe('POST');
+    expect(printReq.request.body.printerName).toBe('XP-80C');
+    expect(printReq.request.body.jobName).toContain(receipt.settlementId);
+    expect(printReq.request.body.htmlContent).toContain('إيصال تسوية وتحصيل');
+    expect(printReq.request.body.htmlContent).toContain('Entrance Cashier');
+    expect(printReq.request.body.htmlContent).toContain('Supervisor');
+    expect(printReq.request.body.htmlContent).toContain('130.00');
+    printReq.flush({ success: true });
+
+    expect(component.receiptPrintState()).toBe('printed');
+    expect(toastSpy.success).toHaveBeenCalled();
+  });
+
+  it('reports missing_printer warning without blocking confirmed receipt when receiptPrinterName is absent', () => {
+    component.gateQuickMode = true;
+    component.preferredEmployeeUserId = emp1;
+    component.receiptPrinterName = null;
+    component.autoPrintReceipt = true;
+
+    fixture.detectChanges();
+    flushInitialEmployees([
+      {
+        employeeUserId: emp1,
+        gateId,
+        baseAmount: 25,
+        baseCount: 1,
+        sanctionAmount: 0,
+        sanctionCount: 0,
+        membershipAmount: 0,
+        membershipCount: 0,
+        transactionCount: 1,
+        totalAmount: 25,
+      },
+    ]);
+
+    const row1 = makeLine({
+      sourceRecordId: '10000000-0000-0000-0000-000000000201',
+      employeeUserId: emp1,
+      amount: 25,
+    });
+    httpMock
+      .expectOne((r) => r.url === `${baseUrl}/unsettled`)
+      .flush({
+        data: [row1],
+        pageNumber: 1,
+        pageSize: MAX_PARKING_SETTLEMENT_ITEMS,
+        totalItems: 1,
+        totals: zeroRevenue,
+      });
+
+    httpMock.expectOne(`${baseUrl}/settlements/preview`).flush({
+      employeeUserId: emp1,
+      gateId,
+      eligible: true,
+      totalAmount: 25,
+      transactionCount: 1,
+      items: [],
+      unavailable: [],
+      alreadySettled: [],
+    });
+
+    component.physicalHandoverConfirmed.set(true);
+    component.confirmSettlement();
+
+    const confirmReq = httpMock.expectOne(`${baseUrl}/settlements`);
+    confirmReq.flush(
+      makeReceipt(confirmReq.request.body.requestId, [
+        { category: 'Base', sourceRecordId: row1.sourceRecordId, amount: 25 },
+      ]),
+    );
+
+    httpMock.expectOne((r) => r.url === `${baseUrl}/employees`).flush({
+      data: [],
+      pageNumber: 1,
+      pageSize: 25,
+      totalItems: 0,
+      totals: zeroRevenue,
+    });
+
+    httpMock.expectNone(`${environment.printBaseUrl}/Print/html`);
+    expect(component.isQuickReceiptView()).toBeTrue();
+    expect(component.receiptPrintState()).toBe('missing_printer');
+    expect(toastSpy.warn).toHaveBeenCalled();
+  });
+
+  it('recovers from failed thermal print via manual reprint and does not auto-print history details', () => {
+    component.receiptPrinterName = 'XP-80C';
+    component.autoPrintReceipt = true;
+
+    fixture.detectChanges();
+    flushInitialEmployees([]);
+
+    const histReceipt = makeReceipt('req-hist-1', [
+      { category: 'Base', sourceRecordId: '10000000-0000-0000-0000-000000000301', amount: 40 },
+    ]);
+
+    component.openHistoryDetails(histReceipt.settlementId);
+    httpMock
+      .expectOne(`${baseUrl}/settlements/${histReceipt.settlementId}`)
+      .flush(histReceipt);
+
+    // History detail view must NOT auto-print
+    httpMock.expectNone(`${environment.printBaseUrl}/Print/html`);
+    expect(component.receiptPrintState()).toBe('idle');
+
+    // Manual print fails first with 500
+    component.printSettlementReceipt(histReceipt);
+    const failedPrintReq = httpMock.expectOne(`${environment.printBaseUrl}/Print/html`);
+    failedPrintReq.flush(
+      { submittedToPrinter: false, outcomeUncertain: false, code: 'PRINTER_OFFLINE' },
+      { status: 500, statusText: 'Printer Offline' },
+    );
+    expect(component.receiptPrintState()).toBe('failed');
+    expect(toastSpy.error).toHaveBeenCalled();
+
+    // Manual reprint succeeds
+    component.printSettlementReceipt(histReceipt);
+    const retryPrintReq = httpMock.expectOne(`${environment.printBaseUrl}/Print/html`);
+    retryPrintReq.flush({ success: true });
+    expect(component.receiptPrintState()).toBe('printed');
+  });
 });

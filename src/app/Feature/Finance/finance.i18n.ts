@@ -214,6 +214,17 @@ export const FINANCE_V2_I18N: I18nDict = {
     quickBatchCapHint: 'تم تحديد أول 100 معاملة مؤهلة (الحد الأقصى للدفعة الواحدة). يمكنك تسوية المتبقي في دفعة تالية.',
     quickEditSelectionHint: 'عدّلت التحديد — اضغط تحديث الإجمالي المعتمد قبل التأكيد.',
     quickSelectedItemsCount: 'معاملة محددة',
+    // Thermal Receipt Printing
+    printReceiptBtn: 'طباعة الإيصال',
+    reprintReceiptBtn: 'إعادة طباعة الإيصال',
+    printingReceipt: 'جاري الطباعة...',
+    receiptPrintSent: 'تم إرسال إيصال التسوية إلى الطابعة بنجاح.',
+    receiptPrintFailed: 'تعذر إرسال إيصال التسوية إلى خدمة الطابعة المحلية. يمكنك إعادة المحاولة.',
+    receiptPrintUnknown:
+      'حالة الطباعة غير مؤكدة — تحقق من خروج الإيصال من الطابعة قبل إعادة الطباعة.',
+    receiptPrinterMissing: 'طابعة الإيصال غير مفعلة لهذه البوابة.',
+    gateTypeEntry: 'دخول',
+    gateTypeExit: 'خروج',
   },
   en: {
     pageTitle: 'Financial Collection Center',
@@ -423,5 +434,16 @@ export const FINANCE_V2_I18N: I18nDict = {
     quickBatchCapHint: 'First 100 eligible transactions selected (maximum per batch). Remaining items can be settled next.',
     quickEditSelectionHint: 'Selection updated — recalculate the authoritative total before confirming.',
     quickSelectedItemsCount: 'selected items',
+    // Thermal Receipt Printing
+    printReceiptBtn: 'Print Receipt',
+    reprintReceiptBtn: 'Reprint Receipt',
+    printingReceipt: 'Printing...',
+    receiptPrintSent: 'Settlement receipt was sent to the printer successfully.',
+    receiptPrintFailed: 'Failed to send settlement receipt to the local print service. You can retry.',
+    receiptPrintUnknown:
+      'Print status is uncertain — check the printer before reprinting.',
+    receiptPrinterMissing: 'Receipt printer is not configured for this gate.',
+    gateTypeEntry: 'Entry',
+    gateTypeExit: 'Exit',
   },
 };

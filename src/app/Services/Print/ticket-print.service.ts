@@ -7,6 +7,14 @@ import {
   ScanTicketResponse,
 } from '../../Domain/tickets/tickets.model';
 import {
+  ParkingSettlementReceipt,
+  deriveReceiptBreakdown,
+} from '../../Domain/finance/finance.models';
+import {
+  formatBusinessDate,
+  formatUtcInCairo,
+} from '../Membership/membership-date.util';
+import {
   LocalPrintJobRequest,
   LocalPrintService,
   PrintJobOutcome,
@@ -275,6 +283,318 @@ export class TicketPrintService {
       ),
       jobName: `Daily-Collect-${opts.summary.gateId || 'gate'}-${opts.summary.date || Date.now()}`,
     };
+  }
+
+  buildParkingSettlementReceiptJob(opts: {
+    receipt: ParkingSettlementReceipt;
+    receiptPrinterName: string | null | undefined;
+    printReceiptEnabled?: boolean;
+    gateNumber?: string | number | null;
+    gateTypeLabel?: string | null;
+    employeeName?: string | null;
+    supervisorName?: string | null;
+  }): LocalPrintJobRequest | null {
+    const receiptPrinterName = opts.receiptPrinterName?.trim();
+
+    if (!receiptPrinterName || opts.printReceiptEnabled === false) {
+      return null;
+    }
+
+    return {
+      printerName: receiptPrinterName,
+      htmlContent: this.buildParkingSettlementReceiptHtml(opts),
+      jobName: `Parking-Settlement-${opts.receipt.settlementId || Date.now()}`,
+    };
+  }
+
+  private buildParkingSettlementReceiptHtml(opts: {
+    receipt: ParkingSettlementReceipt;
+    gateNumber?: string | number | null;
+    gateTypeLabel?: string | null;
+    employeeName?: string | null;
+    supervisorName?: string | null;
+  }): string {
+    const { receipt } = opts;
+    const breakdown = deriveReceiptBreakdown(receipt);
+    const items = receipt.items || [];
+    const gateNumber =
+      opts.gateNumber !== null && opts.gateNumber !== undefined && String(opts.gateNumber).trim()
+        ? this.escapeHtml(String(opts.gateNumber).trim())
+        : '---';
+    const gateTypeLabel = opts.gateTypeLabel?.trim()
+      ? this.escapeHtml(opts.gateTypeLabel.trim())
+      : '---';
+    const employeeName = this.escapeHtml(
+      opts.employeeName?.trim() || this.shortReceiptRef(receipt.employeeUserId),
+    );
+    const supervisorName = this.escapeHtml(
+      opts.supervisorName?.trim() || this.shortReceiptRef(receipt.supervisorUserId),
+    );
+    const businessDate = this.escapeHtml(formatBusinessDate(receipt.businessDate));
+    const settledAt = this.escapeHtml(formatUtcInCairo(receipt.settledAtUtc, true));
+    const shortSettlementId = this.escapeHtml(this.shortReceiptRef(receipt.settlementId));
+
+    const itemRows = items.length
+      ? `<div class="ticket-lines">
+          ${items
+            .map((item, index) => {
+              const catLabel = item.category === 'Sanction' ? 'غرامة' : 'أساسي';
+              const refText = this.escapeHtml(
+                this.shortReceiptRef(item.ticketId || item.sourceRecordId),
+              );
+              return `
+                <div class="ticket-line">
+                  <span class="ticket-index">${index + 1}</span>
+                  <span class="ticket-cat">${catLabel}</span>
+                  <span class="ticket-ref">${refText}</span>
+                  <span class="ticket-amount">${this.formatReceiptMoney(item.amount)}</span>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>`
+      : '<div class="empty-line">لا توجد بنود</div>';
+
+    return `
+    <html dir="rtl" lang="ar">
+      <head>
+        <meta charset="utf-8" />
+        <title>NPark Settlement Receipt</title>
+        <style>
+          * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            color: #000 !important;
+            font-family: Tahoma, Arial, sans-serif !important;
+            font-weight: 900 !important;
+            line-height: 1.25;
+            text-rendering: geometricPrecision;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+
+          @page {
+            margin: 0;
+            size: 80mm auto;
+          }
+
+          body {
+            width: 80mm;
+            margin: 0;
+            padding: 1.5mm;
+            color: #000;
+            background: #fff;
+            direction: rtl;
+            font-family: Tahoma, Arial, sans-serif;
+            font-weight: 900;
+          }
+
+          .receipt {
+            width: 100%;
+            border: 0.6mm solid #000;
+            border-radius: 1.2mm;
+            padding: 1.8mm;
+          }
+
+          .header {
+            text-align: center;
+            border-bottom: 0.45mm solid #000;
+            padding-bottom: 1.2mm;
+            margin-bottom: 1.2mm;
+          }
+
+          .title {
+            font-size: 17px;
+            line-height: 1.25;
+          }
+
+          .subtitle {
+            margin-top: 0.5mm;
+            font-size: 11px;
+          }
+
+          .meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1.5mm;
+            border-bottom: 0.2mm dashed #000;
+            padding: 0.8mm 0;
+            font-size: 12px;
+          }
+
+          .meta-label {
+            white-space: nowrap;
+            flex-shrink: 0;
+          }
+
+          .meta-value {
+            text-align: left;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+
+          .ltr {
+            direction: ltr;
+            unicode-bidi: isolate;
+          }
+
+          .summary-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 1mm;
+            border-bottom: 0.25mm dashed #000;
+            padding: 0.9mm 0;
+            font-size: 12px;
+          }
+
+          .total-box {
+            margin: 1.4mm 0;
+            padding: 1.8mm 2mm;
+            border: 0.55mm solid #000;
+            border-radius: 1mm;
+            background: #f0f0f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 2mm;
+          }
+
+          .total-label {
+            font-size: 15px;
+          }
+
+          .total-value {
+            font-size: 19px;
+            direction: ltr;
+            white-space: nowrap;
+          }
+
+          .section-title {
+            font-size: 11px;
+            margin: 1mm 0 0.7mm;
+          }
+
+          .ticket-lines {
+            border: 0.35mm solid #000;
+            border-radius: 0.8mm;
+            overflow: hidden;
+          }
+
+          .ticket-line {
+            display: grid;
+            grid-template-columns: 5mm 13mm minmax(24mm, 1fr) minmax(17mm, auto);
+            align-items: center;
+            gap: 0.8mm;
+            min-height: 5.8mm;
+            border-bottom: 0.2mm solid #000;
+            padding: 0.65mm 0.8mm;
+            font-size: 10px;
+            white-space: nowrap;
+          }
+
+          .ticket-line:last-child {
+            border-bottom: none;
+          }
+
+          .ticket-index {
+            text-align: center;
+          }
+
+          .ticket-cat {
+            text-align: right;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+
+          .ticket-ref,
+          .ticket-amount {
+            direction: ltr;
+            text-align: left;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-size: 9.5px;
+          }
+
+          .empty-line {
+            text-align: center;
+            padding: 2mm 1mm;
+            border: 0.35mm dashed #000;
+            font-size: 12px;
+          }
+
+          .footer {
+            text-align: center;
+            font-size: 11px;
+            margin-top: 1.4mm;
+            padding-top: 0.9mm;
+            border-top: 0.25mm dashed #000;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="receipt">
+          <div class="header">
+            <div class="title">إيصال تسوية وتحصيل</div>
+            <div class="subtitle">NPark Management System</div>
+          </div>
+
+          <div class="summary-row">
+            <span>رقم البوابة: <strong class="ltr">${gateNumber}</strong></span>
+            <span>نوع البوابة: <strong>${gateTypeLabel}</strong></span>
+          </div>
+
+          <div class="meta-row">
+            <span class="meta-label">الموظف:</span>
+            <span class="meta-value">${employeeName}</span>
+          </div>
+
+          <div class="meta-row">
+            <span class="meta-label">المشرف:</span>
+            <span class="meta-value">${supervisorName}</span>
+          </div>
+
+          <div class="meta-row">
+            <span class="meta-label">تاريخ التسوية:</span>
+            <span class="meta-value ltr">${businessDate}</span>
+          </div>
+
+          <div class="meta-row">
+            <span class="meta-label">وقت التسوية:</span>
+            <span class="meta-value ltr">${settledAt}</span>
+          </div>
+
+          <div class="meta-row">
+            <span class="meta-label">رقم التسوية:</span>
+            <span class="meta-value ltr">${shortSettlementId}</span>
+          </div>
+
+          <div class="summary-row">
+            <span>أساسي (${breakdown.baseCount}): <strong class="ltr">${this.formatReceiptMoney(breakdown.baseAmount)}</strong></span>
+            <span>غرامات (${breakdown.sanctionCount}): <strong class="ltr">${this.formatReceiptMoney(breakdown.sanctionAmount)}</strong></span>
+          </div>
+
+          <div class="total-box">
+            <span class="total-label">الإجمالي (${receipt.transactionCount}):</span>
+            <span class="total-value">${this.formatReceiptMoney(receipt.totalAmount)}</span>
+          </div>
+
+          <div class="section-title">بنود الإيصال (${items.length}):</div>
+          ${itemRows}
+
+          <div class="footer">
+            www.niletronix.com
+          </div>
+        </div>
+      </body>
+    </html>`;
+  }
+
+  private shortReceiptRef(id: string | null | undefined): string {
+    const raw = String(id ?? '').trim();
+    if (!raw) return '---';
+    return raw.length > 13 ? `${raw.slice(0, 8)}...${raw.slice(-4)}` : raw;
   }
 
   private buildCompactCollectSummaryReceiptHtml(

@@ -32,8 +32,8 @@
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  background: rgba(16, 36, 59, 0.07);
-  color: #10243b;
+  background: #dbeafe;
+  color: #1d4ed8;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -81,7 +81,7 @@
 
 .date-pill i {
   font-size: 0.65rem;
-  color: #64748b;
+  color: #4f46e5;
 }
 
 .tickets-card > .card-body {
@@ -164,8 +164,8 @@
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  background: rgba(16, 36, 59, 0.06);
-  color: #10243b;
+  background: #e0e7ff;
+  color: #4f46e5;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -215,6 +215,10 @@
   white-space: nowrap;
 }
 
+.time-chip i {
+  color: #0284c7;
+}
+
 .vehicle-chip {
   display: inline-flex;
   align-items: center;
@@ -230,9 +234,13 @@
 }
 
 .vehicle-chip i {
-  color: #64748b;
+  color: #2563eb;
   font-size: 0.62rem;
   flex-shrink: 0;
+}
+
+.vehicle-chip i.fa-id-card {
+  color: #7c3aed;
 }
 
 .collection-badge {
@@ -257,8 +265,8 @@
 }
 
 .collection-badge--pending {
-  background: #f1f5f9;
-  color: #64748b;
+  background: #fef3c7;
+  color: #b45309;
 }
 
 /* ===== Empty & Loading States ===== */
@@ -278,8 +286,8 @@
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  background: #f1f5f9;
-  color: #94a3b8;
+  background: #eef2ff;
+  color: #6366f1;
   display: inline-flex;
   align-items: center;
   justify-content: center;

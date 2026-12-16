@@ -42,8 +42,8 @@
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  background: rgba(16, 36, 59, 0.07);
-  color: #10243b;
+  background: #d1fae5;
+  color: #047857;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -87,6 +87,10 @@
   white-space: nowrap;
 }
 
+.gb-status-pill i {
+  color: #0284c7;
+}
+
 .gb-status-pill--empty {
   background: #f1f5f9;
   color: #475569;
@@ -127,6 +131,10 @@
   color: #334155;
 }
 
+.btn-gb-outline i {
+  color: #0284c7;
+}
+
 .btn-gb-outline:hover:not(:disabled) {
   background: #f1f5f9;
   border-color: #94a3b8;
@@ -139,9 +147,18 @@
   color: #10243b;
 }
 
+.btn-gb-soft i.fa-list-check {
+  color: #4f46e5;
+}
+
 .btn-gb-soft:hover:not(:disabled),
 .btn-gb-soft[aria-expanded='true'] {
   background: #10243b;
+  color: #ffffff;
+}
+
+.btn-gb-soft:hover:not(:disabled) i,
+.btn-gb-soft[aria-expanded='true'] i {
   color: #ffffff;
 }
 
@@ -245,23 +262,23 @@
 }
 
 .gb-kpi-icon--navy {
-  background: rgba(16, 36, 59, 0.08);
-  color: #10243b;
+  background: #fef3c7;
+  color: #d97706;
 }
 
 .gb-kpi-icon--slate {
-  background: #f1f5f9;
-  color: #475569;
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .gb-kpi-icon--emerald {
-  background: #ecfdf5;
-  color: #047857;
+  background: #d1fae5;
+  color: #059669;
 }
 
 .gb-kpi-icon--muted {
-  background: #f1f5f9;
-  color: #64748b;
+  background: #fef9c3;
+  color: #ca8a04;
 }
 
 .gb-kpi-icon--crimson {
@@ -338,7 +355,7 @@
 }
 
 .gb-empty-inline i {
-  color: #94a3b8;
+  color: #059669;
 }
 
 /* ===== Expanded Cash Details Section ===== */
@@ -374,6 +391,10 @@
   color: #10243b;
   font-size: 0.73rem;
   font-weight: 800;
+}
+
+.gb-table caption i {
+  color: #4f46e5;
 }
 
 .gb-table thead th {
@@ -431,6 +452,10 @@
   align-items: center;
   gap: 0.3rem;
   margin: 0;
+}
+
+.gb-filter-label i {
+  color: #0284c7;
 }
 
 .gb-select {
