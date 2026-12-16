@@ -8,7 +8,6 @@ type Placement = 'top' | 'bottom' | 'left' | 'right';
 interface ConfigTourOptions {
   ensureStep1?: () => void;
   ensureStep2?: () => void;
-  ensureModeEntry?: () => void;
 }
 
 @Injectable({ providedIn: 'root' })

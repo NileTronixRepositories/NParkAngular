@@ -4,7 +4,10 @@ import { Observable, map } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
 import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import {
+  GateConfigDto,
   OperationalPricingConfiguration,
+  PrintType,
+  VehiclePassengerData,
   ParkingConfigurationUpdateCommand,
   ParkingConfigurationView,
   parseStrictOperationalPriceType,
@@ -16,6 +19,21 @@ export class InvalidOperationalConfigurationError extends Error {
     super(message);
     this.name = 'InvalidOperationalConfigurationError';
   }
+}
+
+function validGate(gate: GateConfigDto): boolean {
+  if (!gate?.gateId || !Number.isInteger(gate.gateNumber)) return false;
+  const camera = gate.onvifCameraSetting;
+  return (
+    (camera === null ||
+      (typeof camera?.urlRequest === 'string' &&
+        typeof camera.userName === 'string' &&
+        typeof camera.password === 'string')) &&
+    [gate.isAssigned, gate.hasQrPrinterName, gate.hasReceiptPrinterName].every(
+      (value) => typeof value === 'boolean',
+    ) &&
+    (gate.hasScanner === null || typeof gate.hasScanner === 'boolean')
+  );
 }
 
 @Injectable({ providedIn: 'root' })
@@ -30,35 +48,56 @@ export class Configurationervices {
    * Strictly validates gateId and numeric priceType (0 = Entry, 1 = Exit).
    */
   getOperationalConfiguration(silent = true): Observable<OperationalPricingConfiguration> {
-    const options = silent
-      ? { context: new HttpContext().set(SKIP_ERROR_TOAST, true) }
-      : {};
-    return this.http.get<any>(`${this.base}/Operational`, options).pipe(
-      map((res) => this.normalizeOperationalConfiguration(res)),
-    );
+    const options = silent ? { context: new HttpContext().set(SKIP_ERROR_TOAST, true) } : {};
+    return this.http
+      .get<unknown>(`${this.base}/Operational`, options)
+      .pipe(map((res) => this.normalizeOperationalConfiguration(res)));
   }
 
-  getConfiguration(silent = false): Observable<ParkingConfigurationView> {
-    const options = silent
-      ? { context: new HttpContext().set(SKIP_ERROR_TOAST, true) }
-      : {};
+  getConfiguration(): Observable<ParkingConfigurationView> {
     return this.http
-      .get<any>(`${this.base}/Get`, options)
-      .pipe(map((res) => this.normalizeConfiguration(res)));
+      .get<ParkingConfigurationView>(`${this.base}/Get`, {
+        headers: { 'Cache-Control': 'no-cache, no-store' },
+      })
+      .pipe(
+        map((config) => {
+          if (
+            !config ||
+            !Array.isArray(config.entryGates) ||
+            !Array.isArray(config.exitGates) ||
+            !config.entryGates.every(validGate) ||
+            !config.exitGates.every(validGate) ||
+            parseStrictOperationalPriceType(config.priceType) === null ||
+            ![PrintType.QrCode, PrintType.RFID, PrintType.Both].includes(config.printType) ||
+            ![
+              VehiclePassengerData.VehiclePlate,
+              VehiclePassengerData.ScannerId,
+              VehiclePassengerData.Both,
+            ].includes(config.vehiclePassengerData) ||
+            [config.dateTimeFlag, config.ticketIdFlag, config.feesFlag].some(
+              (flag) => typeof flag !== 'boolean',
+            )
+          ) {
+            throw new Error('Invalid parking configuration response.');
+          }
+          return config;
+        }),
+      );
   }
 
   updateConfig(dto: ParkingConfigurationUpdateCommand): Observable<void> {
     return this.http.post<void>(`${this.base}/Update`, dto);
   }
 
-  private normalizeOperationalConfiguration(res: any): OperationalPricingConfiguration {
+  private normalizeOperationalConfiguration(res: unknown): OperationalPricingConfiguration {
     if (!res || typeof res !== 'object') {
       throw new InvalidOperationalConfigurationError();
     }
 
-    const rawGateId = res.gateId ?? res.GateId;
+    const rawGateId = 'gateId' in res ? res.gateId : 'GateId' in res ? res.GateId : null;
     const gateId = typeof rawGateId === 'string' ? rawGateId.trim() : '';
-    const rawPriceType = res.priceType !== undefined ? res.priceType : res.PriceType;
+    const rawPriceType =
+      'priceType' in res ? res.priceType : 'PriceType' in res ? res.PriceType : null;
     const priceType = parseStrictOperationalPriceType(rawPriceType);
 
     if (!gateId || priceType === null) {
@@ -66,61 +105,5 @@ export class Configurationervices {
     }
 
     return { gateId, priceType };
-  }
-
-  private normalizeConfiguration(res: any): ParkingConfigurationView {
-    const normalizeGate = (gate: any) => {
-      const onvif = gate?.onvifCameraSetting ?? gate?.ONVIFCameraSetting ?? null;
-
-      return {
-        hasScanner: gate?.hasScanner ?? gate?.HasScanner ?? false,
-        gateId: gate?.gateId ?? gate?.GateId ?? null,
-        gateNumber: gate?.gateNumber ?? gate?.GateNumber ?? 0,
-        lprIp: gate?.lprIp ?? gate?.LprIp ?? null,
-        pcIp: gate?.pcIp ?? gate?.PcIp ?? null,
-        controlIp: gate?.controlIp ?? gate?.ControlIp ?? '',
-        onvifCameraSetting: onvif
-          ? {
-              urlRequest: onvif.urlRequest ?? onvif.UrlRequest ?? '',
-              userName: onvif.userName ?? onvif.UserName ?? '',
-              password: onvif.password ?? onvif.Password ?? '',
-            }
-          : null,
-        isAssigned: !!(gate?.isAssigned ?? gate?.IsAssigned),
-        assignedTo: gate?.assignedTo ?? gate?.AssignedTo ?? null,
-        hasQrPrinterName: !!(
-          gate?.hasQrPrinterName ??
-          gate?.HasQrPrinterName ??
-          gate?.qrPrinterName ??
-          gate?.QrPrinterName
-        ),
-        qrPrinterName: gate?.qrPrinterName ?? gate?.QrPrinterName ?? null,
-        hasReceiptPrinterName: !!(
-          gate?.hasReceiptPrinterName ??
-          gate?.HasReceiptPrinterName ??
-          gate?.receiptPrinterName ??
-          gate?.ReceiptPrinterName
-        ),
-        receiptPrinterName: gate?.receiptPrinterName ?? gate?.ReceiptPrinterName ?? null,
-      };
-    };
-
-    return {
-      entryGatesCount: res?.entryGatesCount ?? res?.EntryGatesCount ?? 0,
-      exitGatesCount: res?.exitGatesCount ?? res?.ExitGatesCount ?? 0,
-      allowedParkingSlots: res?.allowedParkingSlots ?? res?.AllowedParkingSlots ?? null,
-      gracePeriodMinutes: res?.gracePeriodMinutes ?? res?.GracePeriodMinutes ?? null,
-      priceType: res?.priceType ?? res?.PriceType,
-      vehiclePassengerData: res?.vehiclePassengerData ?? res?.VehiclePassengerData,
-      printType: res?.printType ?? res?.PrintType,
-      dateTimeFlag: !!(res?.dateTimeFlag ?? res?.DateTimeFlag),
-      ticketIdFlag: !!(res?.ticketIdFlag ?? res?.TicketIdFlag),
-      feesFlag: !!(res?.feesFlag ?? res?.FeesFlag),
-      pricingSchemaId: res?.pricingSchemaId ?? res?.PricingSchemaId ?? null,
-      pricingSchemaName: res?.pricingSchemaName ?? res?.PricingSchemaName ?? '',
-      ticketCard: res?.ticketCard ?? res?.TicketCard,
-      entryGates: (res?.entryGates ?? res?.EntryGates ?? []).map(normalizeGate),
-      exitGates: (res?.exitGates ?? res?.ExitGates ?? []).map(normalizeGate),
-    };
   }
 }

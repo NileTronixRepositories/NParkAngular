@@ -1,17 +1,11 @@
-<div
-  class="container-fluid py-2 configuration-page"
-  [attr.dir]="lang.dir()"
-  [class.page-rtl]="lang.isRTL()"
-  [class.page-ltr]="!lang.isRTL()"
->
-  <!-- Page Header -->
-  <div class="page-header mb-4 fade-in-down p-3 rounded-4 shadow-sm">
+<div class="container-fluid" [attr.dir]="lang.dir()" [class.page-rtl]="lang.isRTL()">
+  <div class="page-header mb-4 fade-in-down">
     <div
       class="d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-between gap-3"
     >
       <div class="d-flex align-items-center gap-2 gap-md-3">
-        <div class="header-icon-wrapper rounded-3">
-          <i class="fa-solid fa-gear header-icon fs-4"></i>
+        <div class="header-icon-wrapper">
+          <i class="fa-solid fa-gear header-icon"></i>
         </div>
         <div>
           <h1 class="page-title mb-0 fw-bold">{{ 'configuration' | t }}</h1>
@@ -26,6 +20,7 @@
           type="button"
           class="btn btn-outline-light rounded-pill btn-sm d-flex align-items-center justify-content-center gap-2 btn-help-tour flex-grow-1 flex-sm-grow-0"
           (click)="startConfigTour()"
+          [disabled]="state !== 'ready'"
         >
           <i class="fa-solid fa-circle-question"></i>
           <span>{{ 'helpTour' | t }}</span>
@@ -34,55 +29,58 @@
     </div>
   </div>
 
-  <div class="row g-3 config-layout">
-    <!-- ===================== WIZARD (MAIN CONTENT) ===================== -->
-    <div class="col-12 col-xl-9 order-1 order-xl-1 config-main-col">
-      <div class="card border-0 shadow-soft rounded-4 overflow-hidden mb-3 config-main-card">
-        <!-- Refined Architectural Stepper Header -->
-        <nav class="np-stepper-bar" aria-label="Configuration steps">
-          <button
-            type="button"
-            class="np-stepper-step"
-            [class.is-active]="stepIndex === 0"
-            [class.is-done]="stepIndex > 0"
-            (click)="stepIndex > 0 && goBack()"
-          >
-            <span class="np-step-badge">
-              <i class="fa-solid fa-check" *ngIf="stepIndex > 0"></i>
-              <span *ngIf="stepIndex === 0">01</span>
-            </span>
-            <span class="np-step-text">
-              <span class="np-step-eyebrow">{{ lang.isRTL() ? 'الخطوة الأولى' : 'Step 1' }}</span>
-              <span class="np-step-title">{{ 'basics' | t }}</span>
-            </span>
-          </button>
+  @if (state === 'loadError' || state === 'unconfirmed') {
+    <div class="alert alert-warning d-flex align-items-center flex-wrap gap-2" role="alert">
+      {{ state | t }}
+      <button type="button" class="btn btn-outline-dark btn-sm" (click)="load()">
+        {{ 'reload' | t }}
+      </button>
+    </div>
+  }
+  @if (state === 'loading') {
+    <div role="status" class="py-4 text-center">{{ 'loading' | t }}</div>
+  } @else if (state !== 'loadError') {
+    <div class="row g-3 config-layout" [inert]="state !== 'ready'">
+      <div class="col-12 col-xl-9">
+        <div class="card mb-3 config-main-card">
+          <nav class="np-stepper-bar" aria-label="Configuration steps">
+            <button
+              type="button"
+              class="np-stepper-step"
+              [class.is-active]="stepIndex === 0"
+              [class.is-done]="stepIndex > 0"
+              (click)="stepIndex = 0"
+            >
+              <span class="np-step-badge">
+                <i class="fa-solid fa-check" *ngIf="stepIndex > 0"></i>
+                <span *ngIf="stepIndex === 0">01</span>
+              </span>
+              <span class="np-step-text">
+                <span class="np-step-eyebrow">{{ lang.isRTL() ? 'الخطوة الأولى' : 'Step 1' }}</span>
+                <span class="np-step-title">{{ 'basics' | t }}</span>
+              </span>
+            </button>
 
-          <button
-            type="button"
-            class="np-stepper-step"
-            [class.is-active]="stepIndex === 1"
-            [disabled]="step1Form.invalid"
-            (click)="stepIndex === 0 && goNext()"
-          >
-            <span class="np-step-badge">02</span>
-            <span class="np-step-text">
-              <span class="np-step-eyebrow">{{ lang.isRTL() ? 'الخطوة الثانية' : 'Step 2' }}</span>
-              <span class="np-step-title">{{ 'modeAndSettings' | t }}</span>
-            </span>
-          </button>
-        </nav>
+            <button
+              type="button"
+              class="np-stepper-step"
+              [class.is-active]="stepIndex === 1"
+              [disabled]="step1Form.invalid"
+              (click)="stepIndex === 0 && goNext()"
+            >
+              <span class="np-step-badge">02</span>
+              <span class="np-step-text">
+                <span class="np-step-eyebrow">{{
+                  lang.isRTL() ? 'الخطوة الثانية' : 'Step 2'
+                }}</span>
+                <span class="np-step-title">{{ 'modeAndSettings' | t }}</span>
+              </span>
+            </button>
+          </nav>
 
-        <mat-horizontal-stepper
-          [linear]="true"
-          [selectedIndex]="stepIndex"
-          (selectionChange)="stepIndex = $event.selectedIndex"
-          class="bg-white np-stepper-host"
-        >
-          <!-- ===================== STEP 1 ===================== -->
-          <mat-step [stepControl]="step1Form" [label]="'basics' | t">
+          @if (stepIndex === 0) {
             <form [formGroup]="step1Form" class="config-step1-form">
               <div class="config-step1-grid">
-                <!-- Entry Gates Count -->
                 <div class="config-field-card">
                   <div class="config-field-head">
                     <span class="field-icon-chip chip-indigo">
@@ -115,7 +113,6 @@
                   </div>
                 </div>
 
-                <!-- Exit Gates Count -->
                 <div class="config-field-card">
                   <div class="config-field-head">
                     <span class="field-icon-chip chip-sky">
@@ -148,14 +145,13 @@
                   </div>
                 </div>
 
-                <!-- Allowed Parking Slots -->
                 <div class="config-field-card">
                   <div class="config-field-head">
                     <span class="field-icon-chip chip-emerald">
                       <i class="fa-solid fa-car"></i>
                     </span>
                     <label class="config-field-label" for="cfg-slots">
-                      {{ 'allowedParkingSlots' | t }} <span class="req-star">*</span>
+                      {{ 'allowedParkingSlots' | t }}
                     </label>
                   </div>
                   <input
@@ -168,7 +164,6 @@
                     type="number"
                     formControlName="allowedParkingSlots"
                     min="1"
-                    required
                   />
                   <div
                     class="field-error"
@@ -181,14 +176,13 @@
                   </div>
                 </div>
 
-                <!-- Grace Period Minutes -->
                 <div class="config-field-card">
                   <div class="config-field-head">
                     <span class="field-icon-chip chip-amber">
                       <i class="fa-regular fa-clock"></i>
                     </span>
                     <label class="config-field-label" for="cfg-grace">
-                      {{ 'gracePeriodMinutes' | t }} <span class="req-star">*</span>
+                      {{ 'gracePeriodMinutes' | t }}
                     </label>
                   </div>
                   <input
@@ -201,7 +195,6 @@
                     type="number"
                     formControlName="gracePeriodMinutes"
                     min="0"
-                    required
                   />
                   <div
                     class="field-error"
@@ -230,65 +223,59 @@
                 </button>
               </div>
             </form>
-          </mat-step>
-
-          <!-- ===================== STEP 2 ===================== -->
-          <mat-step [stepControl]="step2Form" [label]="'modeAndSettings' | t">
-            <form [formGroup]="step2Form" class="config-step2-form">
-              <!-- ===== Compact Grid Operations Strip ===== -->
+          } @else {
+            <form autocomplete="off" [formGroup]="step2Form" class="config-step2-form">
               <section class="config-operations-panel">
-                <!-- Cell 1: Collection Point -->
                 <div class="ops-cell ops-collection">
-                  <div class="ops-collection-grid">
-                    <div class="ops-group">
-                      <div class="ops-label">
-                        <i class="fa-solid fa-coins text-indigo"></i>
-                        <span>{{ 'Due_collection' | t }}</span>
-                      </div>
-                      <div class="config-segmented-control">
-                        <button
-                          type="button"
-                          class="config-segment"
-                          [class.is-active]="modeCtrl.value === 'entry'"
-                          (click)="modeCtrl.setValue('entry')"
-                        >
-                          <i class="fa-solid fa-right-to-bracket"></i>
-                          <span>{{ 'entry' | t }}</span>
-                        </button>
-                        <button
-                          type="button"
-                          class="config-segment"
-                          [class.is-active]="modeCtrl.value === 'exit'"
-                          (click)="modeCtrl.setValue('exit')"
-                        >
-                          <i class="fa-solid fa-right-from-bracket"></i>
-                          <span>{{ 'exit' | t }}</span>
-                        </button>
-                      </div>
-                    </div>
+                  <div class="ops-label">
+                    <i class="fa-solid fa-coins text-indigo"></i>
+                    <span>{{ 'Due_collection' | t }}</span>
+                  </div>
+                  <div class="config-segmented-control">
+                    <button
+                      type="button"
+                      class="config-segment"
+                      [class.is-active]="settings.priceType.value === price.Entry"
+                      [attr.aria-pressed]="settings.priceType.value === price.Entry"
+                      (click)="settings.priceType.setValue(price.Entry)"
+                    >
+                      <i class="fa-solid fa-right-to-bracket"></i>
+                      <span>{{ 'entry' | t }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="config-segment"
+                      [class.is-active]="settings.priceType.value === price.Exit"
+                      [attr.aria-pressed]="settings.priceType.value === price.Exit"
+                      (click)="settings.priceType.setValue(price.Exit)"
+                    >
+                      <i class="fa-solid fa-right-from-bracket"></i>
+                      <span>{{ 'exit' | t }}</span>
+                    </button>
                   </div>
                 </div>
 
-                <!-- Cell 2: Vehicle Capture Mode (Horizontal Inline Row) -->
                 <div class="ops-cell ops-capture">
                   <div class="ops-label">
                     <i class="fa-solid fa-video text-sky"></i>
                     <span>{{ 'Image_Capture_Mode' | t }}</span>
                   </div>
-                  <mat-radio-group formControlName="captureMode" class="config-inline-choices">
-                    <mat-radio-button value="VEHICLE_PLATE" color="primary">
+                  <mat-radio-group
+                    formControlName="vehiclePassengerData"
+                    class="config-inline-choices"
+                  >
+                    <mat-radio-button [value]="capture.VehiclePlate" color="primary">
                       <span>{{ 'vehiclePlate' | t }}</span>
                     </mat-radio-button>
-                    <mat-radio-button value="SCANNER" color="primary">
+                    <mat-radio-button [value]="capture.ScannerId" color="primary">
                       <span>{{ 'scanner' | t }}</span>
                     </mat-radio-button>
-                    <mat-radio-button value="BOTH" color="primary">
+                    <mat-radio-button [value]="capture.Both" color="primary">
                       <span>{{ 'both' | t }}</span>
                     </mat-radio-button>
                   </mat-radio-group>
                 </div>
 
-                <!-- Cell 3: Ticket Content (Horizontal Inline Row) -->
                 <div class="ops-cell ops-ticket">
                   <div class="ops-label">
                     <i class="fa-solid fa-ticket text-amber"></i>
@@ -308,537 +295,230 @@
                 </div>
               </section>
 
-              <!-- ===== Tabs for Entry / Exit Gates ===== -->
               <mat-tab-group class="config-gates-tabs" animationDuration="0ms">
-                <!-- ========== Entry Gates TAB ========== -->
-                <mat-tab>
-                  <ng-template mat-tab-label>
-                    <span class="tab-label-inner">
-                      <i class="fa-solid fa-door-open"></i>
-                      <span>{{ 'entryGates' | t }}</span>
-                      <span class="tab-count-pill pill-indigo">{{ entryGatesControls.length }}</span>
-                    </span>
-                  </ng-template>
+                @for (tab of tabs; track tab.key) {
+                  @let gates = settings[tab.key];
+                  <mat-tab>
+                    <ng-template mat-tab-label>
+                      <span class="tab-label-inner">
+                        <i class="fa-solid" [ngClass]="tab.icon"></i>
+                        <span>{{ tab.key | t }}</span>
+                        <span class="tab-count-pill" [ngClass]="'pill-' + tab.color">{{
+                          gates.length
+                        }}</span>
+                        @if (gates.invalid && gates.touched) {
+                          <i class="fa-solid fa-circle-exclamation text-danger"></i>
+                        }
+                      </span>
+                    </ng-template>
+                    <div class="gates-tab-content" [formArrayName]="tab.key">
+                      @for (g of gates.controls; track g; let i = $index) {
+                        @let fields = g.controls;
+                        @let prefix = tab.key + '-' + fields.gateNumber.value + '-';
+                        <mat-expansion-panel
+                          class="gate-panel"
+                          [formGroupName]="i"
+                          [expanded]="i === 0 || (g.invalid && g.touched)"
+                        >
+                          <mat-expansion-panel-header>
+                            <mat-panel-title class="gate-panel-title">
+                              <span class="gate-icon-chip" [ngClass]="'chip-' + tab.color">
+                                <i class="fa-solid" [ngClass]="tab.icon"></i>
+                              </span>
+                              <span class="gate-name"
+                                >{{ 'gate' | t }} {{ fields.gateNumber.value }}</span
+                              >
+                              @if (fields.pcIp.value) {
+                                <span class="gate-meta-pill" dir="ltr">
+                                  <i class="fa-solid fa-network-wired"></i>{{ fields.pcIp.value }}
+                                </span>
+                              }
+                              @if (fields.isAssigned.value) {
+                                <span class="gate-meta-pill pill-assigned">
+                                  <i class="fa-solid fa-user-check"></i>{{ 'assignTo' | t }}
+                                </span>
+                              }
+                            </mat-panel-title>
+                          </mat-expansion-panel-header>
 
-                  <div class="gates-tab-content" formArrayName="entryGates">
-                    <div class="gates-list">
-                      <mat-expansion-panel
-                        class="gate-panel"
-                        *ngFor="let g of entryGatesControls; let i = index"
-                        [formGroupName]="i"
-                        [expanded]="i === 0"
-                      >
-                        <mat-expansion-panel-header class="gate-panel-header">
-                          <mat-panel-title class="gate-panel-title">
-                            <span class="gate-icon-chip chip-indigo">
-                              <i class="fa-solid fa-door-open"></i>
-                            </span>
-                            <span class="gate-name">
-                              {{ 'gate' | t }} {{ g.get('gateNumber')?.value }}
-                            </span>
-                            <span
-                              class="gate-meta-pill"
-                              *ngIf="g.get('pcIp')?.value"
-                              dir="ltr"
-                            >
-                              <i class="fa-solid fa-network-wired"></i>
-                              {{ g.get('pcIp')?.value }}
-                            </span>
-                            <span
-                              class="gate-meta-pill pill-assigned"
-                              *ngIf="g.get('isAssigned')?.value"
-                            >
-                              <i class="fa-solid fa-user-check"></i>
-                              {{ 'assignTo' | t }}
-                            </span>
-                          </mat-panel-title>
-                        </mat-expansion-panel-header>
-
-                        <div class="gate-panel-body">
-                          <!-- 1. Network & Controller -->
-                          <div class="gate-subgrid-3">
-                            <div class="gate-field">
-                              <label class="gate-field-label">
-                                <i class="fa-solid fa-desktop"></i>
-                                {{ 'pcIpLabel' | t }}
-                              </label>
-                              <input
-                                class="form-control npark-input font-monospace"
-                                dir="ltr"
-                                [class.is-invalid]="
-                                  g.get('pcIp')?.invalid && g.get('pcIp')?.touched
-                                "
-                                type="text"
-                                formControlName="pcIp"
-                                [placeholder]="'ipPlaceholder' | t"
-                              />
-                              <div class="invalid-feedback">Invalid IP address</div>
-                            </div>
-
-                            <div class="gate-field">
-                              <label class="gate-field-label">
-                                <i class="fa-solid fa-camera"></i>
-                                {{ 'deviceIpLabel' | t }}
-                              </label>
-                              <input
-                                class="form-control npark-input font-monospace"
-                                dir="ltr"
-                                [class.is-invalid]="
-                                  g.get('deviceIp')?.invalid && g.get('deviceIp')?.touched
-                                "
-                                type="text"
-                                formControlName="deviceIp"
-                                [placeholder]="'ipPlaceholder' | t"
-                              />
-                              <div class="invalid-feedback">Invalid or duplicated LPR IP</div>
-                            </div>
-
-                            <div class="gate-field">
-                              <label class="gate-field-label">
-                                <i class="fa-solid fa-microchip"></i>
-                                {{ 'controlIpLabel' | t }} <span class="req-star">*</span>
-                              </label>
-                              <input
-                                class="form-control npark-input font-monospace"
-                                dir="ltr"
-                                [class.is-invalid]="
-                                  g.get('controlIp')?.invalid && g.get('controlIp')?.touched
-                                "
-                                type="text"
-                                formControlName="controlIp"
-                                [placeholder]="'controlIdPlaceholder' | t"
-                              />
-                              <div class="invalid-feedback">Required or duplicated Control ID</div>
-                            </div>
-                          </div>
-
-                          <!-- 2. Devices, Printers & Cashier (Clean 2-Col Grid, No Nested Boxes) -->
-                          <div class="gate-divider-section">
-                            <div class="gate-features-grid">
-                              <!-- QR Printer -->
-                              <div class="gate-toggle-col">
-                                <mat-checkbox formControlName="hasQrPrinterName" color="primary">
-                                  {{ 'hasQrPrinterName' | t }}
-                                </mat-checkbox>
-                                <div class="mt-1" *ngIf="g.get('hasQrPrinterName')?.value">
+                          <div class="gate-panel-body">
+                            <div class="gate-subgrid-3">
+                              @for (address of addresses; track address.key) {
+                                @let input = fields[address.key];
+                                <div class="gate-field">
+                                  <label class="gate-field-label" [for]="prefix + address.key">
+                                    <i class="fa-solid" [ngClass]="address.icon"></i>
+                                    {{ address.label | t }}
+                                    @if (address.key === 'controlIp') {
+                                      <span class="req-star">*</span>
+                                    }
+                                  </label>
                                   <input
-                                    class="form-control npark-input"
-                                    [class.is-invalid]="
-                                      g.get('qrPrinterName')?.invalid &&
-                                      g.get('qrPrinterName')?.touched
+                                    class="form-control npark-input font-monospace"
+                                    dir="ltr"
+                                    [id]="prefix + address.key"
+                                    [formControlName]="address.key"
+                                    [class.is-invalid]="input.invalid && input.touched"
+                                    [attr.aria-required]="address.key === 'controlIp'"
+                                    [placeholder]="
+                                      (address.key === 'controlIp'
+                                        ? address.label
+                                        : 'ipPlaceholder'
+                                      ) | t
                                     "
-                                    type="text"
-                                    formControlName="qrPrinterName"
-                                    [placeholder]="'qrPrinterName' | t"
-                                    maxlength="100"
                                   />
-                                  <div class="invalid-feedback">Printer name is required</div>
+                                  <div class="invalid-feedback">
+                                    {{ address.error | t }}
+                                  </div>
                                 </div>
-                              </div>
-
-                              <!-- Receipt Printer -->
+                              }
+                            </div>
+                            <div class="gate-divider-section gate-subgrid-3">
+                              @for (printer of printers; track printer.name) {
+                                <div class="gate-toggle-col">
+                                  <mat-checkbox [formControlName]="printer.flag" color="primary">{{
+                                    printer.flag | t
+                                  }}</mat-checkbox>
+                                  @if (fields[printer.flag].value) {
+                                    <input
+                                      class="form-control npark-input"
+                                      [formControlName]="printer.name"
+                                      [class.is-invalid]="
+                                        g.hasError(printer.name) && fields[printer.name].touched
+                                      "
+                                      [attr.aria-label]="printer.name | t"
+                                      [placeholder]="printer.name | t"
+                                      [attr.maxlength]="printerLimit"
+                                    />
+                                    <div class="invalid-feedback">{{ 'invalidPrinter' | t }}</div>
+                                  }
+                                </div>
+                              }
                               <div class="gate-toggle-col">
-                                <mat-checkbox
-                                  formControlName="hasReceiptPrinterName"
-                                  color="primary"
-                                >
-                                  {{ 'hasReceiptPrinterName' | t }}
-                                </mat-checkbox>
-                                <div class="mt-1" *ngIf="g.get('hasReceiptPrinterName')?.value">
-                                  <input
-                                    class="form-control npark-input"
-                                    [class.is-invalid]="
-                                      g.get('receiptPrinterName')?.invalid &&
-                                      g.get('receiptPrinterName')?.touched
-                                    "
-                                    type="text"
-                                    formControlName="receiptPrinterName"
-                                    [placeholder]="'receiptPrinterName' | t"
-                                    maxlength="100"
-                                  />
-                                  <div class="invalid-feedback">Printer name is required</div>
-                                </div>
-                              </div>
-
-                              <!-- Scanner + Cashier Assignment -->
-                              <div class="gate-toggle-col gate-scanner-assign">
-                                <mat-checkbox formControlName="hasScanner" color="primary">
-                                  {{ 'hasScanner' | t }}
-                                </mat-checkbox>
-                                <mat-checkbox formControlName="isAssigned" color="primary">
-                                  {{ 'assignTo' | t }}
-                                </mat-checkbox>
-                                <div class="mt-1" *ngIf="g.get('isAssigned')?.value">
+                                <mat-checkbox formControlName="hasScanner" color="primary">{{
+                                  'hasScanner' | t
+                                }}</mat-checkbox>
+                                <mat-checkbox formControlName="isAssigned" color="primary">{{
+                                  'assignTo' | t
+                                }}</mat-checkbox>
+                                @if (fields.isAssigned.value) {
                                   <select
                                     class="form-select npark-select"
                                     formControlName="assignedTo"
+                                    [attr.aria-label]="'cashier' | t"
+                                    [class.is-invalid]="
+                                      g.hasError('assignedTo') && fields.assignedTo.touched
+                                    "
                                   >
                                     <option [ngValue]="null">— {{ 'cashier' | t }} —</option>
-                                    <option *ngFor="let c of cashiersEntrance" [value]="c.id">
-                                      {{ c.name }}
-                                    </option>
+                                    @for (cashier of cashiers[tab.type]; track cashier.id) {
+                                      <option [value]="cashier.id">{{ cashier.name }}</option>
+                                    }
                                   </select>
-                                </div>
+                                }
                               </div>
                             </div>
-                          </div>
-
-                          <!-- 3. ONVIF Camera Settings (Clean Inline Divider Section) -->
-                          <div class="gate-divider-section" formGroupName="onvifCameraSetting">
-                            <div class="gate-subpanel-title">
-                              <i class="fa-solid fa-video"></i>
-                              <span>{{ 'onvifCameraSettings' | t }}</span>
-                            </div>
-                            <div class="gate-onvif-grid">
-                              <div class="gate-field">
-                                <label class="gate-field-label">{{ 'onvifUrlRequest' | t }}</label>
-                                <input
-                                  class="form-control npark-input font-monospace"
-                                  dir="ltr"
-                                  [class.is-invalid]="
-                                    g.get('onvifCameraSetting')?.invalid &&
-                                    g.get('onvifCameraSetting')?.touched
+                            @let camera = fields.onvifCameraSetting;
+                            <section
+                              class="gate-divider-section"
+                              formGroupName="onvifCameraSetting"
+                            >
+                              <div class="gate-subpanel-title">
+                                <i class="fa-solid fa-video"></i>
+                                <span>{{ 'onvifCameraSettings' | t }}</span>
+                                <button
+                                  type="button"
+                                  class="btn btn-sm"
+                                  [ngClass]="
+                                    camera.enabled ? 'btn-outline-danger' : 'btn-outline-primary'
                                   "
-                                  type="text"
-                                  formControlName="urlRequest"
-                                  [placeholder]="'onvifUrlRequest' | t"
-                                />
-                              </div>
-
-                              <div class="gate-field">
-                                <label class="gate-field-label">{{ 'onvifUsername' | t }}</label>
-                                <input
-                                  class="form-control npark-input"
-                                  dir="ltr"
-                                  [class.is-invalid]="
-                                    g.get('onvifCameraSetting')?.invalid &&
-                                    g.get('onvifCameraSetting')?.touched
-                                  "
-                                  type="text"
-                                  formControlName="userName"
-                                  [placeholder]="'onvifUsername' | t"
-                                />
-                              </div>
-
-                              <div class="gate-field">
-                                <label class="gate-field-label">{{ 'onvifPassword' | t }}</label>
-                                <div class="password-input-wrap">
-                                  <input
-                                    class="form-control npark-input password-input-field"
-                                    dir="ltr"
-                                    [class.is-invalid]="
-                                      g.get('onvifCameraSetting')?.invalid &&
-                                      g.get('onvifCameraSetting')?.touched
-                                    "
-                                    [type]="isPasswordVisible('entry-' + i) ? 'text' : 'password'"
-                                    formControlName="password"
-                                    [placeholder]="'onvifPassword' | t"
-                                  />
-                                  <button
-                                    type="button"
-                                    class="btn-toggle-password"
-                                    (click)="togglePassword('entry-' + i)"
-                                    [attr.aria-label]="
-                                      isPasswordVisible('entry-' + i)
-                                        ? 'Hide password'
-                                        : 'Show password'
-                                    "
-                                  >
-                                    <i
-                                      class="fa-solid"
-                                      [ngClass]="
-                                        isPasswordVisible('entry-' + i)
-                                          ? 'fa-eye-slash'
-                                          : 'fa-eye'
-                                      "
-                                    ></i>
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                            <div
-                              class="field-error mt-2"
-                              *ngIf="
-                                g.get('onvifCameraSetting')?.invalid &&
-                                g.get('onvifCameraSetting')?.touched
-                              "
-                            >
-                              <i class="fa-solid fa-circle-exclamation"></i>
-                              Fill URL, username, and password or leave all ONVIF fields empty
-                            </div>
-                          </div>
-                        </div>
-                      </mat-expansion-panel>
-                    </div>
-                  </div>
-                </mat-tab>
-
-                <!-- ========== Exit Gates TAB ========== -->
-                <mat-tab>
-                  <ng-template mat-tab-label>
-                    <span class="tab-label-inner">
-                      <i class="fa-solid fa-door-closed"></i>
-                      <span>{{ 'exitGates' | t }}</span>
-                      <span class="tab-count-pill pill-sky">{{ exitGatesControls.length }}</span>
-                    </span>
-                  </ng-template>
-
-                  <div class="gates-tab-content" formArrayName="exitGates">
-                    <div class="gates-list">
-                      <mat-expansion-panel
-                        class="gate-panel"
-                        *ngFor="let g of exitGatesControls; let i = index"
-                        [formGroupName]="i"
-                        [expanded]="i === 0"
-                      >
-                        <mat-expansion-panel-header class="gate-panel-header">
-                          <mat-panel-title class="gate-panel-title">
-                            <span class="gate-icon-chip chip-sky">
-                              <i class="fa-solid fa-door-closed"></i>
-                            </span>
-                            <span class="gate-name">
-                              {{ 'gate' | t }} {{ g.get('gateNumber')?.value }}
-                            </span>
-                            <span
-                              class="gate-meta-pill"
-                              *ngIf="g.get('pcIp')?.value"
-                              dir="ltr"
-                            >
-                              <i class="fa-solid fa-network-wired"></i>
-                              {{ g.get('pcIp')?.value }}
-                            </span>
-                            <span
-                              class="gate-meta-pill pill-assigned"
-                              *ngIf="g.get('isAssigned')?.value"
-                            >
-                              <i class="fa-solid fa-user-check"></i>
-                              {{ 'assignTo' | t }}
-                            </span>
-                          </mat-panel-title>
-                        </mat-expansion-panel-header>
-
-                        <div class="gate-panel-body">
-                          <!-- 1. Network & Controller -->
-                          <div class="gate-subgrid-3">
-                            <div class="gate-field">
-                              <label class="gate-field-label">
-                                <i class="fa-solid fa-desktop"></i>
-                                {{ 'pcIpLabel' | t }}
-                              </label>
-                              <input
-                                class="form-control npark-input font-monospace"
-                                dir="ltr"
-                                [class.is-invalid]="
-                                  g.get('pcIp')?.invalid && g.get('pcIp')?.touched
-                                "
-                                type="text"
-                                formControlName="pcIp"
-                                [placeholder]="'ipPlaceholder' | t"
-                              />
-                              <div class="invalid-feedback">Invalid IP address</div>
-                            </div>
-
-                            <div class="gate-field">
-                              <label class="gate-field-label">
-                                <i class="fa-solid fa-camera"></i>
-                                {{ 'deviceIpLabel' | t }}
-                              </label>
-                              <input
-                                class="form-control npark-input font-monospace"
-                                dir="ltr"
-                                [class.is-invalid]="
-                                  g.get('deviceIp')?.invalid && g.get('deviceIp')?.touched
-                                "
-                                type="text"
-                                formControlName="deviceIp"
-                                [placeholder]="'ipPlaceholder' | t"
-                              />
-                              <div class="invalid-feedback">Invalid or duplicated LPR IP</div>
-                            </div>
-
-                            <div class="gate-field">
-                              <label class="gate-field-label">
-                                <i class="fa-solid fa-microchip"></i>
-                                {{ 'controlIpLabel' | t }} <span class="req-star">*</span>
-                              </label>
-                              <input
-                                class="form-control npark-input font-monospace"
-                                dir="ltr"
-                                [class.is-invalid]="
-                                  g.get('controlIp')?.invalid && g.get('controlIp')?.touched
-                                "
-                                type="text"
-                                formControlName="controlIp"
-                                [placeholder]="'controlIdPlaceholder' | t"
-                              />
-                              <div class="invalid-feedback">Required or duplicated Control ID</div>
-                            </div>
-                          </div>
-
-                          <!-- 2. Devices, Printers & Cashier (Clean 2-Col Grid, No Nested Boxes) -->
-                          <div class="gate-divider-section">
-                            <div class="gate-features-grid">
-                              <!-- QR Printer -->
-                              <div class="gate-toggle-col">
-                                <mat-checkbox formControlName="hasQrPrinterName" color="primary">
-                                  {{ 'hasQrPrinterName' | t }}
-                                </mat-checkbox>
-                                <div class="mt-1" *ngIf="g.get('hasQrPrinterName')?.value">
-                                  <input
-                                    class="form-control npark-input"
-                                    [class.is-invalid]="
-                                      g.get('qrPrinterName')?.invalid &&
-                                      g.get('qrPrinterName')?.touched
-                                    "
-                                    type="text"
-                                    formControlName="qrPrinterName"
-                                    [placeholder]="'qrPrinterName' | t"
-                                    maxlength="100"
-                                  />
-                                  <div class="invalid-feedback">Printer name is required</div>
-                                </div>
-                              </div>
-
-                              <!-- Receipt Printer -->
-                              <div class="gate-toggle-col">
-                                <mat-checkbox
-                                  formControlName="hasReceiptPrinterName"
-                                  color="primary"
+                                  [attr.aria-expanded]="camera.enabled"
+                                  (click)="toggleCamera(g)"
                                 >
-                                  {{ 'hasReceiptPrinterName' | t }}
-                                </mat-checkbox>
-                                <div class="mt-1" *ngIf="g.get('hasReceiptPrinterName')?.value">
-                                  <input
-                                    class="form-control npark-input"
-                                    [class.is-invalid]="
-                                      g.get('receiptPrinterName')?.invalid &&
-                                      g.get('receiptPrinterName')?.touched
-                                    "
-                                    type="text"
-                                    formControlName="receiptPrinterName"
-                                    [placeholder]="'receiptPrinterName' | t"
-                                    maxlength="100"
-                                  />
-                                  <div class="invalid-feedback">Printer name is required</div>
-                                </div>
+                                  {{ (camera.enabled ? 'removeCamera' : 'addCamera') | t }}
+                                </button>
                               </div>
-
-                              <!-- Scanner + Cashier Assignment -->
-                              <div class="gate-toggle-col gate-scanner-assign">
-                                <mat-checkbox formControlName="hasScanner" color="primary">
-                                  {{ 'hasScanner' | t }}
-                                </mat-checkbox>
-                                <mat-checkbox formControlName="isAssigned" color="primary">
-                                  {{ 'assignTo' | t }}
-                                </mat-checkbox>
-                                <div class="mt-1" *ngIf="g.get('isAssigned')?.value">
-                                  <select
-                                    class="form-select npark-select"
-                                    formControlName="assignedTo"
-                                  >
-                                    <option [ngValue]="null">— {{ 'cashier' | t }} —</option>
-                                    <option *ngFor="let c of cashiersExit" [value]="c.id">
-                                      {{ c.name }}
-                                    </option>
-                                  </select>
+                              @if (camera.enabled) {
+                                @let invalid = camera.invalid && camera.touched;
+                                <div class="gate-onvif-grid">
+                                  <div class="gate-field">
+                                    <label class="gate-field-label" [for]="prefix + 'url'">{{
+                                      'onvifUrlRequest' | t
+                                    }}</label>
+                                    <input
+                                      class="form-control npark-input font-monospace"
+                                      dir="ltr"
+                                      [class.is-invalid]="invalid"
+                                      [id]="prefix + 'url'"
+                                      autocomplete="off"
+                                      formControlName="urlRequest"
+                                      [placeholder]="'onvifUrlRequest' | t"
+                                    />
+                                  </div>
+                                  <div class="gate-field">
+                                    <label class="gate-field-label" [for]="prefix + 'user'">{{
+                                      'onvifUsername' | t
+                                    }}</label>
+                                    <input
+                                      class="form-control npark-input"
+                                      dir="ltr"
+                                      [class.is-invalid]="invalid"
+                                      [id]="prefix + 'user'"
+                                      autocomplete="off"
+                                      formControlName="userName"
+                                      [placeholder]="'onvifUsername' | t"
+                                    />
+                                  </div>
+                                  <div class="gate-field">
+                                    @let visible = visiblePasswords.has(g);
+                                    <label class="gate-field-label" [for]="prefix + 'password'">{{
+                                      'onvifPassword' | t
+                                    }}</label>
+                                    <div class="password-input-wrap">
+                                      <input
+                                        class="form-control npark-input password-input-field"
+                                        dir="ltr"
+                                        [class.is-invalid]="invalid"
+                                        [id]="prefix + 'password'"
+                                        autocomplete="new-password"
+                                        [type]="visible ? 'text' : 'password'"
+                                        formControlName="password"
+                                        [placeholder]="'onvifPassword' | t"
+                                      />
+                                      <button
+                                        type="button"
+                                        class="btn-toggle-password"
+                                        (click)="togglePassword(g)"
+                                        [attr.aria-label]="
+                                          (visible ? 'hidePassword' : 'showPassword') | t
+                                        "
+                                      >
+                                        <i
+                                          class="fa-solid"
+                                          [ngClass]="visible ? 'fa-eye-slash' : 'fa-eye'"
+                                        ></i>
+                                      </button>
+                                    </div>
+                                  </div>
                                 </div>
-                              </div>
-                            </div>
+                                @if (invalid) {
+                                  <div class="field-error mt-2" role="alert">
+                                    <i class="fa-solid fa-circle-exclamation"></i
+                                    >{{ 'incompleteCamera' | t }}
+                                  </div>
+                                }
+                              }
+                            </section>
                           </div>
-
-                          <!-- 3. ONVIF Camera Settings (Clean Inline Divider Section) -->
-                          <div class="gate-divider-section" formGroupName="onvifCameraSetting">
-                            <div class="gate-subpanel-title">
-                              <i class="fa-solid fa-video"></i>
-                              <span>{{ 'onvifCameraSettings' | t }}</span>
-                            </div>
-                            <div class="gate-onvif-grid">
-                              <div class="gate-field">
-                                <label class="gate-field-label">{{ 'onvifUrlRequest' | t }}</label>
-                                <input
-                                  class="form-control npark-input font-monospace"
-                                  dir="ltr"
-                                  [class.is-invalid]="
-                                    g.get('onvifCameraSetting')?.invalid &&
-                                    g.get('onvifCameraSetting')?.touched
-                                  "
-                                  type="text"
-                                  formControlName="urlRequest"
-                                  [placeholder]="'onvifUrlRequest' | t"
-                                />
-                              </div>
-
-                              <div class="gate-field">
-                                <label class="gate-field-label">{{ 'onvifUsername' | t }}</label>
-                                <input
-                                  class="form-control npark-input"
-                                  dir="ltr"
-                                  [class.is-invalid]="
-                                    g.get('onvifCameraSetting')?.invalid &&
-                                    g.get('onvifCameraSetting')?.touched
-                                  "
-                                  type="text"
-                                  formControlName="userName"
-                                  [placeholder]="'onvifUsername' | t"
-                                />
-                              </div>
-
-                              <div class="gate-field">
-                                <label class="gate-field-label">{{ 'onvifPassword' | t }}</label>
-                                <div class="password-input-wrap">
-                                  <input
-                                    class="form-control npark-input password-input-field"
-                                    dir="ltr"
-                                    [class.is-invalid]="
-                                      g.get('onvifCameraSetting')?.invalid &&
-                                      g.get('onvifCameraSetting')?.touched
-                                    "
-                                    [type]="isPasswordVisible('exit-' + i) ? 'text' : 'password'"
-                                    formControlName="password"
-                                    [placeholder]="'onvifPassword' | t"
-                                  />
-                                  <button
-                                    type="button"
-                                    class="btn-toggle-password"
-                                    (click)="togglePassword('exit-' + i)"
-                                    [attr.aria-label]="
-                                      isPasswordVisible('exit-' + i)
-                                        ? 'Hide password'
-                                        : 'Show password'
-                                    "
-                                  >
-                                    <i
-                                      class="fa-solid"
-                                      [ngClass]="
-                                        isPasswordVisible('exit-' + i)
-                                          ? 'fa-eye-slash'
-                                          : 'fa-eye'
-                                      "
-                                    ></i>
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                            <div
-                              class="field-error mt-2"
-                              *ngIf="
-                                g.get('onvifCameraSetting')?.invalid &&
-                                g.get('onvifCameraSetting')?.touched
-                              "
-                            >
-                              <i class="fa-solid fa-circle-exclamation"></i>
-                              Fill URL, username, and password or leave all ONVIF fields empty
-                            </div>
-                          </div>
-                        </div>
-                      </mat-expansion-panel>
+                        </mat-expansion-panel>
+                      }
                     </div>
-                  </div>
-                </mat-tab>
+                  </mat-tab>
+                }
               </mat-tab-group>
 
               <div class="config-action-bar">
-                <button type="button" class="btn-config-secondary" (click)="goBack()">
+                <button type="button" class="btn-config-secondary" (click)="stepIndex = 0">
                   <i
                     class="fa-solid"
                     [ngClass]="lang.isRTL() ? 'fa-arrow-right' : 'fa-arrow-left'"
@@ -849,133 +529,129 @@
                   type="button"
                   class="btn-config-save"
                   (click)="save()"
-                  [disabled]="saving"
+                  [disabled]="state !== 'ready'"
                 >
                   <i class="fa-solid fa-floppy-disk"></i>
-                  <span>{{ 'save' | t }}</span>
+                  <span>{{
+                    (state === 'saving' || state === 'checking' ? state : 'save') | t
+                  }}</span>
                 </button>
               </div>
             </form>
-          </mat-step>
-        </mat-horizontal-stepper>
+          }
+        </div>
       </div>
-    </div>
 
-    <!-- ===================== SUMMARY SIDEBAR ===================== -->
-    <div class="col-12 col-xl-3 order-2 order-xl-2 config-summary-col">
-      <div class="d-flex flex-column gap-2 config-sidebar-sticky">
-        <div class="card border-0 shadow-soft rounded-4 config-summary-card overflow-hidden">
-          <div class="card-header d-flex align-items-center gap-2">
-            <span class="summary-header-icon">
-              <i class="fa-solid fa-clipboard-list"></i>
-            </span>
-            <h6 class="mb-0 fw-bold">{{ 'summary' | t }}</h6>
-          </div>
+      <div class="col-12 col-xl-3 order-first order-xl-last">
+        <div class="d-flex flex-column gap-2 config-sidebar-sticky">
+          <div class="card config-summary-card">
+            <div class="card-header d-flex align-items-center gap-2">
+              <span class="summary-header-icon">
+                <i class="fa-solid fa-clipboard-list"></i>
+              </span>
+              <h6 class="mb-0 fw-bold">{{ 'summary' | t }}</h6>
+            </div>
 
-          <div class="card-body p-0">
-            <div class="summary-rows">
-              <div class="summary-row">
-                <div class="summary-label">
-                  <span class="summary-ico chip-indigo"><i class="fa-solid fa-door-open"></i></span>
-                  <span>{{ 'entryGatesCount' | t }}</span>
+            <div class="card-body p-0">
+              <div class="summary-rows">
+                <div class="summary-row">
+                  <div class="summary-label">
+                    <span class="summary-ico chip-indigo"
+                      ><i class="fa-solid fa-door-open"></i
+                    ></span>
+                    <span>{{ 'entryGatesCount' | t }}</span>
+                  </div>
+                  <span class="summary-pill pill-indigo">{{
+                    step1Form.value.entryGatesCount
+                  }}</span>
                 </div>
-                <span class="summary-pill pill-indigo">{{ summaryForView.entryGatesCount }}</span>
-              </div>
 
-              <div class="summary-row">
-                <div class="summary-label">
-                  <span class="summary-ico chip-sky"><i class="fa-solid fa-door-closed"></i></span>
-                  <span>{{ 'exitGatesCount' | t }}</span>
+                <div class="summary-row">
+                  <div class="summary-label">
+                    <span class="summary-ico chip-sky"
+                      ><i class="fa-solid fa-door-closed"></i
+                    ></span>
+                    <span>{{ 'exitGatesCount' | t }}</span>
+                  </div>
+                  <span class="summary-pill pill-sky">{{ step1Form.value.exitGatesCount }}</span>
                 </div>
-                <span class="summary-pill pill-sky">{{ summaryForView.exitGatesCount }}</span>
-              </div>
 
-              <div class="summary-row">
-                <div class="summary-label">
-                  <span class="summary-ico chip-emerald"><i class="fa-solid fa-car"></i></span>
-                  <span>{{ 'allowedParkingSlots' | t }}</span>
-                </div>
-                <span class="summary-pill pill-emerald">
-                  {{ summaryForView.allowedParkingSlots }}
-                </span>
-              </div>
-
-              <div class="summary-row">
-                <div class="summary-label">
-                  <span class="summary-ico chip-amber"><i class="fa-regular fa-clock"></i></span>
-                  <span>{{ 'gracePeriodMinutes' | t }}</span>
-                </div>
-                <span class="summary-pill pill-amber">
-                  {{ summaryForView.gracePeriodMinutes }} min
-                </span>
-              </div>
-
-              <div class="summary-divider"></div>
-
-              <div class="summary-row">
-                <div class="summary-label">
-                  <span class="summary-ico chip-indigo"><i class="fa-solid fa-coins"></i></span>
-                  <span>{{ 'FeesType' | t }}</span>
-                </div>
-                <span class="summary-pill pill-sky">
-                  {{ summaryForView.mode === 'entry' ? ('entry' | t) : ('exit' | t) }}
-                </span>
-              </div>
-
-              <div class="summary-row">
-                <div class="summary-label">
-                  <span class="summary-ico chip-sky"><i class="fa-solid fa-video"></i></span>
-                  <span>{{ 'captureMode' | t }}</span>
-                </div>
-                <span class="summary-val">
-                  {{
-                    summaryForView.captureMode === 'BOTH'
-                      ? ('both' | t)
-                      : summaryForView.captureMode === 'SCANNER'
-                        ? ('scanner' | t)
-                        : ('vehiclePlate' | t)
-                  }}
-                </span>
-              </div>
-
-              <div class="summary-row">
-                <div class="summary-label">
-                  <span class="summary-ico chip-slate">
-                    <i class="fa-regular fa-calendar"></i>
+                <div class="summary-row">
+                  <div class="summary-label">
+                    <span class="summary-ico chip-emerald"><i class="fa-solid fa-car"></i></span>
+                    <span>{{ 'allowedParkingSlots' | t }}</span>
+                  </div>
+                  <span class="summary-pill pill-emerald">
+                    {{ step1Form.controls.allowedParkingSlots.value ?? ('notSet' | t) }}
                   </span>
-                  <span>{{ 'startDate' | t }}</span>
                 </div>
-                <span class="summary-val font-monospace" dir="ltr">
-                  {{ summaryForView.ticketCard.startDate | date: 'yyyy-MM-dd' }}
-                </span>
+
+                <div class="summary-row">
+                  <div class="summary-label">
+                    <span class="summary-ico chip-amber"><i class="fa-regular fa-clock"></i></span>
+                    <span>{{ 'gracePeriodMinutes' | t }}</span>
+                  </div>
+                  <span class="summary-pill pill-amber">
+                    @let grace = step1Form.controls.gracePeriodMinutes.value;
+                    {{ grace === null ? ('notSet' | t) : grace + ' ' + ('minutes' | t) }}
+                  </span>
+                </div>
+
+                <div class="summary-divider"></div>
+
+                <div class="summary-row">
+                  <div class="summary-label">
+                    <span class="summary-ico chip-indigo"><i class="fa-solid fa-coins"></i></span>
+                    <span>{{ 'FeesType' | t }}</span>
+                  </div>
+                  <span class="summary-pill pill-sky">
+                    {{ settings.priceType.value === price.Entry ? ('entry' | t) : ('exit' | t) }}
+                  </span>
+                </div>
+
+                <div class="summary-row">
+                  <div class="summary-label">
+                    <span class="summary-ico chip-sky"><i class="fa-solid fa-video"></i></span>
+                    <span>{{ 'captureMode' | t }}</span>
+                  </div>
+                  <span class="summary-val">
+                    {{
+                      settings.vehiclePassengerData.value === capture.Both
+                        ? ('both' | t)
+                        : settings.vehiclePassengerData.value === capture.ScannerId
+                          ? ('scanner' | t)
+                          : ('vehiclePlate' | t)
+                    }}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <!-- Step Progress Footer -->
-          <div class="card-footer summary-progress-footer">
-            <div class="summary-steps">
-              <div class="summary-step-item" [class.is-active]="stepIndex === 0" [class.is-done]="isStepCompleted(0)">
-                <span class="step-dot">
-                  <i class="fa-solid fa-check" *ngIf="isStepCompleted(0)"></i>
-                  <span *ngIf="!isStepCompleted(0)">1</span>
-                </span>
-                <span class="step-caption">{{ 'basics' | t }}</span>
-              </div>
+            <div class="card-footer summary-progress-footer">
+              <div class="summary-steps">
+                <div
+                  class="summary-step-item"
+                  [class.is-active]="stepIndex === 0"
+                  [class.is-done]="stepIndex === 1"
+                >
+                  <span class="step-dot">
+                    <i class="fa-solid fa-check" *ngIf="stepIndex === 1"></i>
+                    <span *ngIf="stepIndex === 0">1</span>
+                  </span>
+                  <span class="step-caption">{{ 'basics' | t }}</span>
+                </div>
 
-              <div class="summary-step-connector" [class.is-done]="isStepCompleted(0)"></div>
+                <div class="summary-step-connector" [class.is-done]="stepIndex === 1"></div>
 
-              <div class="summary-step-item" [class.is-active]="stepIndex === 1" [class.is-done]="isStepCompleted(1)">
-                <span class="step-dot">
-                  <i class="fa-solid fa-check" *ngIf="isStepCompleted(1)"></i>
-                  <span *ngIf="!isStepCompleted(1)">2</span>
-                </span>
-                <span class="step-caption">{{ 'modeAndSettings' | t }}</span>
+                <div class="summary-step-item" [class.is-active]="stepIndex === 1">
+                  <span class="step-dot"> 2 </span>
+                  <span class="step-caption">{{ 'modeAndSettings' | t }}</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
     </div>
-  </div>
+  }
 </div>
