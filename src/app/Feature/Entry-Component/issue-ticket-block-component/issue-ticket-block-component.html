@@ -21,37 +21,25 @@
   </div>
 
   <div class="card-body d-flex flex-column align-items-center gap-2">
-    <div
-      class="w-100"
-      *ngIf="lprMembershipStatus !== 'idle'"
-    >
-      <div class="lpr-flow-card p-2 border rounded-3 bg-white">
-        <div class="x-small status-pill status-checking" *ngIf="lprMembershipStatus === 'checking'">
-          <i class="fa-solid fa-rotate fa-spin me-1"></i>{{ t('lpr_status_checking') }}
-        </div>
-
-        <div
-          class="x-small status-pill status-subscriber"
-          *ngIf="lprMembershipStatus === 'subscriber'"
-        >
-          <i class="fa-solid fa-circle-check me-1"></i>{{ t('lpr_status_subscriber') }}
-        </div>
-
-        <div
-          class="x-small status-pill status-non-subscriber"
-          *ngIf="lprMembershipStatus === 'non-subscriber'"
-        >
-          <i class="fa-solid fa-user-xmark me-1"></i>{{ t('lpr_status_non_subscriber') }}
-        </div>
-
-        <div class="x-small status-pill status-error" *ngIf="lprMembershipStatus === 'error'" role="status">
-          <i class="fa-solid fa-triangle-exclamation me-1"></i>{{ t('lpr_status_error') }}
-        </div>
+    @if (lprMembershipStatus !== 'idle') {
+      <div class="w-100 p-2 rounded-3 small fw-semibold" role="status"
+        [class.text-bg-light]="lprMembershipStatus !== 'error'"
+        [class.text-danger-emphasis]="lprMembershipStatus === 'error'"
+        [class.bg-danger-subtle]="lprMembershipStatus === 'error'">
+        @switch (lprMembershipStatus) {
+          @case ('checking') {
+            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            {{ t('lpr_status_checking') }}
+          }
+          @case ('subscriber') { {{ t('lpr_status_subscriber') }} }
+          @case ('non-subscriber') { {{ t('lpr_status_non_subscriber') }} }
+          @case ('error') { {{ t('lpr_status_error') }} }
+        }
       </div>
-    </div>
+    }
 
     <!-- FIN-021: Operational Pricing Configuration Loading State -->
-    <div class="w-100" *ngIf="!cardSummary && isOperationalConfigLoading" role="status" aria-live="polite">
+    <div class="w-100" *ngIf="showVisitorOptions && isOperationalConfigLoading" role="status" aria-live="polite">
       <div class="p-3 border rounded-3 bg-light d-flex align-items-center justify-content-center gap-2 x-small text-muted">
         <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
         <span>{{ t('operational_config_loading') }}</span>
@@ -59,7 +47,7 @@
     </div>
 
     <!-- FIN-021: Operational Pricing Configuration Error State (Never defaults to Entrance Pricing) -->
-    <div class="w-100" *ngIf="!cardSummary && isOperationalConfigError" role="alert">
+    <div class="w-100" *ngIf="showVisitorOptions && isOperationalConfigError" role="alert">
       <div class="p-3 border border-danger rounded-3 bg-danger-subtle bg-opacity-10 d-flex flex-column gap-2">
         <div class="x-small fw-bold text-danger d-flex align-items-center gap-2">
           <i class="fa-solid fa-triangle-exclamation"></i>
@@ -89,7 +77,7 @@
     </div>
 
     <!-- Entrance Pricing Mode (priceType === 0 confirmed) -->
-    <div class="w-100" *ngIf="!cardSummary && isOperationalConfigReady && showPricingSchemas">
+    <div class="w-100" *ngIf="showVisitorOptions && isOperationalConfigReady && showPricingSchemas">
       <div class="d-flex align-items-center justify-content-between mb-2">
         <label class="form-label x-small fw-bold text-muted text-uppercase mb-0 d-flex align-items-center gap-1">
           <i class="fa-solid fa-tags"></i>
@@ -186,7 +174,7 @@
     </div>
 
     <!-- Exit Pricing Mode (priceType === 1 confirmed — no entrance tariff or payment required) -->
-    <div class="w-100" *ngIf="!cardSummary && isOperationalConfigReady && !showPricingSchemas">
+    <div class="w-100" *ngIf="showVisitorOptions && isOperationalConfigReady && !showPricingSchemas">
       <div class="x-small text-muted mb-2 d-flex align-items-center gap-1">
         <i class="fa-solid fa-circle-info text-primary"></i>
         <span>{{ t('exit_pricing_mode_hint') }}</span>

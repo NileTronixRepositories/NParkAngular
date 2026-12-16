@@ -44,11 +44,6 @@
   border-color: #bae6fd !important;
 }
 
-.lpr-flow-card {
-  border-color: #bae6fd !important;
-  background: #f0f9ff;
-}
-
 .last-issued-card {
   background: linear-gradient(135deg, #ecfdf5 0%, #ffffff 100%);
   border-color: #a7f3d0 !important;
@@ -288,34 +283,6 @@
   font-size: clamp(0.9rem, 1.5vw, 1.15rem);
   font-weight: 800;
   line-height: 1.35;
-}
-
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  padding: 0.25rem 0.65rem;
-  font-weight: 700;
-}
-
-.status-checking {
-  background: #e0f2fe;
-  color: #0369a1;
-}
-
-.status-subscriber {
-  background: #d1fae5;
-  color: #047857;
-}
-
-.status-non-subscriber {
-  background: #ffedd5;
-  color: #c2410c;
-}
-
-.status-error {
-  background: #fee2e2;
-  color: #b91c1c;
 }
 
 .x-small {

@@ -13,6 +13,7 @@ describe('TicketsTableBlockComponent', () => {
     .compileComponents();
 
     fixture = TestBed.createComponent(TicketsTableBlockComponent);
+    fixture.componentRef.setInput('t', (key: string) => key);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });

@@ -27,14 +27,17 @@ export interface SubscriptionPlan {
   description?: string | null;
 }
 
-export interface RenewMembershipRequest {
+export interface MembershipPurchase {
   requestId: string;
   pricingSchemeId: string;
   expectedAmount: number;
   expectedDurationType: DurationTypeValue;
   expectedDurationValue: number;
-  expectedEndDate: string;
   paymentConfirmed: boolean;
+}
+
+export interface RenewMembershipRequest extends MembershipPurchase {
+  expectedEndDate: string;
 }
 
 export interface MembershipReceipt {

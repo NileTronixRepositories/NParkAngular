@@ -81,7 +81,10 @@ import { NfcReaderService } from '../../Services/registration/nfc-reader.service
 import { ToastServices } from '../../Services/Toster/toast-services';
 
 import { GateDevicesBlockComponent } from './gate-devices-block-component/gate-devices-block-component';
-import { IssueTicketBlockComponent } from './issue-ticket-block-component/issue-ticket-block-component';
+import {
+  IssueTicketBlockComponent,
+  LprMembershipStatus,
+} from './issue-ticket-block-component/issue-ticket-block-component';
 import { TicketsTableBlockComponent } from './tickets-table-block-component/tickets-table-block-component';
 import { SearchBlockComponent } from '../Shared/search-block-component/search-block-component';
 import { ScanHubService, ScanFileMessage } from '../../Services/Gate/scan-hub.service';
@@ -107,7 +110,7 @@ import {
 } from '../../Services/Print/ticket-print.service';
 import { formatPlateForDisplay } from './plate-display';
 
-type LprMembershipStatus = 'idle' | 'checking' | 'subscriber' | 'non-subscriber' | 'error';
+type PlateLookupTrigger = 'camera' | 'manual' | 'operator';
 
 type CardMembershipStatus = 'idle' | 'checking' | 'member' | 'not-member' | 'error';
 
@@ -216,12 +219,12 @@ export class TicketComponent implements OnInit, OnDestroy {
   private lprMembershipCheckTimer?: ReturnType<typeof setTimeout>;
   private cardMembershipCheckTimer?: ReturnType<typeof setTimeout>;
   private lprMembershipCheck?: Subscription;
+  private pendingCameraContext: string | null = null;
   private lastCheckedCardNumber = '';
   private readonly cardMembershipCache = new Map<string, CardMembershipCheckResponse>();
 
-  private readonly autoCreatedLprVehicleNumbers = new Set<string>();
-  private readonly autoCreatedCardNumbers = new Set<string>();
-  private capturedLprPlate: string | null = null;
+  private readonly recentlyIssuedVehicles = new Set<string>();
+  private readonly recentlyIssuedCards = new Set<string>();
 
   get displayVehicleNumber(): string | null {
     return this.manualLprPlate ? formatPlateForDisplay(this.manualLprPlate) : null;
@@ -415,9 +418,23 @@ export class TicketComponent implements OnInit, OnDestroy {
   get entrySubmissionBlocked(): boolean {
     return (
       this.adding ||
-      this.entryRequestInFlight ||
+      this.hasUnresolvedEntry(this.activeEntryRequest) ||
+      (!this.activeEntryRequest && !!this.recoverableEntryRequestRef) ||
+      this.hasUnresolvedEntry(this.automaticEntryRequest) ||
+      this.automaticEntryRetrying ||
       this.isInitialPrintInProgress ||
-      this.submissionGuardState === 'SubmissionOutcomeUnknown'
+      this.submissionGuardState !== 'Idle'
+    );
+  }
+
+  private hasUnresolvedEntry(request: EntryRequestResponse | null): boolean {
+    if (!request || isEntryRequestIssued(request)) return false;
+    return (
+      isEntryRequestInFlight(request) ||
+      !isEntryRequestFailed(request) ||
+      request.status === 'Unknown' ||
+      request.retryAllowed ||
+      request.requiresReconciliation === true
     );
   }
 
@@ -610,7 +627,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       actions: 'الإجراءات',
       save: 'حفظ',
       enter_plate_first: 'يرجى إدخال رقم السيارة أولاً',
-      lpr_non_subscriber_manual: 'هذه المركبة غير مشتركة. اضغط إنشاء تذكرة لإصدار تذكرة عادية.',
       membership_check_failed: 'تعذر التحقق من الاشتراك لهذه المركبة.',
       no_card_for_subscriber: 'لا يوجد رقم كارت لعميل مشترك',
       create_ticket_failed: 'فشل إنشاء تذكرة',
@@ -626,8 +642,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       helpTour: 'شرح الواجهة',
       supervisor_mode: 'وضع المشرف',
       lpr_status_checking: 'جار التحقق من الاشتراك...',
-      lpr_status_subscriber: 'تم التحقق من الاشتراك.',
-      lpr_status_non_subscriber: 'المركبة غير مشتركة. اختر تعريفة ثم أنشئ التذكرة يدويا.',
+      lpr_status_subscriber: 'تم العثور على اشتراك للمركبة.',
+      lpr_status_non_subscriber: 'المركبة غير مشتركة.',
       lpr_status_error: 'فشل التحقق من الاشتراك.',
       pricing_schema: 'التعريفة',
       select_pricing_schema: 'اختر التعريفة',
@@ -844,8 +860,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       actions: 'Actions',
       save: 'Save',
       enter_plate_first: 'Please enter vehicle number first',
-      lpr_non_subscriber_manual:
-        'This vehicle is not a subscriber. Click Create Ticket to issue a normal ticket.',
       membership_check_failed: 'Could not check membership for this vehicle.',
       no_card_for_subscriber: 'No card number for subscriber',
       create_ticket_failed: 'Failed to create ticket.',
@@ -860,9 +874,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       helpTour: 'Help Tour',
       supervisor_mode: 'Supervisor mode',
       lpr_status_checking: 'Checking membership...',
-      lpr_status_subscriber: 'Membership verified.',
-      lpr_status_non_subscriber:
-        'Non-subscriber detected. Select a pricing schema and create the ticket manually.',
+      lpr_status_subscriber: 'Membership found for this vehicle.',
+      lpr_status_non_subscriber: 'No membership found for this vehicle.',
       lpr_status_error: 'Membership lookup failed.',
       pricing_schema: 'Pricing schema',
       select_pricing_schema: 'Select pricing schema',
@@ -1187,21 +1200,27 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.lprSignalR.stop();
   }
 
-  private handleLprVehicleDetected(event: LprVehicleDetectedEvent): void {
+  private handleLprVehicleDetected({ gateId, vehicleNumber }: LprVehicleDetectedEvent): void {
     if (
-      !this.isCurrentGateEvent(event.gateId) ||
+      this.isSupervisor ||
+      !this.isCurrentGateEvent(gateId) ||
       this.entrySubmissionBlocked ||
-      !event.vehicleNumber.trim() ||
-      event.vehicleNumber === this.capturedLprPlate
+      !vehicleNumber.trim() ||
+      (vehicleNumber === this.manualLprPlate &&
+        this.lprMembershipStatus !== 'idle' && this.lprMembershipStatus !== 'error') ||
+      this.recentlyIssuedVehicles.has(this.vehicleIdentityKey(vehicleNumber))
     ) {
       return;
     }
 
-    this.capturedLprPlate = event.vehicleNumber;
-    this.selectedPricingSchemaId = '';
-    this.onManualLprPlateChange(event.vehicleNumber);
+    this.setEntryPlate(vehicleNumber);
     this.requestLprPlateFocus();
-    this.cdr.markForCheck();
+    if (this.gateConnectionLoading) {
+      this.pendingCameraContext = this.currentAuthContextKey();
+      this.lprMembershipStatus = 'checking';
+      return;
+    }
+    this.checkLprMembership(vehicleNumber, 'camera');
   }
 
   private isCurrentGateEvent(gateId: string): boolean {
@@ -1282,8 +1301,11 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.gateConnectionError = null;
     this.snapshotError = null;
 
-    this.gatePeripheralFacade.getConnectionInfo(gateId).subscribe({
+    const contextKey = this.currentAuthContextKey();
+    const connection = this.gatePeripheralFacade.getConnectionInfo(gateId).subscribe({
       next: (info) => {
+        if (!this.isSameAuthContext(contextKey)) return;
+        this.gateConnectionLoading = false;
         this.gateConnectionInfo = info;
         this.applyGatePrinterOptions(info);
         this.mergeGateConnectionIntoPeripheral(info);
@@ -1292,18 +1314,30 @@ export class TicketComponent implements OnInit, OnDestroy {
         if (cameraUrl) {
           this.loadCameraSnapshot(cameraUrl, false);
         }
+        if (this.pendingCameraContext === contextKey) {
+          this.pendingCameraContext = null;
+          if (this.entrySubmissionBlocked) {
+            this.lprMembershipStatus = 'idle';
+          } else {
+            this.checkLprMembership(this.manualLprPlate, 'camera');
+          }
+        }
       },
       error: (err) => {
+        if (!this.isSameAuthContext(contextKey)) return;
         console.error('Gate connection-info error', err);
+        this.gateConnectionLoading = false;
+        if (this.pendingCameraContext) {
+          this.pendingCameraContext = null;
+          this.lprMembershipStatus = 'error';
+        }
         this.gateConnectionInfo = null;
         this.applyGatePrinterOptions(null);
         this.gateConnectionError = this.t('gate_connection_failed');
         this.toast.error(this.t('gate_connection_failed'));
       },
-      complete: () => {
-        this.gateConnectionLoading = false;
-      },
     });
+    this.hubSubscriptions.add(connection);
   }
 
   private mergeGateConnectionIntoPeripheral(info: GateConnectionInfo): void {
@@ -1466,6 +1500,7 @@ export class TicketComponent implements OnInit, OnDestroy {
         this.gatePeripheral = res?.gateDevicePeripheral ?? this.auth.getGateData();
         this.toast.success(this.t('select_gate'));
         this.activeAuthContextKey = this.currentAuthContextKey();
+        this.setEntryPlate('');
         this.loadParkingCollectionMode();
         this.loadEntryTicketsForCurrentMode();
         this.loadGateConnectionInfo(this.selectedGateId);
@@ -1491,16 +1526,20 @@ export class TicketComponent implements OnInit, OnDestroy {
   // =======================
   // Create ticket (Normal / Subscriber)
   // =======================
-  onManualLprPlateChange(value: string): void {
+  private setEntryPlate(value: string): void {
     this.cancelLprMembershipCheck();
-    clearTimeout(this.cardMembershipCheckTimer);
+    this.clearCardSummary();
     this.manualLprPlate = value;
     this.lprMembershipStatus = 'idle';
     this.lprMembershipCardNumber = null;
-    if (!this.capturedLprPlate) this.selectedPricingSchemaId = '';
+    this.selectedPricingSchemaId = '';
+    this.entrancePaymentConfirmed = false;
     this.showMissingLprVehicleHint = false;
+  }
 
-    if (!this.capturedLprPlate && this.vehicleIdentityKey(value).length >= 3) {
+  onManualLprPlateChange(value: string): void {
+    this.setEntryPlate(value);
+    if (this.vehicleIdentityKey(value).length >= 3) {
       this.lprMembershipCheckTimer = setTimeout(() => this.onManualLprPlateBlur(), 650);
     }
   }
@@ -1508,7 +1547,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   onManualLprPlateBlur(): void {
     clearTimeout(this.lprMembershipCheckTimer);
     if (
-      this.capturedLprPlate ||
       this.entrySubmissionBlocked ||
       this.lprMembershipStatus !== 'idle' ||
       this.vehicleIdentityKey(this.manualLprPlate).length < 3
@@ -1516,10 +1554,11 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.checkLprMembership(this.manualLprPlate, 'automatic');
+    this.checkLprMembership(this.manualLprPlate, 'manual');
   }
 
   private cancelLprMembershipCheck(): void {
+    this.pendingCameraContext = null;
     clearTimeout(this.lprMembershipCheckTimer);
     this.lprMembershipCheck?.unsubscribe();
   }
@@ -1603,31 +1642,20 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.requestLprPlateFocus();
       return;
     }
-    if (!this.ensureGateConnectionReady()) return;
+    if (this.lprMembershipStatus === 'checking') return;
 
-    // FIN-021: Block manual visitor entry until operational configuration is Ready
-    if (!this.cardSummary && !this.isOperationalConfigReady) {
-      this.toast.warn(this.operationalConfigError || this.t('operational_config_loading'));
-      return;
-    }
-
-    const capturedPlate = this.capturedLprPlate;
+    const contextKey = this.currentAuthContextKey();
     const pricingSchemaId = this.selectedPricingSchemaId;
     if (pricingSchemaId && !this.snapshotLoading && !this.snapshotError && !this.hasVehicleImages) {
       await this.captureSnapshotForPricingTicket();
       if (
         this.manualLprPlate !== vehicleNumber ||
         this.selectedPricingSchemaId !== pricingSchemaId ||
-        this.capturedLprPlate !== capturedPlate ||
+        !this.isSameAuthContext(contextKey) ||
         this.entrySubmissionBlocked
       ) {
         return;
       }
-    }
-
-    if (capturedPlate) {
-      this.createNonSubscriberLprTicket(vehicleNumber);
-      return;
     }
 
     this.checkLprMembership(vehicleNumber, 'operator');
@@ -1673,15 +1701,12 @@ export class TicketComponent implements OnInit, OnDestroy {
         return;
       }
 
-      this.checkCardMembershipAndCreate(currentCardNumber, true, false);
+      this.checkCardMembershipAndCreate(currentCardNumber, false);
     }, 650);
   }
 
-  private checkCardMembershipAndCreate(
-    cardNumber: string,
-    autoCreateSubscriber = true,
-    showWarnings = true,
-  ): void {
+  private checkCardMembershipAndCreate(cardNumber: string, showWarnings = true): void {
+    if (this.entrySubmissionBlocked) return;
     if (!this.ensureGateConnectionReady()) return;
 
     const normalizedCard = this.normalizeCardNumber(cardNumber);
@@ -1692,12 +1717,7 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     const cachedMembership = this.cardMembershipCache.get(normalizedCard);
     if (cachedMembership) {
-      this.applyCardMembershipResult(
-        normalizedCard,
-        cachedMembership,
-        autoCreateSubscriber,
-        showWarnings,
-      );
+      this.applyCardMembershipResult(normalizedCard, cachedMembership, showWarnings);
       return;
     }
 
@@ -1711,7 +1731,7 @@ export class TicketComponent implements OnInit, OnDestroy {
         }
 
         this.cardMembershipCache.set(normalizedCard, res);
-        this.applyCardMembershipResult(normalizedCard, res, autoCreateSubscriber, showWarnings);
+        this.applyCardMembershipResult(normalizedCard, res, showWarnings);
       },
       error: (err) => {
         if (this.normalizeCardNumber(this.cardNumber) !== normalizedCard) {
@@ -1730,7 +1750,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   private applyCardMembershipResult(
     cardNumber: string,
     membership: CardMembershipCheckResponse,
-    autoCreateSubscriber: boolean,
     showWarnings: boolean,
   ): void {
     this.cardNumber = cardNumber;
@@ -1752,14 +1771,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.cardSummary = membership.summary;
     }
 
-    if (!autoCreateSubscriber) return;
-    if (this.entrySubmissionBlocked) return;
-    if (this.autoCreatedCardNumbers.has(cardNumber)) return;
-
-    this.autoCreatedCardNumbers.add(cardNumber);
-    setTimeout(() => this.autoCreatedCardNumbers.delete(cardNumber), 10000);
-
-    this.createSubscriberTicketWithPayload({
+    this.startEntryRequest({
+      isSubscriber: true,
       cardNumber: membership.cardNumber?.trim() || cardNumber,
       vehicleNumber:
         membership.vehicleNumber?.trim() ||
@@ -1769,31 +1782,32 @@ export class TicketComponent implements OnInit, OnDestroy {
     });
   }
 
-  private checkLprMembership(vehicleNumber: string, trigger: 'automatic' | 'operator'): void {
+  private checkLprMembership(vehicleNumber: string, trigger: PlateLookupTrigger): void {
     this.cancelLprMembershipCheck();
     if (!this.ensureGateConnectionReady()) {
       this.lprMembershipStatus = 'error';
       return;
     }
 
+    const contextKey = this.currentAuthContextKey();
+    const isCurrent = () =>
+      this.isSameAuthContext(contextKey) && this.manualLprPlate === vehicleNumber;
     this.lprMembershipStatus = 'checking';
     this.lprMembershipCardNumber = null;
     this.lprMembershipCheck = this.ticketsSvc.isMembership(vehicleNumber).subscribe({
       next: (membership) => {
-        this.applyLprMembershipResult(vehicleNumber, membership, trigger === 'automatic');
-        if (trigger === 'operator' && !this.entrySubmissionBlocked) {
-          if (membership.isExist) {
-            this.createSubscriberTicketFromMembership(vehicleNumber, membership);
-          } else {
-            this.createNonSubscriberLprTicket(vehicleNumber);
-          }
+        if (!isCurrent()) return;
+        if (this.entrySubmissionBlocked) {
+          this.lprMembershipStatus = 'idle';
+          return;
         }
+        this.applyLprMembershipResult(vehicleNumber, membership, trigger);
         this.cdr.markForCheck();
       },
-      error: (err) => {
-        this.handleBackendError('IsMemberShip error', err);
+      error: () => {
+        if (!isCurrent()) return;
         this.lprMembershipStatus = 'error';
-        this.toast.warn(this.t('membership_check_failed'));
+        this.toast.error(this.t('membership_check_failed'));
         this.cdr.markForCheck();
       },
     });
@@ -1802,31 +1816,29 @@ export class TicketComponent implements OnInit, OnDestroy {
   private applyLprMembershipResult(
     vehicleNumber: string,
     membership: MembershipCheckResponse,
-    autoCreateSubscriber: boolean,
+    trigger: PlateLookupTrigger,
   ): void {
     if (membership.isExist) {
-      const cardNumber = this.getMembershipCardNumber(membership);
+      const cardNumber = membership.cardNumber?.trim() || membership.summary?.cardNumber?.trim();
       this.lprMembershipStatus = 'subscriber';
-      this.lprMembershipCardNumber = cardNumber;
+      this.lprMembershipCardNumber = cardNumber || null;
       this.selectedPricingSchemaId = '';
+      this.entrancePaymentConfirmed = false;
       this.cardNumber = cardNumber ?? '';
       this.cardSummary = membership.summary ?? null;
-
-      if (autoCreateSubscriber && !this.capturedLprPlate && !this.entrySubmissionBlocked) {
-        this.createSubscriberTicketFromMembership(vehicleNumber, membership);
-      }
+      this.startEntryRequest({ isSubscriber: true, vehicleNumber, cardNumber });
       return;
     }
 
     this.lprMembershipStatus = 'non-subscriber';
     this.lprMembershipCardNumber = null;
-    this.cardSummary = null;
-    this.cardNumber = '';
-    this.cardMembershipStatus = 'idle';
+    this.clearCardSummary();
 
-    if (this.requiresEntrancePricingSchema) this.ensurePricingSchemasLoaded();
-    if (autoCreateSubscriber && this.isExitCollectionMode) {
+    // Only typed plates have automatic visitor entry in exit-collection mode.
+    if (trigger === 'operator' || (trigger === 'manual' && this.isExitCollectionMode)) {
       this.createNonSubscriberLprTicket(vehicleNumber);
+    } else if (this.requiresEntrancePricingSchema) {
+      this.ensurePricingSchemasLoaded();
     }
   }
 
@@ -2041,7 +2053,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (this.isExitCollectionMode) {
       this.selectedPricingSchemaId = '';
       this.entrancePaymentConfirmed = false;
-      this.createNormalTicket(vehicleNumber, false, undefined, undefined);
+      this.startEntryRequest({ isSubscriber: false, vehicleNumber });
       return;
     }
 
@@ -2062,96 +2074,35 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.createNormalTicket(vehicleNumber, false, pricingSchemaId, Number(Number(rawSalary).toFixed(2)));
-  }
-
-  private createNormalTicket(
-    vehicleNumber?: string,
-    statePrepared = false,
-    pricingSchemaId?: string,
-    expectedBasePrice?: number,
-  ): void {
-    if (this.entrySubmissionBlocked && !statePrepared) {
-      if (this.submissionGuardState === 'SubmissionOutcomeUnknown') {
-        this.toast.warn(this.t('entry_submission_outcome_unknown'));
-      }
-      return;
-    }
-    const scannerPhoto = this.getScannerPhotoPayload();
-    if (!this.ensureRequiredScannerPhoto(scannerPhoto)) return;
-
-    if (!statePrepared) {
-      if (this.adding) return;
-      this.prepareNewTicketState();
-    }
-
-    this.lastIssuedVehicleNumber = vehicleNumber ?? null;
-    const ticketsImages = this.getVehicleImagePayloads();
-    const clientRequestId = generateGateRequestId();
-
-    const payload: AddTicketRequest = {
-      clientRequestId,
+    this.startEntryRequest({
       isSubscriber: false,
       vehicleNumber,
-      pricingSchemaId: this.isExitCollectionMode ? undefined : pricingSchemaId,
-      expectedBasePrice: this.isExitCollectionMode ? undefined : expectedBasePrice,
-      scannerPhoto,
-      ticketsImages,
-    };
-    this.submitEntryRequestPayload(payload, 'AddTicketV2 (normal) error', vehicleNumber);
-  }
-
-  private createSubscriberTicketFromMembership(
-    vehicleNumber: string,
-    membership: MembershipCheckResponse,
-  ): void {
-    const identityKey = this.vehicleIdentityKey(vehicleNumber);
-    if (this.autoCreatedLprVehicleNumbers.has(identityKey)) return;
-
-    this.autoCreatedLprVehicleNumbers.add(identityKey);
-    setTimeout(() => this.autoCreatedLprVehicleNumbers.delete(identityKey), 10000);
-    this.createSubscriberTicketWithPayload({
-      cardNumber: this.getMembershipCardNumber(membership) ?? undefined,
-      vehicleNumber,
+      pricingSchemaId,
+      expectedBasePrice: Number(Number(rawSalary).toFixed(2)),
     });
   }
 
-  private createSubscriberTicketWithPayload(
-    data: { cardNumber?: string; vehicleNumber?: string },
-    statePrepared = false,
-  ): void {
-    if (this.entrySubmissionBlocked && !statePrepared) {
-      if (this.submissionGuardState === 'SubmissionOutcomeUnknown') {
-        this.toast.warn(this.t('entry_submission_outcome_unknown'));
+  private startEntryRequest(request: AddTicketRequest): void {
+    if (this.entrySubmissionBlocked) return;
+    const { isSubscriber, vehicleNumber, cardNumber } = request;
+    if (isSubscriber) {
+      if (vehicleNumber && this.recentlyIssuedVehicles.has(this.vehicleIdentityKey(vehicleNumber))) {
+        return;
       }
-      return;
+      if (cardNumber && this.recentlyIssuedCards.has(this.normalizeCardNumber(cardNumber))) return;
     }
+
     const scannerPhoto = this.getScannerPhotoPayload();
     if (!this.ensureRequiredScannerPhoto(scannerPhoto)) return;
 
-    if (!statePrepared) {
-      if (this.adding) return;
-      this.prepareNewTicketState();
-    }
-
-    const { vehicleNumber } = data;
+    // A card submission can win the race with a plate lookup.
+    this.cancelLprMembershipCheck();
+    if (this.lprMembershipStatus === 'checking') this.lprMembershipStatus = 'idle';
+    this.prepareNewTicketState();
     this.lastIssuedVehicleNumber = vehicleNumber ?? null;
-    const ticketsImages = this.getVehicleImagePayloads();
-    const clientRequestId = generateGateRequestId();
-
-    const payload: AddTicketRequest = {
-      clientRequestId,
-      isSubscriber: true,
-      vehicleNumber,
-      cardNumber: data.cardNumber,
-      scannerPhoto,
-      ticketsImages,
-    };
     this.submitEntryRequestPayload(
-      payload,
-      'AddTicket (subscriber) error',
-      vehicleNumber,
-      data.cardNumber,
+      { ...request, scannerPhoto, ticketsImages: this.getVehicleImagePayloads() },
+      isSubscriber ? 'AddTicketV2 (subscriber) error' : 'AddTicketV2 (normal) error',
     );
   }
 
@@ -2170,8 +2121,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   private submitEntryRequestPayload(
     payload: AddTicketRequest,
     errorContext: string,
-    vehicleNumber?: string | null,
-    cardNumber?: string | null,
   ): void {
     const contextKey = this.currentAuthContextKey();
     this.activeAuthContextKey = contextKey;
@@ -2258,7 +2207,7 @@ export class TicketComponent implements OnInit, OnDestroy {
         this.clearUnresolvedSubmission();
         this.pendingClientRequestId = null;
         this.lastSubmittedEntryPayload = null;
-        this.handleAddTicketFailure(errorContext, e, vehicleNumber, cardNumber);
+        this.handleAddTicketFailure(errorContext, e);
       },
     });
   }
@@ -2280,8 +2229,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.submitEntryRequestPayload(
       { ...this.lastSubmittedEntryPayload, clientRequestId: this.pendingClientRequestId },
       'AddTicket (transport replay) error',
-      this.lastSubmittedEntryPayload.vehicleNumber,
-      this.lastSubmittedEntryPayload.cardNumber,
     );
   }
 
@@ -2293,16 +2240,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.lastSubmittedEntryPayload = null;
     this.openGateError = null;
     this.cdr.markForCheck();
-  }
-
-  private getMembershipCardNumber(membership: MembershipCheckResponse): string | null {
-    const card =
-      membership.cardNumber ??
-      (membership.summary as any)?.cardNumber ??
-      (membership.summary as any)?.CardNumber ??
-      null;
-
-    return card ? String(card).trim() : null;
   }
 
   private normalizeCardNumber(value: string | undefined | null): string {
@@ -2522,9 +2459,10 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.stopEntryRequestPolling();
       this.openGateLoading = false;
       this.issuanceUiState = 'Idle';
-      if (res.retryAllowed || res.paymentConfirmed) {
+      if (this.hasUnresolvedEntry(res) || res.paymentConfirmed) {
         this.persistActiveEntryRequest(res);
       } else {
+        this.recoverableEntryRequestRef = null;
         this.clearPersistedEntryRequest();
       }
 
@@ -2548,6 +2486,17 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private completeIssuedEntryRequest(issued: EntryRequestResponse): void {
+    // Start the duplicate window at confirmation, even after a slow ACK or transport replay.
+    if (issued.isSubscriber) {
+      const vehicle = this.vehicleIdentityKey(this.lastIssuedVehicleNumber || issued.vehicleNumber || '');
+      const card = this.normalizeCardNumber(issued.cardNumber || this.cardNumber);
+      if (vehicle) this.recentlyIssuedVehicles.add(vehicle);
+      if (card) this.recentlyIssuedCards.add(card);
+      setTimeout(() => {
+        this.recentlyIssuedVehicles.delete(vehicle);
+        this.recentlyIssuedCards.delete(card);
+      }, 10000);
+    }
     this.uploadedVehicleImages.forEach((file) => this.revokeImageUrl(file));
     if (
       this.scannedFile &&
@@ -2557,17 +2506,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
     this.scannedFile = null;
     this.uploadedVehicleImages = [];
-    this.selectedPricingSchemaId = '';
-    this.showMissingLprVehicleHint = false;
-    this.lprMembershipStatus = 'idle';
-    this.lprMembershipCardNumber = null;
-    this.cancelLprMembershipCheck();
-    this.capturedLprPlate = null;
-    this.manualLprPlate = '';
-    this.cardMembershipStatus = 'idle';
-    this.cardNumber = '';
-    this.cardSummary = null;
-    this.lastCheckedCardNumber = '';
+    this.setEntryPlate('');
 
     this.lastIssuedTicketId = issued.ticketId;
     this.lastIssuedTicketInfo = issued.ticketInfo ?? null;
@@ -2755,7 +2694,7 @@ export class TicketComponent implements OnInit, OnDestroy {
    * Unresolved paid requests remain recoverable via reopenUnresolvedEntryRequest().
    */
   clearActiveEntryRequest(): void {
-    if (this.entryRequestInFlight) return;
+    if (this.entryRequestInFlight || this.submissionGuardState !== 'Idle') return;
     this.stopEntryRequestPolling();
 
     const isUnresolvedPaid =
@@ -3208,6 +3147,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       // Do not interpret 404 as proof payment never existed; display mismatch warning
       this.entryRecoveryError = this.t('entry_recovery_not_found');
       if (!ref?.paymentConfirmed) {
+        this.recoverableEntryRequestRef = null;
         this.clearPersistedEntryRequest();
       }
       this.toast.warn(this.entryRecoveryError);
@@ -3412,12 +3352,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.loadEntryTicketsForCurrentMode();
   }
 
-  private handleAddTicketFailure(
-    context: string,
-    err: any,
-    vehicleNumber?: string | null,
-    cardNumber?: string | null,
-  ): void {
+  private handleAddTicketFailure(context: string, err: unknown): void {
     console.error(context, err);
 
     const message = this.errorExtractor.extractErrorMessage(err, this.t('create_ticket_failed'));
@@ -3435,17 +3370,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.openGateError = message;
     this.adding = false;
     this.issuanceUiState = 'Idle';
-
-    if (vehicleNumber) {
-      this.autoCreatedLprVehicleNumbers.delete(this.vehicleIdentityKey(vehicleNumber));
-    }
-    if (cardNumber) {
-      this.autoCreatedCardNumbers.delete(this.normalizeCardNumber(cardNumber));
-    }
-
-    if (this.lprMembershipStatus === 'subscriber') {
-      this.lprMembershipStatus = 'error';
-    }
 
     if (this.cardMembershipStatus === 'member' || this.cardMembershipStatus === 'checking') {
       this.cardMembershipStatus = 'error';

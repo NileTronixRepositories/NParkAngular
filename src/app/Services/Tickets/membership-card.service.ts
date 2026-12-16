@@ -135,21 +135,21 @@ export class MembershipCardService {
   }
 
   private mapMembershipResponse(res: any, vehicleNumber: string): MembershipCheckResponse {
+    const isExist = res?.isExist ?? res?.IsExist ?? res?.exists ?? res?.Exists ?? res;
+    if (typeof isExist !== 'boolean') {
+      throw new Error('Invalid IsMemberShip response');
+    }
     const summary = this.extractSummary(res);
-    const rawSummary = summary as any;
+    const rawSummary = summary as { CardNumber?: string; VehicleNumber?: string } | null;
+    const card = res?.cardNumber ?? res?.CardNumber ?? summary?.cardNumber ?? rawSummary?.CardNumber;
 
     return {
-      isExist: (res?.isExist ?? res?.IsExist ?? res?.exists ?? res?.Exists ?? res) === true,
-      cardNumber:
-        res?.cardNumber ??
-        res?.CardNumber ??
-        rawSummary?.cardNumber ??
-        rawSummary?.CardNumber ??
-        null,
+      isExist,
+      cardNumber: card == null ? null : String(card).trim(),
       vehicleNumber:
         res?.vehicleNumber ??
         res?.VehicleNumber ??
-        rawSummary?.vehicleNumber ??
+        summary?.vehicleNumber ??
         rawSummary?.VehicleNumber ??
         vehicleNumber,
       summary,

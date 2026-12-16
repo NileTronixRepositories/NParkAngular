@@ -21,6 +21,7 @@ import {
 } from '../../../Domain/Membership/membership-finance.models';
 import { ParkingMembershipDto } from '../../../Domain/registration/registration-model';
 import { LanguageService } from '../../../Services/i18n/language-service';
+import { createMembershipPurchase } from '../../../Services/Membership/membership-purchase';
 import { MembershipFinanceService } from '../../../Services/Membership/membership-finance.service';
 import {
   MembershipRecoveryService,
@@ -31,7 +32,6 @@ import {
   formatCairoWallClock,
   formatEgp,
   formatSubscriptionDuration,
-  generateRequestId,
   isCairoDateExpired,
 } from '../../../Services/Membership/membership-date.util';
 import { ErrorExtractorService } from '../../../Services/Shared/error-extractor.service';
@@ -227,16 +227,10 @@ export class MembershipRenewModalComponent implements OnInit {
     const member = this.membership();
     if (!plan || !member) return;
 
-    const isFree = Number(plan.price ?? 0) === 0;
     const payload: RenewMembershipRequest = {
-      requestId: generateRequestId(),
-      pricingSchemeId: plan.id,
-      expectedAmount: isFree ? 0 : Number(plan.price),
-      expectedDurationType: plan.durationType,
-      expectedDurationValue: plan.durationValue,
-      // CRITICAL: Copy raw endDate verbatim without timezone conversion (NEVER toISOString)
+      ...createMembershipPurchase(plan, this.paymentConfirmed()),
+      // Preserve the server's Cairo wall time and fractional seconds for concurrency checks.
       expectedEndDate: member.endDate,
-      paymentConfirmed: isFree ? false : this.paymentConfirmed(),
     };
 
     this.activePayload.set(payload);

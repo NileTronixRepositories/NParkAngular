@@ -15,23 +15,23 @@ import {
   ReactiveFormsModule,
   Validators,
 } from '@angular/forms';
+import { PagedResult } from '../../Domain/PageResult/PagedResult';
 import {
+  CreateMembershipRequest,
   DocumentItem,
+  MembershipProfile,
   MembershipReceipt,
-  PagedResult,
   ParkingMembershipDto,
   PlateGroup,
+  SubscriptionPlan,
   VehicleImageDto,
 } from '../../Domain/registration/registration-model';
 import {
   FinancialOperationState,
   PendingFinancialOperationRecord,
 } from '../../Domain/Membership/membership-finance.models';
-import {
-  PricingSchemaDto,
-  Registrationservice,
-  SubscriptionPlan,
-} from '../../Services/registration/registrationservice';
+import { Registrationservice } from '../../Services/registration/registrationservice';
+import { createMembershipPurchase } from '../../Services/Membership/membership-purchase';
 import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -45,7 +45,6 @@ import {
   formatCairoWallClock,
   formatEgp,
   formatSubscriptionDuration,
-  generateRequestId,
   isCairoDateExpired,
 } from '../../Services/Membership/membership-date.util';
 import { LanguageService } from '../../Services/i18n/language-service';
@@ -62,20 +61,8 @@ import { MembershipReceiptModalComponent } from './components/membership-receipt
 import { MembershipRenewModalComponent } from './components/membership-renew-modal.component';
 import { MembershipHistoryModalComponent } from './components/membership-history-modal.component';
 
-interface FrozenCreateSubmission {
-  requestId: string;
-  planId: string;
+interface FrozenCreateSubmission extends CreateMembershipRequest {
   planName: string;
-  memberName: string;
-  phone: string;
-  nationalId: string;
-  vehicleNumber: string;
-  cardNumber: string;
-  expectedAmount: number;
-  expectedDurationType: 1 | 2 | 3;
-  expectedDurationValue: number;
-  paymentConfirmed: boolean;
-  files: { file: File; name: string }[];
 }
 
 @Component({
@@ -107,7 +94,7 @@ interface FrozenCreateSubmission {
           plateNumber: 'رقم السيارة',
           plateIncomplete: 'برجاء استكمال خانات لوحة السيارة (1–20 حرفاً)',
           subscriberName: 'اسم المشترك',
-          namePlaceholder: 'مثال: حسام خالد',
+          namePlaceholder: 'أدخل اسم المشترك بالكامل',
           nameRequired: 'الاسم مطلوب (1 إلى 100 حرف)',
           phone: 'رقم التليفون',
           phonePlaceholder: 'مثال: 01012345678',
@@ -246,7 +233,7 @@ interface FrozenCreateSubmission {
           plateNumber: 'Vehicle Plate Number',
           plateIncomplete: 'Please enter a valid vehicle number (1–20 chars).',
           subscriberName: 'Member Name',
-          namePlaceholder: 'e.g., Hussam Khaled',
+          namePlaceholder: 'Enter the member’s full name',
           nameRequired: 'Name is required (1–100 characters).',
           phone: 'Phone Number',
           phonePlaceholder: 'e.g., 01012345678',
@@ -473,13 +460,13 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   // ===== Form & Validators (initialized before reactive validity signals) =====
   form: FormGroup = this.fb.group({
-    cardNo: ['', [Validators.required]],
+    cardNo: ['', [Validators.required, Validators.pattern(/\S/)]],
     pricingSchemaId: [null as string | null, [Validators.required]],
     plate: this.fb.group(
       { p1: [''], p2: [''], p3: [''], p4: [''] },
       { validators: [(group: AbstractControl) => this.plateRequiredValidator(group)] },
     ),
-    subscriberName: ['', [Validators.required, Validators.minLength(1), Validators.maxLength(100)]],
+    subscriberName: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(100)]],
     phone: ['', [Validators.required, Validators.pattern(/^01\d{9}$/)]],
     nationalId: ['', [Validators.required, Validators.pattern(/^\d{14}$/)]],
   });
@@ -934,6 +921,18 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     }
   }
 
+  private membershipProfile(): MembershipProfile {
+    const v = this.form.getRawValue();
+    return {
+      memberName: String(v.subscriberName ?? '').trim(),
+      phone: String(v.phone ?? '').trim(),
+      nationalId: String(v.nationalId ?? '').trim(),
+      vehicleNumber: this.joinPlate(v.plate),
+      cardNumber: String(v.cardNo ?? '').trim(),
+      files: this.documents().flatMap((doc) => (doc.file ? [doc.file] : [])),
+    };
+  }
+
   private submitMembershipCreation(): void {
     if (!this.canCreate) {
       this.toast.error(
@@ -957,32 +956,15 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const isFree = Number(plan.price ?? 0) === 0;
-    if (!isFree && !this.paymentConfirmed()) {
+    if (plan.price > 0 && !this.paymentConfirmed()) {
       this.toast.warn(this.t('paymentConfirmRequired'));
       return;
     }
 
-    const v = this.form.getRawValue();
-    const vehicleNumber = this.joinPlate(v.plate as PlateGroup);
-    const files = this.documents()
-      .filter((d) => !!d.file)
-      .map((d) => ({ file: d.file as File, name: d.name }));
-
     const submission: FrozenCreateSubmission = {
-      requestId: generateRequestId(),
-      planId: plan.id,
+      ...this.membershipProfile(),
+      ...createMembershipPurchase(plan, this.paymentConfirmed()),
       planName: plan.name,
-      memberName: (v.subscriberName ?? '').trim(),
-      phone: String(v.phone ?? '').trim(),
-      nationalId: String(v.nationalId ?? '').trim(),
-      vehicleNumber,
-      cardNumber: String(v.cardNo ?? '').trim(),
-      expectedAmount: isFree ? 0 : Number(plan.price),
-      expectedDurationType: plan.durationType,
-      expectedDurationValue: plan.durationValue,
-      paymentConfirmed: isFree ? false : this.paymentConfirmed(),
-      files,
     };
 
     this.frozenCreate.set(submission);
@@ -990,7 +972,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.recoverySvc.savePending({
       kind: 'create',
       requestId: submission.requestId,
-      summaryLabel: `${submission.planName}`,
+      summaryLabel: submission.planName,
       amount: submission.expectedAmount,
       canReplayFromStorage: false,
     });
@@ -1004,34 +986,11 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.dispatchCreation(submission, true);
   }
 
-  private buildCreateFormData(submission: FrozenCreateSubmission): FormData {
-    const fd = new FormData();
-    fd.append('name', submission.memberName);
-    fd.append('phone', submission.phone);
-    fd.append('nationalId', submission.nationalId);
-    fd.append('vehicleNumber', submission.vehicleNumber);
-    fd.append('cardNumber', submission.cardNumber);
-    fd.append('pricingSchemeId', submission.planId);
-    fd.append('requestId', submission.requestId);
-    fd.append('expectedAmount', String(submission.expectedAmount));
-    fd.append('expectedDurationType', String(submission.expectedDurationType));
-    fd.append('expectedDurationValue', String(submission.expectedDurationValue));
-    fd.append('paymentConfirmed', String(submission.paymentConfirmed));
-
-    // Preserve exact original attachment filenames, contents, and order
-    for (const item of submission.files) {
-      fd.append('vehicleImage', item.file, item.name);
-    }
-    return fd;
-  }
-
   private dispatchCreation(submission: FrozenCreateSubmission, isReplay: boolean): void {
     this.saving.set(true);
     this.createOpState.set('Submitting');
 
-    const fd = this.buildCreateFormData(submission);
-
-    this.svc.addMembership(fd, true).subscribe({
+    this.svc.addMembership(submission, true).subscribe({
       next: (receipt) => {
         this.saving.set(false);
         this.recoverySvc.clearPending(submission.requestId);
@@ -1105,28 +1064,12 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.saving.set(true);
     this.editOutcomeUncertain.set(false);
 
-    const v = this.form.getRawValue();
-    const vehicleNumber = this.joinPlate(v.plate as PlateGroup);
-
-    // Profile-only FormData: intentionally omit pricingSchemeId to preserve existing/legacy plan
-    const fd = new FormData();
-    fd.append('id', editing.id);
-    fd.append('name', (v.subscriberName ?? '').trim());
-    fd.append('phone', String(v.phone ?? '').trim());
-    fd.append('nationalId', String(v.nationalId ?? '').trim());
-    fd.append('vehicleNumber', vehicleNumber);
-    fd.append('cardNumber', String(v.cardNo ?? '').trim());
-
-    const files = this.documents().filter((d) => d.file);
-    for (const doc of files) {
-      fd.append('newVehicleImages', doc.file as File, doc.name);
-    }
-
-    for (const rid of this.removedRemoteIds()) {
-      fd.append('removeAttachmentIds', rid);
-    }
-
-    this.svc.updateMembership(editing.id, fd, true).subscribe({
+    const request = {
+      ...this.membershipProfile(),
+      id: editing.id,
+      removeAttachmentIds: this.removedRemoteIds(),
+    };
+    this.svc.updateMembership(request, true).subscribe({
       next: () => {
         this.saving.set(false);
         this.toast.success(this.t('updateSuccess'));

@@ -2,6 +2,7 @@ import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
+import { postMembershipPurchase } from './membership-purchase';
 import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import {
   ConfirmMembershipSettlementRequest,
@@ -39,14 +40,12 @@ export class MembershipFinanceService {
     payload: RenewMembershipRequest,
     skipErrorToast = true,
   ): Observable<MembershipReceipt> {
-    const context = new HttpContext().set(SKIP_ERROR_TOAST, skipErrorToast);
-    return this.http
-      .post<any>(
-        `${this.membershipsBase}/${encodeURIComponent(membershipId)}/Renew`,
-        payload,
-        { context },
-      )
-      .pipe(map((res) => this.normalizeReceipt(res)));
+    return postMembershipPurchase(
+      this.http,
+      `${this.membershipsBase}/${encodeURIComponent(membershipId)}/Renew`,
+      payload,
+      skipErrorToast,
+    );
   }
 
   // ==================== INDIVIDUAL HISTORY ====================
@@ -215,23 +214,6 @@ export class MembershipFinanceService {
   }
 
   // ==================== NORMALIZERS ====================
-
-  normalizeReceipt(raw: any): MembershipReceipt {
-    const statusRaw = this.str(raw, 'settlementStatus', 'SettlementStatus');
-    return {
-      membershipId: this.str(raw, 'membershipId', 'MembershipId'),
-      historyId: this.str(raw, 'historyId', 'HistoryId'),
-      transactionId: this.nullableStr(raw, 'transactionId', 'TransactionId'),
-      requestId: this.str(raw, 'requestId', 'RequestId'),
-      pricingSchemeId: this.str(raw, 'pricingSchemeId', 'PricingSchemeId'),
-      previousEndDate: this.nullableStr(raw, 'previousEndDate', 'PreviousEndDate'),
-      periodStartDate: this.str(raw, 'periodStartDate', 'PeriodStartDate'),
-      newEndDate: this.str(raw, 'newEndDate', 'NewEndDate'),
-      amount: this.num(raw, 'amount', 'Amount'),
-      paymentConfirmed: this.bool(raw, 'paymentConfirmed', 'PaymentConfirmed'),
-      settlementStatus: statusRaw === 'NotApplicable' ? 'NotApplicable' : 'Unsettled',
-    };
-  }
 
   normalizeHistoryItem(raw: any): MembershipHistoryItem {
     const actionRaw = this.num(raw, 'action', 'Action');

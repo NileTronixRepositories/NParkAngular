@@ -249,9 +249,18 @@ describe('Pricing System Separation & Configuration Integration', () => {
     let subs: any[] = [];
     registrationSvc.getAll().subscribe((res) => (subs = res));
     const reqSub = httpMock.expectOne(`${environment.baseUrl}/PricingSchema/GetWithoudPagination`);
+    const monthly = {
+      name: 'Monthly',
+      pricingSchemeType: 2,
+      price: 0,
+      durationType: 1,
+      durationValue: 30,
+    };
     reqSub.flush([
-      { id: 'sub-1', name: 'Monthly', pricingSchemeType: 2 },
-      { id: 'ent-1', name: 'Private Car', pricingSchemeType: 1 },
+      { ...monthly, id: 'sub-1' },
+      { ...monthly, id: 'missing-price', price: null },
+      { ...monthly, id: 'invalid-duration', durationValue: 0 },
+      { ...monthly, id: 'ent-1', pricingSchemeType: 1 },
       { id: 'unk-1', name: 'Broken', pricingSchemeType: null },
     ]);
     expect(subs.length).toBe(1);

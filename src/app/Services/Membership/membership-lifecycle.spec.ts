@@ -283,25 +283,6 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
   // ==================== 2. MEMBERSHIP CREATION, REPLAY & POST-RELOAD RECOVERY (FE-02) ====================
 
   it('enforces payment confirmation, replays exact UUID on OutcomeUnknown, and never allows unsafe post-reload dismissal (FIX-008, FIX-013, FIX-016, FIX-018)', () => {
-    const regSpy = jasmine.createSpyObj<Registrationservice>('Registrationservice', [
-      'getAll',
-      'getMemberships',
-      'addMembership',
-      'updateMembership',
-    ]);
-    regSpy.getAll.and.returnValue(of(samplePlans));
-    regSpy.getMemberships.and.returnValue(
-      of({
-        currentPage: 1,
-        pageSize: 10,
-        totalItems: 1,
-        totalPages: 1,
-        hasNextPage: false,
-        hasPreviousPage: false,
-        data: [sampleMember],
-      }),
-    );
-
     const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
       'getMembershipHistoryReport',
     ]);
@@ -318,7 +299,6 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: Registrationservice, useValue: regSpy },
         { provide: MembershipFinanceService, useValue: finSpy },
         { provide: RegistrationTourService, useValue: { startTour: () => {}, cancelTour: () => {} } },
         { provide: NfcReaderService, useValue: { readUID: async () => 'AABBCC11' } },
@@ -329,6 +309,20 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
       ],
     });
 
+    const registration = TestBed.inject(Registrationservice);
+    httpMock = TestBed.inject(HttpTestingController);
+    spyOn(registration, 'getAll').and.returnValue(of(samplePlans));
+    spyOn(registration, 'getMemberships').and.returnValue(
+      of({
+        currentPage: 1,
+        pageSize: 10,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+        data: [sampleMember],
+      }),
+    );
     const fixture = TestBed.createComponent(RegistrationComponent);
     const cmp = fixture.componentInstance;
     fixture.detectChanges();
@@ -343,26 +337,43 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     });
     cmp.onPaymentConfirmChange(true);
 
-    // Uncertain HTTP 500 must retain recovery state & UUID (FIX-018)
-    const submittedFormDatas: FormData[] = [];
-    regSpy.addMembership.and.callFake((fd: FormData) => {
-      submittedFormDatas.push(fd);
-      if (submittedFormDatas.length === 1) {
-        return throwError(() => ({ status: 500 }));
-      }
-      return of(sampleReceipt);
+    const add = { method: 'POST', url: `${environment.baseUrl}/ParkingMemberships/Add` };
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('button[type="submit"]').click();
+    const first = httpMock.expectOne(add);
+    const body: FormData = first.request.body;
+    expect(body instanceof FormData).toBeTrue();
+    expect(first.request.headers.has('Content-Type')).toBeFalse();
+    const requestId = cmp.frozenCreate()!.requestId;
+    expect(requestId).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
+    expect(body.getAll('requestId')).toEqual([requestId]);
+    expect(Object.fromEntries(body)).toEqual({
+      requestId,
+      name: 'Sara Ali',
+      phone: '01012345678',
+      nationalId: '29801011234567',
+      cardNumber: 'AABB1122',
+      vehicleNumber: 'أ ب ج 1234',
+      pricingSchemeId: 'plan-annual',
+      expectedAmount: '3000',
+      expectedDurationType: '3',
+      expectedDurationValue: '1',
+      paymentConfirmed: 'true',
     });
-
-    cmp.save();
+    first.flush({}, { status: 500, statusText: 'Unknown outcome' });
     expect(cmp.createOpState()).toBe('OutcomeUnknown');
-    const firstRequestId = String(submittedFormDatas[0].get('requestId'));
-    expect(firstRequestId).toBeTruthy();
 
-    // Replay returns authoritative receipt with identical requestId (FIX-016)
     cmp.replayFrozenCreation();
-    expect(submittedFormDatas.length).toBe(2);
-    expect(submittedFormDatas[1].get('requestId')).toBe(firstRequestId);
-    expect(cmp.activeReceipt()?.mode).toBe('create');
+    const wrongReceipt = httpMock.expectOne(add);
+    wrongReceipt.flush({ ...sampleReceipt, requestId: 'unrelated' });
+    expect(cmp.activeReceipt()).toBeNull();
+    expect(cmp.createOpState()).toBe('OutcomeUnknown');
+
+    cmp.replayFrozenCreation();
+    const retry = httpMock.expectOne(add);
+    expect(Array.from((retry.request.body as FormData).entries())).toEqual(Array.from(body.entries()));
+    retry.flush({ ...sampleReceipt, requestId });
+    expect(cmp.activeReceipt()?.receipt.requestId).toBe(requestId);
 
     // Simulate browser reload with an unresolved creation record in storage (FIX-013)
     const localRecovery = TestBed.inject(MembershipRecoveryService);

@@ -18,7 +18,7 @@ import {
   isTicketIssuanceProcessing,
 } from '../../../Services/Print/ticket-issuance-ui.models';
 
-type LprMembershipStatus = 'idle' | 'checking' | 'subscriber' | 'non-subscriber' | 'error';
+export type LprMembershipStatus = 'idle' | 'checking' | 'subscriber' | 'non-subscriber' | 'error';
 
 @Component({
   selector: 'app-issue-ticket-block-component',
@@ -222,6 +222,13 @@ export class IssueTicketBlockComponent {
   get headerIdentifierLabel(): string {
     if (this.lprVehicleNumber?.trim()) return this.t('vehicle_number');
     return this.t('cardNumber');
+  }
+
+  get showVisitorOptions(): boolean {
+    return (
+      !this.cardSummary &&
+      (this.lprMembershipStatus === 'idle' || this.lprMembershipStatus === 'non-subscriber')
+    );
   }
 
   get shouldShowMissingLprVehicleHint(): boolean {

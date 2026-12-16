@@ -19,6 +19,15 @@ describe('MembershipCardService vehicle lookup', () => {
 
   afterEach(() => http.verify());
 
+  it('rejects a missing membership decision instead of approving visitor entry', () => {
+    const result = jasmine.createSpy('result');
+    const error = jasmine.createSpy('error');
+    service.isMembership('ABC123').subscribe({ next: result, error });
+    http.expectOne((req) => req.url.endsWith('/ParkingMemberships/IsMemberShip')).flush({});
+    expect(result).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
   for (const plate of [
     'ABC123',
     'A B C 123',

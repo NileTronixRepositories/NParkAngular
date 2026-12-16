@@ -283,7 +283,6 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
 
     fixture = TestBed.createComponent(TicketComponent);
     component = fixture.componentInstance;
-    component.ngOnInit();
     fixture.detectChanges();
     toastSpy.success.calls.reset();
     toastSpy.warn.calls.reset();
@@ -291,9 +290,13 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
   });
 
   afterEach(() => {
-    component.ngOnDestroy();
+    fixture.destroy();
     sessionStorage.clear();
   });
+
+  function startVisitorEntry(vehicleNumber: string): void {
+    component['startEntryRequest']({ isSubscriber: false, vehicleNumber, pricingSchemaId: 'schema-1' });
+  }
 
   it('UX-PRINT-001, 002, 003, 007, 012: delays success until both QR & Receipt finish, keeps processing state & blocks duplicate clicks during slow print, then shows one consolidated success', () => {
     const addTicket$ = new Subject<HttpResponse<EntryRequestResponse>>();
@@ -302,7 +305,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
     printSvcSpy.printHtmlJobsDetailed.and.returnValue(print$.asObservable());
 
     // Start ticket issuance
-    (component as any).createNormalTicket('ABC123', false, 'schema-1');
+    startVisitorEntry('ABC123');
     expect(component.issuanceUiState).toBe('CreatingTicket');
     expect(component.entrySubmissionBlocked).toBeTrue();
     expect(toastSpy.success).not.toHaveBeenCalled();
@@ -590,7 +593,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
     ticketsSvcSpy.addTicketV2.and.returnValue(
       throwError(() => ({ status: 400, error: { detail: 'Bad pricing schema' } })),
     );
-    (component as any).createNormalTicket('ERR111', false, 'schema-1');
+    startVisitorEntry('ERR111');
     expect(component.issuanceUiState).toBe('Idle');
     expect(printSvcSpy.printHtmlJobsDetailed).not.toHaveBeenCalled();
     expect(toastSpy.success).not.toHaveBeenCalled();
@@ -690,7 +693,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
       ),
     );
     printSvcSpy.printHtmlJobsDetailed.and.returnValue(printB$.asObservable());
-    (component as any).createNormalTicket('BBB222', false, 'schema-1');
+    startVisitorEntry('BBB222');
 
     // Previous unresolved Ticket A recovery is preserved separately while Ticket B prints
     expect(component.lastIssuedTicketId).toBe('t-B');

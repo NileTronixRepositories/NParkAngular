@@ -1,9 +1,5 @@
 import { PricingSchemeType } from '../Pricing/pricing-scheme.models';
-import {
-  DurationTypeValue,
-  MembershipReceipt,
-  SubscriptionPlan,
-} from '../Membership/membership-finance.models';
+import { DurationTypeValue, MembershipPurchase } from '../Membership/membership-finance.models';
 
 export { PricingSchemeType } from '../Pricing/pricing-scheme.models';
 export type {
@@ -11,8 +7,6 @@ export type {
   MembershipReceipt,
   SubscriptionPlan,
 } from '../Membership/membership-finance.models';
-
-export type DurationType = 'Hours' | 'Days' | 'Monthly';
 
 export interface PlateGroup {
   p1: string;
@@ -51,15 +45,22 @@ export interface EnterPriceSchemaSelectionDto {
   pricingSchemeType?: PricingSchemeType | null;
 }
 
-export interface AddParkingMembershipCommandFront {
-  Name: string;
-  Phone: string;
-  NationalId: string;
-  VehicleNumber: string;
-  CardNumber: string;
-  PricingSchemeId: string;
-  VehicleImage?: File[];
+export interface MembershipProfile {
+  memberName: string;
+  phone: string;
+  nationalId: string;
+  vehicleNumber: string;
+  cardNumber: string;
+  files: readonly File[];
 }
+
+export type CreateMembershipRequest = MembershipProfile & MembershipPurchase;
+
+export interface UpdateMembershipRequest extends MembershipProfile {
+  id: string;
+  removeAttachmentIds: readonly string[];
+}
+
 export interface VehicleImageDto {
   id?: string;
   filePath?: string;
@@ -88,14 +89,4 @@ export interface ParkingMembershipDto {
   endTime: string | null;
   createdAt: string;
   endDate: string;
-}
-
-export interface PagedResult<T> {
-  currentPage: number;
-  pageSize: number;
-  totalPages: number;
-  totalItems: number;
-  data: T[];
-  hasPreviousPage: boolean;
-  hasNextPage: boolean;
 }
