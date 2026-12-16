@@ -116,6 +116,18 @@ function integer(control: AbstractControl) {
           helpTour: 'شرح سريع',
           assignTo: 'ربط بمحصل',
           cashier: 'المحصل',
+          selectCashier: 'اختر المحصل',
+          invalidCashier: 'اختر المحصل المرتبط بالبوابة',
+          gateNetworkSection: 'الشبكة ووحدة التحكم',
+          gatePeripheralsSection: 'الطابعات والملحقات وربط المحصل',
+          printerNamePlaceholder: 'مثال: XP-80C',
+          printerDisabledHint: 'فعّل الخيار لإدخال اسم الطابعة',
+          assignCashierHint: 'فعّل الخيار لربط هذه البوابة بمحصل',
+          hasScannerHint: 'تفعيل قارئ الباركود أو البطاقات على هذه البوابة',
+          onvifUrlPlaceholder: 'http://192.168.1.10/onvif/device_service',
+          onvifCameraHint: 'أضف بيانات كاميرا المراقبة لعرض البث المباشر على البوابة',
+          cameraConfigured: 'كاميرا ONVIF',
+          gateNeedsAttention: 'راجع الحقول',
           Due_collection: 'مكان التحصيل',
           Image_Capture_Mode: 'طريقة قراءة المركبة',
           FeesType: 'نقطة التحصيل',
@@ -181,6 +193,18 @@ function integer(control: AbstractControl) {
           helpTour: 'Quick guide',
           assignTo: 'Assign cashier',
           cashier: 'Cashier',
+          selectCashier: 'Select cashier',
+          invalidCashier: 'Select a cashier for this gate',
+          gateNetworkSection: 'Network & Controller',
+          gatePeripheralsSection: 'Printers, Peripherals & Cashier',
+          printerNamePlaceholder: 'Example: XP-80C',
+          printerDisabledHint: 'Enable to enter the printer name',
+          assignCashierHint: 'Enable to assign a cashier to this gate',
+          hasScannerHint: 'Enable barcode or card scanner on this gate',
+          onvifUrlPlaceholder: 'http://192.168.1.10/onvif/device_service',
+          onvifCameraHint: 'Add surveillance camera credentials for live gate monitoring',
+          cameraConfigured: 'ONVIF camera',
+          gateNeedsAttention: 'Needs review',
           Image_Capture_Mode: 'Vehicle detection',
           FeesType: 'Collection point',
         },
@@ -204,8 +228,8 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
     { key: 'controlIp', label: 'controlIpLabel', error: 'invalidController', icon: 'fa-microchip' },
   ] as const;
   readonly printers = [
-    { flag: 'hasQrPrinterName', name: 'qrPrinterName' },
-    { flag: 'hasReceiptPrinterName', name: 'receiptPrinterName' },
+    { flag: 'hasQrPrinterName', name: 'qrPrinterName', icon: 'fa-qrcode' },
+    { flag: 'hasReceiptPrinterName', name: 'receiptPrinterName', icon: 'fa-receipt' },
   ] as const;
   readonly tabs = [
     { key: 'entryGates', type: GateType.Entrance, icon: 'fa-door-open', color: 'indigo' },
@@ -353,6 +377,11 @@ export class ConfigurationComponent implements OnInit, OnDestroy {
 
   togglePassword(gate: GateForm) {
     if (!this.visiblePasswords.delete(gate)) this.visiblePasswords.add(gate);
+  }
+
+  assignedCashierName(type: GateType, cashierId: string | null): string | null {
+    if (!cashierId) return null;
+    return this.cashiers[type]?.find((c) => c.id === cashierId)?.name ?? null;
   }
 
   buildDto(): ParkingConfigurationUpdateCommand {

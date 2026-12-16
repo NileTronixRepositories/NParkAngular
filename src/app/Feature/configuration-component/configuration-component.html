@@ -315,8 +315,12 @@
                       @for (g of gates.controls; track g; let i = $index) {
                         @let fields = g.controls;
                         @let prefix = tab.key + '-' + fields.gateNumber.value + '-';
+                        @let camera = fields.onvifCameraSetting;
+                        @let assignedName =
+                          assignedCashierName(tab.type, fields.assignedTo.value);
                         <mat-expansion-panel
                           class="gate-panel"
+                          [class.is-gate-invalid]="g.invalid && g.touched"
                           [formGroupName]="i"
                           [expanded]="i === 0 || (g.invalid && g.touched)"
                         >
@@ -328,186 +332,292 @@
                               <span class="gate-name"
                                 >{{ 'gate' | t }} {{ fields.gateNumber.value }}</span
                               >
-                              @if (fields.pcIp.value) {
-                                <span class="gate-meta-pill" dir="ltr">
-                                  <i class="fa-solid fa-network-wired"></i>{{ fields.pcIp.value }}
-                                </span>
-                              }
-                              @if (fields.isAssigned.value) {
-                                <span class="gate-meta-pill pill-assigned">
-                                  <i class="fa-solid fa-user-check"></i>{{ 'assignTo' | t }}
-                                </span>
-                              }
+                              <span class="gate-header-pills">
+                                @if (fields.pcIp.value) {
+                                  <span class="gate-meta-pill" dir="ltr">
+                                    <i class="fa-solid fa-network-wired"></i>{{ fields.pcIp.value }}
+                                  </span>
+                                }
+                                @if (fields.isAssigned.value) {
+                                  <span class="gate-meta-pill pill-assigned">
+                                    <i class="fa-solid fa-user-check"></i>
+                                    {{ assignedName ?? ('assignTo' | t) }}
+                                  </span>
+                                }
+                                @if (camera.enabled) {
+                                  <span class="gate-meta-pill pill-camera">
+                                    <i class="fa-solid fa-video"></i>
+                                    {{ 'cameraConfigured' | t }}
+                                  </span>
+                                }
+                                @if (g.invalid && g.touched) {
+                                  <span class="gate-meta-pill pill-error">
+                                    <i class="fa-solid fa-circle-exclamation"></i>
+                                    {{ 'gateNeedsAttention' | t }}
+                                  </span>
+                                }
+                              </span>
                             </mat-panel-title>
                           </mat-expansion-panel-header>
 
                           <div class="gate-panel-body">
-                            <div class="gate-subgrid-3">
-                              @for (address of addresses; track address.key) {
-                                @let input = fields[address.key];
-                                <div class="gate-field">
-                                  <label class="gate-field-label" [for]="prefix + address.key">
-                                    <i class="fa-solid" [ngClass]="address.icon"></i>
-                                    {{ address.label | t }}
-                                    @if (address.key === 'controlIp') {
-                                      <span class="req-star">*</span>
-                                    }
-                                  </label>
-                                  <input
-                                    class="form-control npark-input font-monospace"
-                                    dir="ltr"
-                                    [id]="prefix + address.key"
-                                    [formControlName]="address.key"
-                                    [class.is-invalid]="input.invalid && input.touched"
-                                    [attr.aria-required]="address.key === 'controlIp'"
-                                    [placeholder]="
-                                      (address.key === 'controlIp'
-                                        ? address.label
-                                        : 'ipPlaceholder'
-                                      ) | t
-                                    "
-                                  />
-                                  <div class="invalid-feedback">
-                                    {{ address.error | t }}
-                                  </div>
-                                </div>
-                              }
-                            </div>
-                            <div class="gate-divider-section gate-subgrid-3">
-                              @for (printer of printers; track printer.name) {
-                                <div class="gate-toggle-col">
-                                  <mat-checkbox [formControlName]="printer.flag" color="primary">{{
-                                    printer.flag | t
-                                  }}</mat-checkbox>
-                                  @if (fields[printer.flag].value) {
-                                    <input
-                                      class="form-control npark-input"
-                                      [formControlName]="printer.name"
-                                      [class.is-invalid]="
-                                        g.hasError(printer.name) && fields[printer.name].touched
-                                      "
-                                      [attr.aria-label]="printer.name | t"
-                                      [placeholder]="printer.name | t"
-                                      [attr.maxlength]="printerLimit"
-                                    />
-                                    <div class="invalid-feedback">{{ 'invalidPrinter' | t }}</div>
-                                  }
-                                </div>
-                              }
-                              <div class="gate-toggle-col">
-                                <mat-checkbox formControlName="hasScanner" color="primary">{{
-                                  'hasScanner' | t
-                                }}</mat-checkbox>
-                                <mat-checkbox formControlName="isAssigned" color="primary">{{
-                                  'assignTo' | t
-                                }}</mat-checkbox>
-                                @if (fields.isAssigned.value) {
-                                  <select
-                                    class="form-select npark-select"
-                                    formControlName="assignedTo"
-                                    [attr.aria-label]="'cashier' | t"
-                                    [class.is-invalid]="
-                                      g.hasError('assignedTo') && fields.assignedTo.touched
-                                    "
-                                  >
-                                    <option [ngValue]="null">— {{ 'cashier' | t }} —</option>
-                                    @for (cashier of cashiers[tab.type]; track cashier.id) {
-                                      <option [value]="cashier.id">{{ cashier.name }}</option>
-                                    }
-                                  </select>
-                                }
+                            <section class="gate-section">
+                              <div class="gate-section-heading">
+                                <i class="fa-solid fa-network-wired"></i>
+                                <span>{{ 'gateNetworkSection' | t }}</span>
                               </div>
-                            </div>
-                            @let camera = fields.onvifCameraSetting;
-                            <section
-                              class="gate-divider-section"
-                              formGroupName="onvifCameraSetting"
-                            >
-                              <div class="gate-subpanel-title">
-                                <i class="fa-solid fa-video"></i>
-                                <span>{{ 'onvifCameraSettings' | t }}</span>
-                                <button
-                                  type="button"
-                                  class="btn btn-sm"
-                                  [ngClass]="
-                                    camera.enabled ? 'btn-outline-danger' : 'btn-outline-primary'
-                                  "
-                                  [attr.aria-expanded]="camera.enabled"
-                                  (click)="toggleCamera(g)"
-                                >
-                                  {{ (camera.enabled ? 'removeCamera' : 'addCamera') | t }}
-                                </button>
-                              </div>
-                              @if (camera.enabled) {
-                                @let invalid = camera.invalid && camera.touched;
-                                <div class="gate-onvif-grid">
+                              <div class="gate-subgrid-3">
+                                @for (address of addresses; track address.key) {
+                                  @let input = fields[address.key];
                                   <div class="gate-field">
-                                    <label class="gate-field-label" [for]="prefix + 'url'">{{
-                                      'onvifUrlRequest' | t
-                                    }}</label>
+                                    <label class="gate-field-label" [for]="prefix + address.key">
+                                      <i class="fa-solid" [ngClass]="address.icon"></i>
+                                      {{ address.label | t }}
+                                      @if (address.key === 'controlIp') {
+                                        <span class="req-star">*</span>
+                                      }
+                                    </label>
                                     <input
                                       class="form-control npark-input font-monospace"
                                       dir="ltr"
-                                      [class.is-invalid]="invalid"
-                                      [id]="prefix + 'url'"
-                                      autocomplete="off"
-                                      formControlName="urlRequest"
-                                      [placeholder]="'onvifUrlRequest' | t"
+                                      [id]="prefix + address.key"
+                                      [formControlName]="address.key"
+                                      [class.is-invalid]="input.invalid && input.touched"
+                                      [attr.aria-required]="address.key === 'controlIp'"
+                                      [placeholder]="
+                                        (address.key === 'controlIp'
+                                          ? address.label
+                                          : 'ipPlaceholder'
+                                        ) | t
+                                      "
                                     />
-                                  </div>
-                                  <div class="gate-field">
-                                    <label class="gate-field-label" [for]="prefix + 'user'">{{
-                                      'onvifUsername' | t
-                                    }}</label>
-                                    <input
-                                      class="form-control npark-input"
-                                      dir="ltr"
-                                      [class.is-invalid]="invalid"
-                                      [id]="prefix + 'user'"
-                                      autocomplete="off"
-                                      formControlName="userName"
-                                      [placeholder]="'onvifUsername' | t"
-                                    />
-                                  </div>
-                                  <div class="gate-field">
-                                    @let visible = visiblePasswords.has(g);
-                                    <label class="gate-field-label" [for]="prefix + 'password'">{{
-                                      'onvifPassword' | t
-                                    }}</label>
-                                    <div class="password-input-wrap">
-                                      <input
-                                        class="form-control npark-input password-input-field"
-                                        dir="ltr"
-                                        [class.is-invalid]="invalid"
-                                        [id]="prefix + 'password'"
-                                        autocomplete="new-password"
-                                        [type]="visible ? 'text' : 'password'"
-                                        formControlName="password"
-                                        [placeholder]="'onvifPassword' | t"
-                                      />
-                                      <button
-                                        type="button"
-                                        class="btn-toggle-password"
-                                        (click)="togglePassword(g)"
-                                        [attr.aria-label]="
-                                          (visible ? 'hidePassword' : 'showPassword') | t
-                                        "
-                                      >
-                                        <i
-                                          class="fa-solid"
-                                          [ngClass]="visible ? 'fa-eye-slash' : 'fa-eye'"
-                                        ></i>
-                                      </button>
+                                    <div class="invalid-feedback">
+                                      {{ address.error | t }}
                                     </div>
                                   </div>
-                                </div>
-                                @if (invalid) {
-                                  <div class="field-error mt-2" role="alert">
-                                    <i class="fa-solid fa-circle-exclamation"></i
-                                    >{{ 'incompleteCamera' | t }}
+                                }
+                              </div>
+                            </section>
+
+                            <section class="gate-section gate-divider-section">
+                              <div class="gate-section-heading">
+                                <i class="fa-solid fa-sliders"></i>
+                                <span>{{ 'gatePeripheralsSection' | t }}</span>
+                              </div>
+                              <div class="gate-features-grid">
+                                @for (printer of printers; track printer.name) {
+                                  @let printerInvalid =
+                                    g.hasError(printer.name) && fields[printer.name].touched;
+                                  <div
+                                    class="gate-feature-tile"
+                                    [class.is-active]="fields[printer.flag].value"
+                                    [class.is-invalid-tile]="printerInvalid"
+                                  >
+                                    <div class="gate-feature-head">
+                                      <span class="gate-feature-icon">
+                                        <i class="fa-solid" [ngClass]="printer.icon"></i>
+                                      </span>
+                                      <mat-checkbox
+                                        [formControlName]="printer.flag"
+                                        color="primary"
+                                        >{{ printer.flag | t }}</mat-checkbox
+                                      >
+                                    </div>
+                                    <div class="gate-feature-body">
+                                      @if (fields[printer.flag].value) {
+                                        <input
+                                          class="form-control npark-input"
+                                          dir="auto"
+                                          [id]="prefix + printer.name"
+                                          [formControlName]="printer.name"
+                                          [class.is-invalid]="printerInvalid"
+                                          [attr.aria-label]="printer.name | t"
+                                          [placeholder]="'printerNamePlaceholder' | t"
+                                          [attr.maxlength]="printerLimit"
+                                        />
+                                        <div class="invalid-feedback">
+                                          {{ 'invalidPrinter' | t }}
+                                        </div>
+                                      } @else {
+                                        <p class="gate-feature-hint">
+                                          {{ 'printerDisabledHint' | t }}
+                                        </p>
+                                      }
+                                    </div>
                                   </div>
                                 }
-                              }
+
+                                @let cashierInvalid =
+                                  g.hasError('assignedTo') && fields.assignedTo.touched;
+                                <div
+                                  class="gate-feature-tile"
+                                  [class.is-active]="fields.isAssigned.value"
+                                  [class.is-invalid-tile]="cashierInvalid"
+                                >
+                                  <div class="gate-feature-head">
+                                    <span class="gate-feature-icon">
+                                      <i class="fa-solid fa-user-check"></i>
+                                    </span>
+                                    <mat-checkbox formControlName="isAssigned" color="primary">{{
+                                      'assignTo' | t
+                                    }}</mat-checkbox>
+                                  </div>
+                                  <div class="gate-feature-body">
+                                    @if (fields.isAssigned.value) {
+                                      <select
+                                        class="form-select npark-select"
+                                        [id]="prefix + 'assignedTo'"
+                                        formControlName="assignedTo"
+                                        [attr.aria-label]="'cashier' | t"
+                                        [class.is-invalid]="cashierInvalid"
+                                      >
+                                        <option [ngValue]="null">
+                                          — {{ 'selectCashier' | t }} —
+                                        </option>
+                                        @for (cashier of cashiers[tab.type]; track cashier.id) {
+                                          <option [value]="cashier.id">{{ cashier.name }}</option>
+                                        }
+                                      </select>
+                                      <div class="invalid-feedback">
+                                        {{ 'invalidCashier' | t }}
+                                      </div>
+                                    } @else {
+                                      <p class="gate-feature-hint">
+                                        {{ 'assignCashierHint' | t }}
+                                      </p>
+                                    }
+                                  </div>
+                                </div>
+
+                                <div
+                                  class="gate-feature-tile"
+                                  [class.is-active]="fields.hasScanner.value"
+                                >
+                                  <div class="gate-feature-head">
+                                    <span class="gate-feature-icon">
+                                      <i class="fa-solid fa-barcode"></i>
+                                    </span>
+                                    <mat-checkbox formControlName="hasScanner" color="primary">{{
+                                      'hasScanner' | t
+                                    }}</mat-checkbox>
+                                  </div>
+                                  <div class="gate-feature-body">
+                                    <p class="gate-feature-hint">{{ 'hasScannerHint' | t }}</p>
+                                  </div>
+                                </div>
+                              </div>
+                            </section>
+
+                            <section
+                              class="gate-section gate-divider-section"
+                              formGroupName="onvifCameraSetting"
+                            >
+                              <div class="gate-onvif-card" [class.is-enabled]="camera.enabled">
+                                <div class="gate-subpanel-title">
+                                  <div class="gate-subpanel-heading">
+                                    <span class="gate-onvif-icon">
+                                      <i class="fa-solid fa-video"></i>
+                                    </span>
+                                    <div class="gate-subpanel-copy">
+                                      <span class="gate-subpanel-name">{{
+                                        'onvifCameraSettings' | t
+                                      }}</span>
+                                      @if (!camera.enabled) {
+                                        <span class="gate-subpanel-hint">{{
+                                          'onvifCameraHint' | t
+                                        }}</span>
+                                      }
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    class="btn-camera-toggle"
+                                    [class.is-remove]="camera.enabled"
+                                    [attr.aria-expanded]="camera.enabled"
+                                    (click)="toggleCamera(g)"
+                                  >
+                                    <i
+                                      class="fa-solid"
+                                      [ngClass]="camera.enabled ? 'fa-trash-can' : 'fa-plus'"
+                                    ></i>
+                                    <span>{{
+                                      (camera.enabled ? 'removeCamera' : 'addCamera') | t
+                                    }}</span>
+                                  </button>
+                                </div>
+                                @if (camera.enabled) {
+                                  @let invalid = camera.invalid && camera.touched;
+                                  <div class="gate-onvif-grid">
+                                    <div class="gate-field">
+                                      <label class="gate-field-label" [for]="prefix + 'url'">{{
+                                        'onvifUrlRequest' | t
+                                      }}</label>
+                                      <input
+                                        class="form-control npark-input font-monospace"
+                                        dir="ltr"
+                                        [class.is-invalid]="invalid"
+                                        [id]="prefix + 'url'"
+                                        autocomplete="off"
+                                        formControlName="urlRequest"
+                                        [placeholder]="'onvifUrlPlaceholder' | t"
+                                      />
+                                    </div>
+                                    <div class="gate-field">
+                                      <label class="gate-field-label" [for]="prefix + 'user'">{{
+                                        'onvifUsername' | t
+                                      }}</label>
+                                      <input
+                                        class="form-control npark-input"
+                                        dir="ltr"
+                                        [class.is-invalid]="invalid"
+                                        [id]="prefix + 'user'"
+                                        autocomplete="off"
+                                        formControlName="userName"
+                                        [placeholder]="'onvifUsername' | t"
+                                      />
+                                    </div>
+                                    <div class="gate-field">
+                                      @let visible = visiblePasswords.has(g);
+                                      <label
+                                        class="gate-field-label"
+                                        [for]="prefix + 'password'"
+                                        >{{ 'onvifPassword' | t }}</label
+                                      >
+                                      <div class="password-input-wrap">
+                                        <input
+                                          class="form-control npark-input password-input-field"
+                                          dir="ltr"
+                                          [class.is-invalid]="invalid"
+                                          [id]="prefix + 'password'"
+                                          autocomplete="new-password"
+                                          [type]="visible ? 'text' : 'password'"
+                                          formControlName="password"
+                                          [placeholder]="'onvifPassword' | t"
+                                        />
+                                        <button
+                                          type="button"
+                                          class="btn-toggle-password"
+                                          (click)="togglePassword(g)"
+                                          [attr.aria-label]="
+                                            (visible ? 'hidePassword' : 'showPassword') | t
+                                          "
+                                        >
+                                          <i
+                                            class="fa-solid"
+                                            [ngClass]="visible ? 'fa-eye-slash' : 'fa-eye'"
+                                          ></i>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  @if (invalid) {
+                                    <div class="field-error mt-2" role="alert">
+                                      <i class="fa-solid fa-circle-exclamation"></i
+                                      >{{ 'incompleteCamera' | t }}
+                                    </div>
+                                  }
+                                }
+                              </div>
                             </section>
                           </div>
                         </mat-expansion-panel>
