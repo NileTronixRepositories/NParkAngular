@@ -12,29 +12,30 @@
   --np-slate-500: #64748b;
   --np-slate-900: #0f172a;
 
-  --ticket-radius: 14px;
+  --ticket-radius: 12px;
   --ticket-border-color: #e2e8f0;
   --ticket-muted: #64748b;
   --ticket-bg: #ffffff;
 
   --ticket-green: #047857;
   --ticket-green-soft: rgba(16, 185, 129, 0.1);
-  --ticket-green-soft-border: rgba(16, 185, 129, 0.25);
+  --ticket-green-soft-border: transparent;
 
   --ticket-red: #d20a24;
   --ticket-red-soft: rgba(210, 10, 36, 0.08);
-  --ticket-red-soft-border: rgba(210, 10, 36, 0.22);
+  --ticket-red-soft-border: transparent;
 
-  --ticket-shadow-soft: 0 2px 10px rgba(16, 36, 59, 0.05);
+  --ticket-shadow-soft: 0 1px 6px rgba(16, 36, 59, 0.04);
   --ticket-font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
 
   font-size: 0.84rem;
   width: 100%;
-  max-width: 100%;
+  max-width: 1920px;
+  margin-inline: auto;
   min-width: 0;
-  overflow-x: hidden;
-  padding-bottom: 1.25rem;
+  overflow-x: clip;
+  padding-bottom: 0.75rem;
   container-type: inline-size;
 }
 
@@ -55,10 +56,10 @@
    ========================== */
 .page-header {
   background: linear-gradient(135deg, #10243b 0%, #0a1929 100%);
-  border-radius: 14px;
-  padding: 0.85rem 1.25rem;
+  border-radius: 12px;
+  padding: 0.65rem 1rem;
   color: #fff;
-  box-shadow: 0 4px 16px rgba(10, 25, 41, 0.16);
+  box-shadow: 0 3px 12px rgba(10, 25, 41, 0.14);
   position: relative;
   overflow: visible;
   z-index: 100;
@@ -83,14 +84,14 @@
 }
 
 .header-icon-wrapper {
-  width: 38px;
-  height: 38px;
-  background: rgba(16, 185, 129, 0.16);
-  border-radius: 10px;
+  width: 36px;
+  height: 36px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(16, 185, 129, 0.32);
+  border: 0;
   flex-shrink: 0;
 }
 
@@ -100,7 +101,7 @@
 }
 
 .page-title {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 800;
   margin: 0;
   line-height: 1.25;
@@ -108,19 +109,19 @@
 }
 
 .page-subtitle {
-  margin: 0.12rem 0 0;
+  margin: 0.1rem 0 0;
   color: #cbd5e1;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
 }
 
 .gate-badge {
   display: inline-flex;
   align-items: center;
-  background: rgba(16, 185, 129, 0.16);
-  border: 1px solid rgba(16, 185, 129, 0.34);
+  background: rgba(255, 255, 255, 0.12);
+  border: 0;
   border-radius: 999px;
-  padding: 0.12rem 0.55rem;
-  gap: 0.35rem;
+  padding: 0.1rem 0.5rem;
+  gap: 0.3rem;
 }
 
 .gate-label {
@@ -130,7 +131,7 @@
 }
 
 .gate-value {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 800;
   color: #ffffff;
   font-family: var(--ticket-font-mono);
@@ -146,27 +147,27 @@
    Gate Connection Status Strip
    ========================== */
 .gate-flow-panel {
-  margin-top: -0.1rem;
+  margin-top: 0;
 }
 
 .gate-quick-strip {
-  min-height: 48px;
-  padding: 0.5rem 0.85rem;
-  border-radius: 12px;
+  min-height: 36px;
+  padding: 0.32rem 0.65rem;
+  border-radius: 10px;
   background: #ffffff;
   border: 1px solid var(--ticket-border-color);
   box-shadow: var(--ticket-shadow-soft);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .gate-strip-section {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.5rem;
 }
 
 .gate-strip-info {
@@ -177,75 +178,75 @@
 .gate-connection-line {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
   flex: 0 0 auto;
 }
 
 .gate-strip-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: rgba(16, 36, 59, 0.08);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(16, 36, 59, 0.07);
   color: var(--np-navy);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
 }
 
 .gate-connection-title {
   min-width: max-content;
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   color: var(--np-navy);
 }
 
 .gate-error-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.28rem 0.7rem;
+  gap: 0.35rem;
+  padding: 0.18rem 0.55rem;
   border-radius: 999px;
   background: #fef2f2;
-  border: 1px solid #fecaca;
+  border: 0;
   color: #b91c1c;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
 }
 
 .gate-info-grid {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.35rem;
   flex-wrap: wrap;
 }
 
 .gate-info-item {
   min-width: 0;
-  border: 1px solid var(--ticket-border-color);
-  border-radius: 999px;
-  padding: 0.22rem 0.6rem;
-  background: var(--np-slate-50);
+  border: 0;
+  border-radius: 7px;
+  padding: 0.14rem 0.48rem;
+  background: var(--np-slate-100);
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.32rem;
   max-width: 100%;
 }
 
 .gate-info-item i {
   color: var(--np-slate-500);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
 }
 
 .gate-info-item span {
   color: var(--ticket-muted);
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   font-weight: 700;
 }
 
 .gate-info-item strong {
   display: block;
   min-width: 0;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--np-slate-900);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -257,7 +258,6 @@
 }
 
 .gate-info-item.printer-on {
-  border-color: rgba(16, 185, 129, 0.3);
   background: #ecfdf5;
 }
 
@@ -267,7 +267,6 @@
 }
 
 .gate-info-item.printer-off {
-  border-color: var(--ticket-border-color);
   background: var(--np-slate-50);
 }
 
@@ -282,11 +281,11 @@
 .entry-workspace {
   display: grid;
   grid-template-columns:
-    minmax(290px, 0.96fr)
-    minmax(380px, 1.32fr)
-    minmax(290px, 0.96fr);
+    minmax(280px, 0.94fr)
+    minmax(360px, 1.34fr)
+    minmax(280px, 0.94fr);
   align-items: stretch;
-  gap: 0.85rem;
+  gap: 0.65rem;
   margin-inline: 0;
 }
 
@@ -295,20 +294,30 @@
 }
 
 .entry-workspace > .entry-devices-panel,
-.entry-workspace > .entry-issue-panel {
-  display: grid;
+.entry-workspace > .entry-issue-panel,
+.entry-workspace > .entry-tickets-panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.entry-workspace > .entry-devices-panel > *,
+.entry-workspace > .entry-issue-panel > *,
+.entry-workspace > .entry-tickets-panel > * {
+  width: 100%;
+  min-width: 0;
 }
 
 .supervisor-mode-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.16rem 0.6rem;
+  gap: 0.3rem;
+  padding: 0.14rem 0.55rem;
   border-radius: 999px;
-  background: rgba(251, 191, 36, 0.16);
-  border: 1px solid rgba(251, 191, 36, 0.38);
+  background: rgba(251, 191, 36, 0.18);
+  border: 0;
   color: #fde68a;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
   line-height: 1.3;
 }
@@ -323,13 +332,13 @@
 
 /* Animation */
 .fade-in-down {
-  animation: fadeInDown 0.35s ease-out forwards;
+  animation: fadeInDown 0.3s ease-out forwards;
 }
 
 @keyframes fadeInDown {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
   to {
     opacity: 1;
@@ -346,7 +355,7 @@
 
 @container (960px < width <= 1160px) {
   .entry-workspace:not(.supervisor-entry-workspace) {
-    grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.15fr);
+    grid-template-columns: minmax(270px, 0.85fr) minmax(0, 1.15fr);
   }
 
   .entry-workspace > .entry-tickets-panel {
@@ -357,10 +366,8 @@
 @container (max-width: 960px) {
   .entry-workspace {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.75rem;
+    gap: 0.6rem;
   }
-
-
 }
 
 @media (max-width: 767.98px) {
@@ -376,8 +383,8 @@
   }
 
   .gate-quick-strip {
-    padding: 0.55rem 0.65rem;
-    gap: 0.5rem;
+    padding: 0.4rem 0.55rem;
+    gap: 0.4rem;
   }
 
   .gate-strip-section,
@@ -394,7 +401,7 @@
   .gate-info-item {
     width: 100%;
     justify-content: flex-start;
-    border-radius: 10px;
+    border-radius: 7px;
   }
 
   .gate-info-item.printer-info-item {

@@ -9,20 +9,20 @@ import {
 } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
+import { finalize } from 'rxjs';
 
 import { AuthService } from '../../Services/Auth/auth-service';
 import { ToastServices } from '../../Services/Toster/toast-services';
 import { LanguageService } from '../../Services/i18n/language-service';
 import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
-import { GateType, LoginFirstTimeCommand } from '../../Domain/Auth/auth.models';
-import { GateComponent } from '../gate-component/gate-component';
+import { LoginFirstTimeCommand } from '../../Domain/Auth/auth.models';
 import { FooterComponent } from '../footer-component/footer-component';
 
 @Component({
   selector: 'app-login-component',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, TranslatePipePipe, GateComponent, FooterComponent],
+  imports: [CommonModule, ReactiveFormsModule, TranslatePipePipe, FooterComponent],
   templateUrl: './login-component.html',
   styleUrls: ['./login-component.css'],
   providers: [
@@ -46,7 +46,7 @@ import { FooterComponent } from '../footer-component/footer-component';
           passwordPh: '••••••••',
           usernameRequired: 'اسم المستخدم مطلوب.',
           passwordRequired: 'كلمة المرور مطلوبة.',
-          rememberMe: 'تذكرني',
+          tabSessionNotice: 'تبقى الجلسة مستقلة ونشطة في علامة التبويب الحالية فقط.',
           forgotPassword: 'نسيت كلمة المرور؟',
           signIn: 'تسجيل الدخول',
           signingIn: 'جارٍ تسجيل الدخول...',
@@ -66,13 +66,9 @@ import { FooterComponent } from '../footer-component/footer-component';
             'لا توجد بيانات أول مرة. أعد محاولة تسجيل الدخول بـ Admin / Admin123',
           successLogin: 'تم تسجيل الدخول بنجاح',
           successPwdUpdated: 'تم تحديث كلمة المرور وتسجيل الدخول بنجاح',
-          gateType: 'نوع البوابة',
-          entryGate: 'دخول',
-          exitGate: 'خروج',
-          gateNumber: 'رقم البوابة',
-          gateTypeRequired: 'نوع البوابة مطلوب.',
-          gateNumberRequired: 'رقم البوابة مطلوب.',
           sessionExpired: 'انتهت الجلسة، يرجى تسجيل الدخول مرة أخرى.',
+          duplicatedSessionNotice:
+            'تم فتح هذه الصفحة كنسخة مكررة من جلسة نشطة. يرجى تسجيل الدخول لبدء جلسة مستقلة دون التأثير على علامة التبويب الأصلية.',
         },
         en: {
           brandSuffix: 'Park',
@@ -92,7 +88,7 @@ import { FooterComponent } from '../footer-component/footer-component';
           passwordPh: '••••••••',
           usernameRequired: 'Username is required.',
           passwordRequired: 'Password is required.',
-          rememberMe: 'Remember me',
+          tabSessionNotice: 'Sessions stay isolated and active in this browser tab only.',
           forgotPassword: 'Forgot password?',
           signIn: 'Sign In',
           signingIn: 'Signing in...',
@@ -111,13 +107,9 @@ import { FooterComponent } from '../footer-component/footer-component';
           adminFirstTimeMissing: 'No first-time data. Please login again with Admin / Admin123',
           successLogin: 'Logged in successfully',
           successPwdUpdated: 'Password updated and logged in successfully',
-          gateType: 'Gate Type',
-          entryGate: 'Entry',
-          exitGate: 'Exit',
-          gateNumber: 'Gate Number',
-          gateTypeRequired: 'Gate type is required.',
-          gateNumberRequired: 'Gate number is required.',
           sessionExpired: 'Your session has expired. Please sign in again.',
+          duplicatedSessionNotice:
+            'This tab was duplicated from an active session. Sign in to start an independent session without affecting the original tab.',
         },
       },
     },
@@ -136,9 +128,6 @@ export class LoginComponent {
   loading = false;
   showPassword = false;
   errorToast: string | null = null;
-  GateType = GateType;
-
-  showGatePopup = false;
   showChangeModal = false;
   changeLoading = false;
   changeError: string | null = null;
@@ -160,9 +149,6 @@ export class LoginComponent {
   form = this.fb.group({
     username: ['', [Validators.required]],
     password: ['', [Validators.required]],
-    remember: [true],
-    gateType: [GateType.Entrance, [Validators.required]],
-    gateNumber: [1, [Validators.required, Validators.min(1)]],
   });
 
   changeForm = this.fb.group(
@@ -178,9 +164,16 @@ export class LoginComponent {
   constructor(@Inject(I18N_DICT) private dict: I18nDict) {}
 
   ngOnInit(): void {
-    // التحقق من انتهاء الجلسة
+    // التحقق من انتهاء الجلسة أو تكرار علامة التبويب
     const sessionExpired = this.route.snapshot.queryParamMap.get('sessionExpired');
-    if (sessionExpired === 'true') {
+    const duplicatedSession =
+      this.route.snapshot.queryParamMap.get('duplicatedSession') === 'true' ||
+      this.auth.consumeDuplicatedSessionNotice();
+    if (duplicatedSession) {
+      setTimeout(() => {
+        this.toast?.warn?.(this.t('duplicatedSessionNotice'));
+      }, 100);
+    } else if (sessionExpired === 'true') {
       // عرض رسالة تحذيرية للمستخدم
       setTimeout(() => {
         this.toast?.warn?.(this.t('sessionExpired'));
@@ -196,11 +189,6 @@ export class LoginComponent {
   // ====== Helpers ======
   toggleLanguage(): void {
     this.lang.toggle();
-  }
-
-  roleIsGateCashier(): boolean {
-    const role = this.auth.role;
-    return role === 'EntranceCashier' || role === 'ExitCashier' || role === 'Supervisor';
   }
 
   // ====== SUBMIT LOGIN ======
@@ -227,25 +215,16 @@ export class LoginComponent {
 
     this.loading = true;
 
-    const dto = {
-      userName: username,
-      password: password,
-      gateType: this.form.value.gateType!,
-      gateNumber: Number(this.form.value.gateNumber) || 1,
-      remember: !!this.form.value.remember,
-    };
-
-    this.auth.login(dto).subscribe({
-      next: (res) => {
-        this.loading = false;
-        this.toast.fromSuccess(res);
-        this.navigateAfterLogin();
-      },
-      error: (err: unknown) => {
-        this.loading = false;
-        this.toast?.fromProblem?.(err);
-      },
-    });
+    this.auth
+      .login({ userName: username, password, remember: false })
+      .pipe(finalize(() => (this.loading = false)))
+      .subscribe({
+        next: (res) => {
+          this.toast.fromSuccess(res);
+          this.navigateAfterLogin();
+        },
+        error: (err: unknown) => this.toast.fromProblem(err),
+      });
   }
 
   private openFirstTimeModal(username: string, password: string): void {
@@ -338,9 +317,6 @@ export class LoginComponent {
         this.form.reset({
           username: '',
           password: '',
-          remember: true,
-          gateType: this.GateType.Entrance,
-          gateNumber: 1,
         });
       },
       error: (err: any) => {
@@ -352,9 +328,6 @@ export class LoginComponent {
         this.form.reset({
           username: userName,
           password: '',
-          remember: true,
-          gateType: this.GateType.Entrance,
-          gateNumber: 1,
         });
       },
     });

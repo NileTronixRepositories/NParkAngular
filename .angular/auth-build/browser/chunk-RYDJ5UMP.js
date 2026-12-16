@@ -1,0 +1,1 @@
+var i=["en-GB","ar-EG"].map(e=>new Intl.DateTimeFormat(e,{timeZone:"Africa/Cairo",dateStyle:"medium",timeStyle:"short"}));function n(e,r){if(!e)return"";let t=new Date(e);return Number.isFinite(t.getTime())?i[Number(r)].format(t):""}export{n as a};

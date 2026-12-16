@@ -142,7 +142,7 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
 
   it('supports POST preview, POST confirmation, GET history, GET by id, GET by-request with isolated temporary supervisor token', () => {
     // Active cashier token must NOT be overwritten
-    localStorage.setItem('auth_token', 'cashier-jwt-token');
+    sessionStorage.setItem('auth_token', 'cashier-jwt-token');
 
     const tempToken = 'temp-supervisor-jwt';
     financeSvc
@@ -222,11 +222,29 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
     expect(authSvc.token).toBe('cashier-jwt-token');
   });
 
+  it('rejects an expired temporary supervisor token without touching the cashier', () => {
+    sessionStorage.setItem('auth_token', 'cashier-jwt-token');
+    const error = jasmine.createSpy();
+    financeSvc.authenticateSupervisorForGate({
+      userName: 'SupervisorOne',
+      password: 'test-only',
+      gateType: GateType.Exit,
+      gateNumber: 2,
+    }).subscribe({ error });
+    const payload = btoa(JSON.stringify({ userId: 'sup-1', exp: 1, gateId: 'g1' }));
+    httpMock.expectOne((r) => r.url.endsWith('/auth/SuperVisorLogin')).flush({
+      token: `test.${payload}.sig`, roleName: 'Supervisor', permissions: [],
+    });
+    expect(error).toHaveBeenCalled();
+    expect(authSvc.token).toBe('cashier-jwt-token');
+  });
+
   it('authenticates temporary supervisor via SuperVisorLogin without overwriting cashier session', () => {
-    localStorage.setItem('auth_token', 'cashier-jwt-token');
+    sessionStorage.setItem('auth_token', 'cashier-jwt-token');
     const fakePayload = btoa(
       JSON.stringify({
         sub: 'sup-guid-1',
+        exp: Math.floor(Date.now() / 1000) + 3600,
         unique_name: 'SupervisorOne',
         role: 'Supervisor',
         gateId: 'gate-exit-2',

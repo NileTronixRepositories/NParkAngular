@@ -190,17 +190,12 @@
               </div>
             </div>
 
-            <!-- Remember Me -->
+            <!-- Tab-isolated session notice (shared Remember Me persistence disabled) -->
             <div class="auth-options">
-              <label class="remember-control" for="remember">
-                <input
-                  class="remember-checkbox"
-                  type="checkbox"
-                  id="remember"
-                  formControlName="remember"
-                />
-                <span class="remember-text">{{ 'rememberMe' | t }}</span>
-              </label>
+              <p class="tab-session-note">
+                <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+                <span>{{ 'tabSessionNotice' | t }}</span>
+              </p>
             </div>
 
             <!-- Submit Button -->
@@ -411,5 +406,3 @@
     </div>
   </div>
 </div>
-
-<app-gate-component *ngIf="showGatePopup"></app-gate-component>

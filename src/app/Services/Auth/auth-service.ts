@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { DestroyRef, inject, Injectable, NgZone } from '@angular/core';
 import { HttpClient, HttpContext, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import {
@@ -14,10 +14,13 @@ import {
   timeout,
 } from 'rxjs';
 import {
+  AuthResponse,
   GateDevicePeripheral,
   GateType,
   LoginFirstTimeCommand,
+  LoginRequest,
 } from '../../Domain/Auth/auth.models';
+import { mergePermissions, readJwtClaims } from '../../Domain/Auth/jwt-claims';
 import { ToastServices } from '../Toster/toast-services';
 import { Router } from '@angular/router';
 import { LanguageService } from '../i18n/language-service';
@@ -26,6 +29,19 @@ import { environment } from '../../Shared/environment/environment';
 const TOKEN_KEY = 'auth_token';
 export const SESSION_KEY = 'npark_session_revision';
 const USER_KEY = 'auth_user';
+export const TAB_ID_KEY = 'npark_tab_id';
+export const TAB_PRESENCE_CHANNEL = 'npark_tab_presence_v1';
+const TAB_LOCK_PREFIX = 'npark-tab-owner:';
+const DEFAULT_BROADCAST_CLAIM_TIMEOUT_MS = 120;
+
+interface TabPresenceMessage {
+  type: 'CLAIM_CHECK' | 'CLAIM_OCCUPIED';
+  tabId: string;
+  instanceId: string;
+  targetInstanceId?: string;
+}
+
+export type TabOwnershipResult = 'claimed' | 'duplicated';
 
 export interface StoredUser {
   role: string;
@@ -35,24 +51,27 @@ export interface StoredUser {
   gateId?: string | number | null;
 }
 
-export interface AuthResponse {
-  token: string;
-  roleName: string;
-  permissions: string[];
-  gateDevicePeripheral?: GateDevicePeripheral | null;
-  gateId?: string | number | null;
-}
-
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  private http = inject(HttpClient);
-  private toast = inject(ToastServices);
+  private readonly http = inject(HttpClient);
+  private readonly toast = inject(ToastServices);
   private readonly router = inject(Router);
   private readonly language = inject(LanguageService);
+  private readonly zone = inject(NgZone);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly changed = new Subject<void>();
   readonly sessionChanged$ = this.changed.asObservable();
+  private readonly instanceId = this.createId();
   private selecting = false;
   private version = 0;
+  private currentTabId: string | null = null;
+  private releaseLock?: () => void;
+  private presenceChannel?: BroadcastChannel;
+  private duplicatedSessionNotice = false;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.releaseTabOwnership());
+  }
 
   private get apiBase(): string {
     return `${environment.baseUrl}/auth`;
@@ -62,48 +81,307 @@ export class AuthService {
     return `${this.apiBase}/Logout`;
   }
 
-  // ================== STORAGE HELPERS ==================
-  private storage(remember: boolean): Storage {
-    return remember ? localStorage : sessionStorage;
+  private createId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      return Array.from(crypto.getRandomValues(new Uint32Array(4)))
+        .map((part) => part.toString(16).padStart(8, '0'))
+        .join('-');
+    }
+    return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
   }
 
-  private detectStorage(): Storage {
-    if (localStorage.getItem(TOKEN_KEY)) return localStorage;
-    if (sessionStorage.getItem(TOKEN_KEY)) return sessionStorage;
-    return localStorage;
-  }
-
+  // ================== TAB-ISOLATED STORAGE HELPERS ==================
   get token(): string | null {
-    return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY);
+    return sessionStorage.getItem(TOKEN_KEY);
+  }
+
+  get tabId(): string | null {
+    return this.currentTabId ?? sessionStorage.getItem(TAB_ID_KEY);
+  }
+
+  /**
+   * Removes legacy shared authentication keys from localStorage on startup without
+   * trusting them as active credentials and without invalidating unrelated tabs.
+   */
+  purgeLegacySharedAuth(): void {
+    if (typeof localStorage === 'undefined') return;
+    for (const key of [TOKEN_KEY, USER_KEY, SESSION_KEY]) {
+      if (localStorage.getItem(key) !== null) {
+        localStorage.removeItem(key);
+      }
+    }
+  }
+
+  /**
+   * Claims exclusive ownership of this tab's sessionStorage tab ID.
+   * - On refresh: the unloaded document released its lock/channel, so this tab reclaims its ID and preserves its session.
+   * - On duplicate tab or opener copy: the original live tab still holds ownership, so this tab discards copied
+   *   credentials locally WITHOUT calling POST /api/auth/Logout (protecting the original tab's gate occupancy).
+   */
+  async claimTabOwnership(options?: {
+    broadcastTimeoutMs?: number;
+  }): Promise<TabOwnershipResult> {
+    if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') {
+      return 'claimed';
+    }
+
+    const existingTabId = sessionStorage.getItem(TAB_ID_KEY);
+    const hasCopiedCredentials =
+      sessionStorage.getItem(TOKEN_KEY) !== null || sessionStorage.getItem(USER_KEY) !== null;
+
+    if (!existingTabId) {
+      const freshTabId = this.createId();
+      this.activateTabOwnership(freshTabId);
+      await this.tryAcquireWebLock(freshTabId, false);
+      return 'claimed';
+    }
+
+    if (this.currentTabId === existingTabId && (this.releaseLock || this.presenceChannel)) {
+      return 'claimed';
+    }
+
+    const lockResult = await this.tryAcquireWebLock(existingTabId);
+    if (lockResult === false) {
+      await this.handleDuplicatedTab(hasCopiedCredentials, false);
+      return 'duplicated';
+    }
+
+    if (lockResult === true) {
+      this.activateTabOwnership(existingTabId);
+      return 'claimed';
+    }
+
+    // Fallback when navigator.locks is unavailable (e.g. non-secure HTTP LAN origin):
+    // probe active tabs over BroadcastChannel before accepting copied credentials.
+    if (hasCopiedCredentials) {
+      const occupied = await this.probeChannelOccupancy(
+        existingTabId,
+        options?.broadcastTimeoutMs ?? DEFAULT_BROADCAST_CLAIM_TIMEOUT_MS,
+      );
+      if (occupied) {
+        await this.handleDuplicatedTab(true, false);
+        return 'duplicated';
+      }
+      this.activateTabOwnership(existingTabId);
+      return 'claimed';
+    }
+
+    // No credentials to preserve and Web Locks unavailable: allocate a clean tab ID immediately.
+    const freshTabId = this.createId();
+    this.activateTabOwnership(freshTabId);
+    return 'claimed';
+  }
+
+  releaseTabOwnership(): void {
+    const release = this.releaseLock;
+    this.releaseLock = undefined;
+    release?.();
+    if (this.presenceChannel) {
+      this.presenceChannel.onmessage = null;
+      this.presenceChannel.close();
+      this.presenceChannel = undefined;
+    }
+    this.currentTabId = null;
+  }
+
+  hasDuplicatedSessionNotice(): boolean {
+    return this.duplicatedSessionNotice;
+  }
+
+  consumeDuplicatedSessionNotice(): boolean {
+    const current = this.duplicatedSessionNotice;
+    this.duplicatedSessionNotice = false;
+    return current;
+  }
+
+  private ensureTabId(): string {
+    if (this.currentTabId) {
+      if (sessionStorage.getItem(TAB_ID_KEY) !== this.currentTabId) {
+        sessionStorage.setItem(TAB_ID_KEY, this.currentTabId);
+      }
+      return this.currentTabId;
+    }
+    const existing = sessionStorage.getItem(TAB_ID_KEY);
+    if (existing) {
+      this.currentTabId = existing;
+      return existing;
+    }
+    const fresh = this.createId();
+    this.currentTabId = fresh;
+    sessionStorage.setItem(TAB_ID_KEY, fresh);
+    return fresh;
+  }
+
+  private activateTabOwnership(tabId: string): void {
+    this.currentTabId = tabId;
+    sessionStorage.setItem(TAB_ID_KEY, tabId);
+    this.attachPresenceChannel(tabId);
+  }
+
+  private async handleDuplicatedTab(
+    hasCopiedCredentials: boolean,
+    redirectToLogin: boolean,
+  ): Promise<void> {
+    this.releaseTabOwnership();
+    const freshTabId = this.createId();
+    if (hasCopiedCredentials) {
+      this.duplicatedSessionNotice = true;
+      // Clear copied credentials locally ONLY — never call /api/auth/Logout with copied JWT.
+      this.clearUserData();
+    }
+    this.activateTabOwnership(freshTabId);
+    await this.tryAcquireWebLock(freshTabId, false);
+    if (redirectToLogin && hasCopiedCredentials) {
+      this.zone.run(() => {
+        void this.router.navigate(['/login'], {
+          replaceUrl: true,
+          queryParams: { duplicatedSession: 'true' },
+        });
+      });
+    }
+  }
+
+  private tryAcquireWebLock(tabId: string, allowRetry = true): Promise<boolean | null> {
+    if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function') {
+      return Promise.resolve(null);
+    }
+    const attempt = () =>
+      this.zone.runOutsideAngular(
+        () =>
+          new Promise<boolean>((resolve) => {
+            let settled = false;
+            const settle = (acquired: boolean) => {
+              if (!settled) {
+                settled = true;
+                resolve(acquired);
+              }
+            };
+            void navigator.locks
+              .request(`${TAB_LOCK_PREFIX}${tabId}`, { ifAvailable: true }, (lock) => {
+                if (!lock) {
+                  settle(false);
+                  return;
+                }
+                return new Promise<void>((release) => {
+                  this.releaseLock = release;
+                  settle(true);
+                });
+              })
+              .catch(() => settle(false));
+          }),
+      );
+
+    return attempt().then((acquired) => {
+      if (acquired || !allowRetry) return acquired;
+      return this.zone
+        .runOutsideAngular(() => new Promise<void>((resolve) => window.setTimeout(resolve, 15)))
+        .then(() => attempt());
+    });
+  }
+
+  private probeChannelOccupancy(tabId: string, timeoutMs: number): Promise<boolean> {
+    if (typeof BroadcastChannel === 'undefined') {
+      return Promise.resolve(false);
+    }
+    return this.zone.runOutsideAngular(
+      () =>
+        new Promise<boolean>((resolve) => {
+          let settled = false;
+          const channel = new BroadcastChannel(TAB_PRESENCE_CHANNEL);
+          const finish = (occupied: boolean) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            channel.onmessage = null;
+            channel.close();
+            resolve(occupied);
+          };
+          const timer = window.setTimeout(() => finish(false), Math.max(0, timeoutMs));
+          channel.onmessage = (event: MessageEvent<TabPresenceMessage>) => {
+            const msg = event.data;
+            if (
+              msg?.type === 'CLAIM_OCCUPIED' &&
+              msg.tabId === tabId &&
+              msg.targetInstanceId === this.instanceId
+            ) {
+              finish(true);
+            }
+          };
+          const probe: TabPresenceMessage = {
+            type: 'CLAIM_CHECK',
+            tabId,
+            instanceId: this.instanceId,
+          };
+          channel.postMessage(probe);
+        }),
+    );
+  }
+
+  private attachPresenceChannel(tabId: string): void {
+    if (typeof BroadcastChannel === 'undefined') return;
+    if (this.presenceChannel) {
+      this.presenceChannel.onmessage = null;
+      this.presenceChannel.close();
+    }
+    this.zone.runOutsideAngular(() => {
+      const channel = new BroadcastChannel(TAB_PRESENCE_CHANNEL);
+      channel.onmessage = (event: MessageEvent<TabPresenceMessage>) => {
+        const msg = event.data;
+        if (!msg || msg.tabId !== tabId || msg.instanceId === this.instanceId) return;
+        if (msg.type === 'CLAIM_CHECK') {
+          const reply: TabPresenceMessage = {
+            type: 'CLAIM_OCCUPIED',
+            tabId,
+            instanceId: this.instanceId,
+            targetInstanceId: msg.instanceId,
+          };
+          channel.postMessage(reply);
+        } else if (
+          msg.type === 'CLAIM_OCCUPIED' &&
+          msg.targetInstanceId === this.instanceId
+        ) {
+          const hasCopied =
+            sessionStorage.getItem(TOKEN_KEY) !== null || sessionStorage.getItem(USER_KEY) !== null;
+          void this.handleDuplicatedTab(hasCopied, true);
+        }
+      };
+      this.presenceChannel = channel;
+    });
+  }
+
+  expiresAt(token: string): number {
+    return readJwtClaims(token)?.expiresAt ?? 0;
   }
 
   isLoggedIn(): boolean {
     const token = this.token;
-    if (!token) return false;
+    return !!token && this.expiresAt(token) > Date.now();
+  }
 
-    const payload = this.decodeJwtPayload(token);
-    if (!payload) return false;
-    if (typeof payload.exp === 'number') {
-      const nowSeconds = Math.floor(Date.now() / 1000);
-      if (payload.exp <= nowSeconds) {
-        this.clearUserData();
-        return false;
-      }
-    }
+  activeToken(): string | null {
+    const token = this.token;
+    if (!token || this.expiresAt(token) > Date.now()) return token;
+    this.expireSession(token);
+    return null;
+  }
 
-    return true;
+  expireSession(token: string, returnUrl = this.router.url): void {
+    if (token !== this.token) return;
+    this.clearUserData();
+    void this.router.navigate(['/login'], {
+      replaceUrl: true,
+      queryParams: { returnUrl, sessionExpired: 'true' },
+    });
   }
 
   // ================== LOGIN ==================
-  login(body: any): Observable<AuthResponse> {
-    const remember = !!body.remember;
-
-    return this.authorize(
-      'login',
-      body,
-      this.storage(remember),
-      String(body.userName ?? body.username ?? '').trim() || null,
-    );
+  login({
+    userName,
+    password,
+  }: LoginRequest & { remember?: boolean }): Observable<AuthResponse> {
+    // Active credentials are stored strictly per tab in sessionStorage.
+    // Shared localStorage persistence is disabled to prevent cross-tab session interference.
+    return this.authorize({ userName, password }, userName);
   }
 
   // ================== LOGIN FIRST TIME ==================
@@ -118,136 +396,70 @@ export class AuthService {
       if (this.selecting || !this.token || !String(gateId).trim()) return EMPTY;
       this.selecting = true;
       return this.authorize(
-        'CheckGate',
-        { gateId },
-        this.detectStorage(),
+        { gateId, gateType },
         this.getStoredUser()?.userName ?? this.userName,
-        gateType,
       ).pipe(finalize(() => (this.selecting = false)));
     });
   }
 
   private authorize(
-    action: 'login' | 'CheckGate',
-    body: { gateId?: string | number },
-    store: Storage,
+    request: LoginRequest | { gateId: string | number; gateType: GateType },
     userName: string | null,
-    gateType?: GateType,
   ): Observable<AuthResponse> {
+    const gate = 'gateId' in request ? request : null;
+    const action = gate ? 'CheckGate' : 'login';
+    const body = gate ? { gateId: gate.gateId } : request;
     const version = this.version;
     const token = this.token;
-    const revision = localStorage.getItem(SESSION_KEY);
-    const userId = this.userId;
+    const revision = sessionStorage.getItem(SESSION_KEY);
+    const previous = gate ? readJwtClaims(token) : null;
     return this.http
       .post<AuthResponse>(`${this.apiBase}/${action}`, body, {
-        context: new HttpContext().set(SKIP_ERROR_TOAST, action === 'CheckGate'),
+        context: new HttpContext().set(SKIP_ERROR_TOAST, !!gate),
       })
       .pipe(
         filter(
           () =>
             version === this.version &&
             token === this.token &&
-            revision === localStorage.getItem(SESSION_KEY),
+            revision === sessionStorage.getItem(SESSION_KEY),
         ),
         tap((res) => {
-          const payload = this.decodeJwtPayload(res.token);
-          const gateId = this.extractGateIdFromPayload(payload);
+          const claims = readJwtClaims(res.token);
+          if (!claims?.userId || claims.expiresAt <= Date.now()) {
+            throw new Error('Invalid or expired authentication token');
+          }
+          const { gateId, userId, sessionId } = claims;
           if (
-            !payload ||
-            (payload.exp != null && payload.exp <= Date.now() / 1000) ||
-            (action === 'CheckGate' &&
-              (!gateId ||
-                !userId ||
-                this.extractUserId(payload) !== userId ||
-                String(gateId).toLowerCase() !== String(body.gateId).toLowerCase() ||
-                Number(res.gateDevicePeripheral?.gateType) !== gateType ||
+            (!gate && gateId !== null) ||
+            (gate &&
+              (userId !== previous?.userId ||
+                (previous.sessionId && sessionId !== previous.sessionId) ||
+                !gateId ||
+                String(gateId).toLowerCase() !== String(gate.gateId).toLowerCase() ||
+                Number(res.gateDevicePeripheral?.gateType) !== gate.gateType ||
                 (res.gateId != null && String(res.gateId) !== String(gateId))))
           ) {
             throw new Error('Invalid authentication context');
           }
           const user: StoredUser = {
-            role: res.roleName || this.extractRoleFromPayload(payload),
+            role: res.roleName || claims.role || '',
             userName,
-            permissions: this.mergePermissions(
-              res.permissions,
-              this.extractPermissionsFromPayload(payload),
-            ),
+            permissions: mergePermissions(res.permissions, claims.permissions),
             gateDevicePeripheral: gateId ? (res.gateDevicePeripheral ?? null) : null,
             gateId,
           };
           this.removeCredentials();
-          store.setItem(USER_KEY, JSON.stringify(user));
-          store.setItem(TOKEN_KEY, res.token);
+          this.ensureTabId();
+          sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+          sessionStorage.setItem(TOKEN_KEY, res.token);
           this.notifyChange();
         }),
       );
   }
 
-  private extractRoleFromPayload(payload: any): string {
-    if (!payload || typeof payload !== 'object') return '';
-    return String(
-      payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] ??
-        payload.role ??
-        payload.Role ??
-        '',
-    ).trim();
-  }
-
-  private extractPermissionsFromPayload(payload: any): string[] {
-    if (!payload || typeof payload !== 'object') return [];
-    const raw =
-      payload.permission ??
-      payload.permissions ??
-      payload.Permissions ??
-      payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/permission'] ??
-      [];
-    if (Array.isArray(raw)) {
-      return raw.map((item) => String(item).trim()).filter(Boolean);
-    }
-    if (typeof raw === 'string' && raw.trim()) {
-      return [raw.trim()];
-    }
-    return [];
-  }
-
-  private extractGateIdFromPayload(payload: any): string | number | null {
-    if (!payload || typeof payload !== 'object') return null;
-    const raw = payload.gateId ?? payload.GateId ?? payload.gate_id ?? null;
-    if (raw === null || raw === undefined) return null;
-    const str = String(raw).trim();
-    return str.length > 0 ? raw : null;
-  }
-
-  private mergePermissions(primary?: string[] | null, secondary?: string[] | null): string[] {
-    const merged = new Set<string>();
-    for (const list of [primary ?? [], secondary ?? []]) {
-      for (const perm of list) {
-        const trimmed = String(perm ?? '').trim();
-        if (trimmed) merged.add(trimmed);
-      }
-    }
-    return Array.from(merged);
-  }
-
-  private decodeJwtPayload(token: string): any | null {
-    try {
-      const payload = token.split('.')[1];
-      if (!payload) return null;
-
-      const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
-      const padded = normalized.padEnd(
-        normalized.length + ((4 - (normalized.length % 4)) % 4),
-        '=',
-      );
-      const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
-      return JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      return null;
-    }
-  }
-
   getStoredUser(): StoredUser | null {
-    const raw = this.detectStorage().getItem(USER_KEY);
+    const raw = sessionStorage.getItem(USER_KEY);
     if (!raw) return null;
     try {
       return JSON.parse(raw) as StoredUser;
@@ -257,21 +469,14 @@ export class AuthService {
   }
 
   get role(): string | null {
-    const user = this.getStoredUser();
-    if (user?.role) return user.role;
-    const token = this.token;
-    if (!token) return null;
-    const roleFromToken = this.extractRoleFromPayload(this.decodeJwtPayload(token));
-    return roleFromToken || null;
+    return this.getStoredUser()?.role || readJwtClaims(this.token)?.role || null;
   }
 
   get permissions(): string[] {
-    const userPerms = this.getStoredUser()?.permissions ?? [];
-    const token = this.token;
-    const tokenPerms = token
-      ? this.extractPermissionsFromPayload(this.decodeJwtPayload(token))
-      : [];
-    return this.mergePermissions(userPerms, tokenPerms);
+    return mergePermissions(
+      this.getStoredUser()?.permissions,
+      readJwtClaims(this.token)?.permissions,
+    );
   }
 
   hasPermission(permission: string): boolean {
@@ -291,56 +496,11 @@ export class AuthService {
   }
 
   get userId(): string | null {
-    const token = this.token;
-    if (!token) return null;
-    return this.extractUserId(this.decodeJwtPayload(token));
-  }
-
-  private extractUserId(payload: any): string | null {
-    if (!payload) return null;
-    const id =
-      payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'] ??
-      payload.nameid ??
-      payload.sub ??
-      payload.userId ??
-      payload.UserId ??
-      payload.id ??
-      null;
-    return id !== null && id !== undefined && String(id).trim() ? String(id).trim() : null;
+    return readJwtClaims(this.token)?.userId ?? null;
   }
 
   get userName(): string | null {
-    const token = this.token;
-    const payload = token ? this.decodeJwtPayload(token) : null;
-    const claimName =
-      payload?.['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'] ||
-      payload?.unique_name ||
-      payload?.preferred_username ||
-      payload?.userName ||
-      payload?.UserName ||
-      payload?.name ||
-      payload?.Name ||
-      null;
-    if (claimName && String(claimName).trim()) {
-      return String(claimName).trim();
-    }
-
-    const storedName = String(this.getStoredUser()?.userName ?? '').trim();
-    if (storedName) {
-      return storedName;
-    }
-
-    const sub = payload?.sub ? String(payload.sub).trim() : '';
-    if (sub && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sub)) {
-      return sub;
-    }
-    return null;
-  }
-
-  getTokenGateId(): string | number | null {
-    const token = this.token;
-    if (!token) return null;
-    return this.extractGateIdFromPayload(this.decodeJwtPayload(token));
+    return readJwtClaims(this.token)?.userName ?? this.getStoredUser()?.userName ?? null;
   }
 
   getGateData(): GateDevicePeripheral | null {
@@ -350,7 +510,7 @@ export class AuthService {
   }
 
   getGateId(): string | number | null {
-    return this.getTokenGateId();
+    return readJwtClaims(this.token)?.gateId ?? null;
   }
 
   hasGateScope(): boolean {
@@ -380,7 +540,8 @@ export class AuthService {
 
   logout(): Observable<void> {
     const token = this.token;
-    // Drop local access immediately, even if the user reloads during logout.
+    if (token && !this.activeToken()) return of(void 0);
+    // Drop local access immediately in this tab only, even if the user reloads during logout.
     this.clearUserData();
     void this.router.navigate(['/login'], { replaceUrl: true });
     if (!token) return of(void 0);
@@ -411,16 +572,13 @@ export class AuthService {
     sessionStorage.removeItem('npark_active_entry_request_v1');
     sessionStorage.removeItem('npark_unresolved_entry_submission_v1');
     sessionStorage.removeItem('npark_entry_print_recovery_v1');
-    for (const store of [sessionStorage, localStorage]) {
-      store.removeItem(TOKEN_KEY);
-      store.removeItem(USER_KEY);
-    }
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(USER_KEY);
   }
 
   private notifyChange(): void {
-    const revision = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    const revision = this.createId();
     sessionStorage.setItem(SESSION_KEY, revision);
-    localStorage.setItem(SESSION_KEY, revision);
     this.version++;
     this.changed.next();
   }
@@ -428,18 +586,6 @@ export class AuthService {
   clearUserData(): void {
     this.removeCredentials();
     this.notifyChange();
-  }
-
-  syncOtherTab(): boolean {
-    const revision = localStorage.getItem(SESSION_KEY);
-    if (revision === sessionStorage.getItem(SESSION_KEY)) return false;
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(USER_KEY);
-    if (revision) sessionStorage.setItem(SESSION_KEY, revision);
-    else sessionStorage.removeItem(SESSION_KEY);
-    this.version++;
-    this.changed.next();
-    return true;
   }
 
   get isSupervisor(): boolean {

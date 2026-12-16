@@ -27,6 +27,7 @@ const statuses: Record<string, [string, string]> = {
   selector: 'app-gate-balance',
   imports: [DecimalPipe, RouterLink],
   templateUrl: './gate-balance.html',
+  styleUrl: './gate-balance.css',
 })
 export class GateBalance implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);

@@ -35,4 +35,12 @@ export class TicketsTableBlockComponent {
     return Math.max(1, Math.ceil(this.tickets.length / this.pageSize));
   }
 
+  get rangeStart(): number {
+    return this.tickets.length ? (this.page - 1) * this.pageSize + 1 : 0;
+  }
+
+  get rangeEnd(): number {
+    return this.tickets.length ? Math.min(this.page * this.pageSize, this.tickets.length) : 0;
+  }
+
 }

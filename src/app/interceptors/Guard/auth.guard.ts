@@ -11,7 +11,16 @@ export const authGuard: CanActivateFn = (route, state) => {
   const lang = inject(LanguageService);
 
   if (!auth.isLoggedIn()) {
-    router.navigate(['/login'], { queryParams: { returnUrl: state.url } });
+    if (auth.consumeDuplicatedSessionNotice()) {
+      router.navigate(['/login'], {
+        replaceUrl: true,
+        queryParams: { duplicatedSession: 'true' },
+      });
+      return false;
+    }
+    const token = auth.token;
+    if (token) auth.expireSession(token, state.url);
+    else router.navigate(['/login'], { queryParams: { returnUrl: state.url } });
     return false;
   }
 

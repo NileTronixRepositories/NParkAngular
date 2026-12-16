@@ -1,58 +1,125 @@
-<section class="card shadow-sm tickets-card">
+<section class="card h-100 shadow-soft tickets-card">
   <header class="card-header d-flex align-items-center justify-content-between gap-2">
-    <h2 class="h6 fw-bold mb-0">{{ t('ticket_number') }} · {{ tickets.length }}</h2>
-    <span class="badge text-bg-light" dir="ltr">{{ today | date: 'dd/MM/yyyy' }}</span>
+    <div class="d-flex align-items-center gap-2 min-w-0">
+      <span class="card-header-icon" aria-hidden="true">
+        <i class="fa-solid fa-receipt"></i>
+      </span>
+      <h2 class="tickets-title mb-0 text-truncate">
+        <span>{{ t('ticket_number') }}</span>
+        <span class="tickets-count-pill mono">{{ tickets.length }}</span>
+      </h2>
+    </div>
+    <span class="date-pill flex-shrink-0">
+      <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+      <span class="mono" dir="ltr">{{ today | date: 'dd/MM/yyyy' }}</span>
+    </span>
   </header>
-  <div class="tickets-list">
-    @if (loading) {
-      <div class="text-center p-4">
-        <span class="spinner-border spinner-border-sm" role="status"></span>
-      </div>
-    } @else {
-      @for (ticket of pageItems; track ticket.id) {
-        <button type="button" class="ticket-list-row" (click)="ticketSelected.emit(ticket)">
-          <span class="d-flex justify-content-between gap-2">
-            <strong class="text-truncate">{{ ticket.ticketNumber || ticket.id }}</strong>
-            <span class="text-nowrap"
-              >{{ ticket.price | number: '1.0-2' }} {{ t('currency') }}</span
-            >
-          </span>
-          <span class="d-flex align-items-center gap-2 text-body-secondary">
-            <time>{{ ticket.time | date: 'HH:mm' }}</time>
-            <bdi class="text-truncate">{{
-              ticket.plateNumber || ticket.plate || ticket.cardNumber || '—'
-            }}</bdi>
-            <span class="ms-auto" [class.text-success]="ticket.isCollectedByCashier">
-              {{
-                t(ticket.isCollectedByCashier ? 'cashier_collected_short' : 'cashier_collected_no')
-              }}
+
+  <div class="card-body p-0 d-flex flex-column">
+    <div class="tickets-list">
+      @if (loading) {
+        <div class="tickets-state-box">
+          <span class="spinner-border spinner-border-sm text-navy" role="status"></span>
+        </div>
+      } @else {
+        @for (ticket of pageItems; track ticket.id) {
+          <button type="button" class="ticket-list-row" (click)="ticketSelected.emit(ticket)">
+            <span class="ticket-row-top">
+              <span class="ticket-code-group min-w-0">
+                <span class="ticket-code-icon" aria-hidden="true">
+                  <i class="fa-solid fa-ticket"></i>
+                </span>
+                <strong class="ticket-code mono text-truncate">
+                  {{ ticket.ticketNumber || ticket.id }}
+                </strong>
+              </span>
+              <span class="ticket-fee-pill mono" dir="ltr">
+                {{ ticket.price ?? 0 | number: '1.0-2' }} {{ t('currency') }}
+              </span>
             </span>
-          </span>
-        </button>
-      } @empty {
-        <p class="text-center text-body-secondary p-4 mb-0">{{ t('no_tickets') }}</p>
+
+            <span class="ticket-row-meta">
+              <span class="time-chip mono" dir="ltr">
+                <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                <time>{{ ticket.time | date: 'HH:mm' }}</time>
+              </span>
+
+              @if (ticket.plateNumber || ticket.plate || ticket.cardNumber) {
+                <span class="vehicle-chip">
+                  <i
+                    class="fa-solid"
+                    [class.fa-car]="ticket.plateNumber || ticket.plate"
+                    [class.fa-id-card]="!(ticket.plateNumber || ticket.plate)"
+                    aria-hidden="true"
+                  ></i>
+                  <bdi class="text-truncate">{{
+                    ticket.plateNumber || ticket.plate || ticket.cardNumber
+                  }}</bdi>
+                </span>
+              }
+
+              <span
+                class="collection-badge ms-auto"
+                [class.collection-badge--collected]="ticket.isCollectedByCashier"
+                [class.collection-badge--pending]="!ticket.isCollectedByCashier"
+              >
+                <i
+                  class="fa-solid"
+                  [class.fa-check]="ticket.isCollectedByCashier"
+                  [class.fa-clock]="!ticket.isCollectedByCashier"
+                  aria-hidden="true"
+                ></i>
+                <span>
+                  {{
+                    t(
+                      ticket.isCollectedByCashier
+                        ? 'cashier_collected_short'
+                        : 'cashier_collected_no'
+                    )
+                  }}
+                </span>
+              </span>
+            </span>
+          </button>
+        } @empty {
+          <div class="tickets-state-box">
+            <span class="empty-state-icon" aria-hidden="true">
+              <i class="fa-solid fa-inbox"></i>
+            </span>
+            <p class="empty-state-text mb-0">{{ t('no_tickets') }}</p>
+          </div>
+        }
       }
-    }
-  </div>
-  @if (pagesCount > 1) {
-    <footer class="card-footer d-flex justify-content-center gap-3 align-items-center">
-      <button
-        type="button"
-        class="btn btn-outline-secondary btn-sm"
-        [disabled]="page <= 1"
-        (click)="page = page - 1"
-      >
-        {{ t('prev') }}
-      </button>
-      <span dir="ltr">{{ page }} / {{ pagesCount }}</span>
-      <button
-        type="button"
-        class="btn btn-outline-secondary btn-sm"
-        [disabled]="page >= pagesCount"
-        (click)="page = page + 1"
-      >
-        {{ t('next') }}
-      </button>
+    </div>
+
+    <footer class="tickets-card-footer">
+      <span class="footer-range">
+        <span class="mono" dir="ltr">{{ rangeStart }}–{{ rangeEnd }}</span>
+        <span>{{ t('of') }}</span>
+        <span class="mono">{{ tickets.length }}</span>
+      </span>
+
+      <div class="footer-pager" dir="ltr">
+        <button
+          type="button"
+          class="footer-page-btn"
+          [disabled]="page <= 1"
+          [attr.aria-label]="t('prev')"
+          (click)="page = page - 1"
+        >
+          <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+        </button>
+        <span class="footer-page-count mono">{{ page }} / {{ pagesCount }}</span>
+        <button
+          type="button"
+          class="footer-page-btn"
+          [disabled]="page >= pagesCount"
+          [attr.aria-label]="t('next')"
+          (click)="page = page + 1"
+        >
+          <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+        </button>
+      </div>
     </footer>
-  }
+  </div>
 </section>

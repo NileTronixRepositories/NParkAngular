@@ -1,0 +1,1 @@
+var r=(i=>(i[i.Entrance=1]="Entrance",i[i.Subscription=2]="Subscription",i[i.Exit=3]="Exit",i))(r||{});function t(n){if(n==null||n==="")return null;if(typeof n=="number")return n===1||n===2||n===3?n:null;let e=String(n).trim().toLowerCase();return e==="1"||e==="entrance"?1:e==="2"||e==="subscription"?2:e==="3"||e==="exit"?3:null}export{r as a,t as b};

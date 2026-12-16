@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { GateOperationService } from './gate-operation.service';
 import { GateOperationStoreService } from './gate-operation-store.service';
+import { DashboardHubService } from '../OverView/dashboard-hub.service';
 import {
   PendingExitRequest,
   isCompletedExitOperation,
@@ -446,5 +447,49 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     expect(exitOp.operationType).toBe('Exit');
     expect(exitOp.status).toBe('Completed');
     expect(isCompletedExitOperation(exitOp)).toBeTrue();
+  });
+
+  it('scopes active gate operations to tab sessionStorage and ignores cross-gate SignalR updates', () => {
+    sessionStorage.clear();
+    localStorage.clear();
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const gate1Token =
+      'test.' + btoa(JSON.stringify({ userId: 'exit-cashier-1', gateId: 'gate-exit-1', exp })) + '.sig';
+    sessionStorage.setItem('auth_token', gate1Token);
+    sessionStorage.setItem(
+      'auth_user',
+      JSON.stringify({ role: 'ExitCashier', gateId: 'gate-exit-1', gateDevicePeripheral: { gateType: 2, gateNumber: 1 } }),
+    );
+
+    const store = TestBed.inject(GateOperationStoreService);
+    const hub = TestBed.inject(DashboardHubService) as any;
+
+    const otherGateOp = normalizeGateOperationResponse({
+      operationId: 'op-other-gate',
+      ticketId: 't-other',
+      gateId: 'gate-exit-2',
+      operationType: 'Exit',
+      status: 'Published',
+    });
+    const ownGateOp = normalizeGateOperationResponse({
+      operationId: 'op-own-gate',
+      ticketId: 't-own',
+      gateId: 'gate-exit-1',
+      operationType: 'Exit',
+      status: 'Published',
+    });
+
+    hub.gateOperationStatusChangedSubject.next(otherGateOp);
+    expect(store.getById('op-other-gate')).toBeUndefined();
+
+    hub.gateOperationStatusChangedSubject.next(ownGateOp);
+    expect(store.getById('op-own-gate')?.gateId).toBe('gate-exit-1');
+    expect(localStorage.getItem('npark_active_gate_operations_v2')).toBeNull();
+    expect(
+      sessionStorage.getItem('npark_active_gate_operations_v2:gate-exit-1:exit-cashier-1'),
+    ).toContain('op-own-gate');
+
+    sessionStorage.clear();
+    localStorage.clear();
   });
 });

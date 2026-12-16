@@ -6,27 +6,11 @@ export enum GateType {
 export interface LoginRequest {
   userName: string;
   password: string;
-  gateType: GateType;
-  gateNumber: number;
 }
 
-export interface LoginFirstTimeRequest {
-  userName: string;
-  password: string;
-  newPassword: string;
-  gateType: GateType;
-  gateNumber: number;
-}
-export interface LoginFirstTimeCommand {
-  userName: string;
-  password: string;
+export interface LoginFirstTimeCommand extends LoginRequest {
   newPassword: string;
   confirmedPassword: string;
-}
-export interface LoginResponse {
-  token: string;
-  roleName: string;
-  gateDevicePeripheral?: GateDevicePeripheral | null;
 }
 
 export interface GateDevicePeripheral {
@@ -39,12 +23,6 @@ export interface GateDevicePeripheral {
   gateType: GateType;
 }
 
-export interface LoginResponse {
-  token: string;
-  roleName: string;
-  permissions?: string[];
-  gateDevicePeripheral?: GateDevicePeripheral | null;
-}
 export interface GateDto {
   gateId: string; // Guid as string
   gateName: string;
@@ -55,4 +33,5 @@ export interface AuthResponse {
   roleName: string;
   permissions: string[];
   gateDevicePeripheral?: GateDevicePeripheral | null;
+  gateId?: string | number | null;
 }

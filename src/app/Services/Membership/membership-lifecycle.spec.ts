@@ -211,8 +211,8 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     const claims: Record<string, unknown> = { role, permission: permissions };
     if (sub) claims['sub'] = sub;
     if (gateId) claims['gateId'] = gateId;
-    localStorage.setItem('auth_token', createFakeJwt(claims));
-    localStorage.setItem('auth_user', JSON.stringify({ role, permissions, gateId }));
+    sessionStorage.setItem('auth_token', createFakeJwt(claims));
+    sessionStorage.setItem('auth_user', JSON.stringify({ role, permissions, gateId }));
   }
 
   beforeEach(() => {

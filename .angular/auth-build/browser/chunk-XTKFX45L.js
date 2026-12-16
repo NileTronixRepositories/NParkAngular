@@ -1,0 +1,1 @@
+import{a as c}from"./chunk-O7NIZPXG.js";import{hb as t,qb as n,yd as a}from"./chunk-TBK37J6R.js";var o=class e{constructor(i,r){this.lang=i;this.dict=r}transform(i){return this.lang.translate(this.dict,i)}static \u0275fac=function(r){return new(r||e)(t(a,16),t(c,16))};static \u0275pipe=n({name:"t",type:e,pure:!1})};export{o as a};

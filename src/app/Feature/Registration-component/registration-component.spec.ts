@@ -80,8 +80,8 @@ describe('RegistrationComponent (FE-01 Reactive Form Submission State)', () => {
       sub: 'admin-1',
       permission: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
     });
-    localStorage.setItem('auth_token', token);
-    localStorage.setItem(
+    sessionStorage.setItem('auth_token', token);
+    sessionStorage.setItem(
       'auth_user',
       JSON.stringify({
         role: 'Admin',

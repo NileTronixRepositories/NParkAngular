@@ -1,13 +1,22 @@
 @for (group of view().groups; track group.id) {
   @let open = !!matches() || expanded().has(group.id);
   <div class="pricing-group">
-    <button type="button" class="btn btn-light border d-flex align-items-center gap-2 fw-semibold pricing-group__header"
-      [attr.aria-expanded]="open" (click)="toggle(group.id)">
-      <i class="bi" [class]="open ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true"></i>
-      <bdi>{{ group.name }}</bdi>
-      <span class="badge text-bg-secondary">{{ group.rows.length }}</span>
+    <button
+      type="button"
+      class="pricing-group__header"
+      [class.is-open]="open"
+      [attr.aria-expanded]="open"
+      (click)="toggle(group.id)"
+    >
+      <span class="pricing-group__chevron" aria-hidden="true">
+        <i class="bi" [class]="open ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
+      </span>
+      <bdi class="pricing-group__name">{{ group.name }}</bdi>
+      <span class="pricing-group__count">{{ group.rows.length }}</span>
       @if (!open && selectedParent()?.id === group.id) {
-        <bdi class="text-primary ms-auto small">{{ catalog().byId.get(selectedId() ?? '')?.name }}</bdi>
+        <bdi class="pricing-group__selected-chip ms-auto">
+          {{ catalog().byId.get(selectedId() ?? '')?.name }}
+        </bdi>
       }
     </button>
     @if (open) {
@@ -24,17 +33,38 @@
 <ng-template #choices let-rows>
   <div class="choices">
     @for (row of rows; track row.id) {
-      <div class="d-flex gap-1">
-        <button type="button" class="btn btn-sm btn-outline-primary flex-fill"
-          [disabled]="disabled()" [class.active]="row.id === selectedId()"
-          [attr.aria-pressed]="row.id === selectedId()" (click)="selected.emit(row.id)">
-          <bdi class="d-block fw-semibold">{{ row.name }}</bdi>
-          <bdi>{{ row.amount }}</bdi>
-          @if (row.duration) { · {{ row.duration }} }
+      @let isSelected = row.id === selectedId();
+      <div class="pricing-choice-row">
+        <button
+          type="button"
+          class="pricing-tile"
+          [disabled]="disabled()"
+          [class.active]="isSelected"
+          [attr.aria-pressed]="isSelected"
+          (click)="selected.emit(row.id)"
+        >
+          <span class="pricing-tile__top">
+            <bdi class="pricing-tile__name">{{ row.name }}</bdi>
+            <span class="pricing-tile__check" aria-hidden="true">
+              <i class="bi" [class]="isSelected ? 'bi-check-circle-fill' : 'bi-circle'"></i>
+            </span>
+          </span>
+          <span class="pricing-tile__meta">
+            <bdi class="pricing-tile__amount">{{ row.amount }}</bdi>
+            @if (row.duration) {
+              <span class="pricing-tile__duration">· {{ row.duration }}</span>
+            }
+          </span>
         </button>
         @if (addLabel()) {
-          <button type="button" class="btn btn-outline-success" [disabled]="disabled()"
-            [attr.aria-label]="addLabel() + ' ' + row.label" [title]="addLabel()" (click)="added.emit(row.id)">
+          <button
+            type="button"
+            class="pricing-add-btn"
+            [disabled]="disabled()"
+            [attr.aria-label]="addLabel() + ' ' + row.label"
+            [title]="addLabel()"
+            (click)="added.emit(row.id)"
+          >
             <i class="bi bi-plus-lg" aria-hidden="true"></i>
           </button>
         }
