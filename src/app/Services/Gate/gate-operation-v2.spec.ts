@@ -41,6 +41,19 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     httpMock.verify();
   });
 
+  it('recovers by client UUID without POST and preserves the decimal command and separate ACK', () => {
+    ticketCoreSvc.getEntryRequestByClientRequestId('client').subscribe(res => {
+      expect(res.commandId).toBe('9007199254740993');
+      expect(res.ticketIssued).toBeFalse();
+      expect(res.paymentConfirmed).toBeTrue();
+    });
+    const read = httpMock.expectOne(r => r.url.endsWith('/EntryRequests/by-client-request/client'));
+    expect(read.request.method).toBe('GET');
+    expect(read.request.body).toBeNull();
+    read.flush({ status: 'Acknowledged', commandId: '9007199254740993', paymentConfirmed: true,
+      ticketIssued: false, entryRequestId: 'entry', entryStatus: 'Acknowledged' });
+  });
+
   it('preserves 64-bit commandId as string and normalizes all operation fields', () => {
     const op = normalizeGateOperationResponse({
       operationId: 'op-1',

@@ -31,7 +31,6 @@ export type LprMembershipStatus = 'idle' | 'checking' | 'subscriber' | 'non-subs
 })
 export class IssueTicketBlockComponent {
   @Input({ required: true }) t!: (key: string) => string;
-  @Input() isRTL = false;
 
   @Input() cardNumber: string = '';
   @Input() cardSummary: ParkingCardSummaryDto | null = null;
@@ -47,7 +46,6 @@ export class IssueTicketBlockComponent {
   @Input() operationalConfigStatus: OperationalConfigStatus = 'Loading';
   @Input() operationalConfigError: string | null = null;
   @Input() operationalConfigErrorKind: OperationalConfigErrorKind | null = null;
-  @Input() entrancePaymentConfirmed = false;
   @Input() hasVehicleImages = false;
   @Input() showMissingLprVehicleHint = false;
 
@@ -59,8 +57,6 @@ export class IssueTicketBlockComponent {
   @Input() lastIssuedVehicleNumber: string | null = null;
   @Input() lastIssuedPrice: number | null = null;
   @Input() lastIssuedCreatedAt: string | null = null;
-  @Input() lastIssuedCollected: boolean = false;
-  @Input() cashierConfirming: boolean = false;
 
   // PR #10 ACK-based Entry Request inputs
   @Input() activeEntryRequest: EntryRequestResponse | null = null;
@@ -84,17 +80,14 @@ export class IssueTicketBlockComponent {
   @Input() automaticEntryFailureMessage: string | null = null;
 
   @Output() createTicketClicked = new EventEmitter<void>();
-  @Output() confirmCashierClicked = new EventEmitter<void>();
   @Output() clearCardSummaryClicked = new EventEmitter<Event>();
   @Output() selectedPricingSchemaIdChange = new EventEmitter<string>();
-  @Output() entrancePaymentConfirmedChange = new EventEmitter<boolean>();
   @Output() retryOperationalConfigClicked = new EventEmitter<void>();
   @Output() reauthenticateOperationalConfigClicked = new EventEmitter<void>();
   @Output() retryPricingSchemasClicked = new EventEmitter<void>();
   @Output() retryEntryRequestClicked = new EventEmitter<void>();
   @Output() refreshEntryRequestClicked = new EventEmitter<void>();
   @Output() retryTransportSubmitClicked = new EventEmitter<void>();
-  @Output() confirmUnresolvedSubmissionClicked = new EventEmitter<void>();
   @Output() retryRecoveryClicked = new EventEmitter<void>();
   @Output() reopenUnresolvedPaidClicked = new EventEmitter<void>();
   @Output() reprintIssuedTicketClicked = new EventEmitter<void>();
@@ -232,10 +225,6 @@ export class IssueTicketBlockComponent {
     return this.showMissingLprVehicleHint && !this.cardSummary;
   }
 
-  qrDataUrl(text: string): string {
-    return `data:text/plain,${encodeURIComponent(text ?? '')}`;
-  }
-
   get isOperationalConfigLoading(): boolean {
     return this.operationalConfigStatus === 'Loading';
   }
@@ -290,11 +279,6 @@ export class IssueTicketBlockComponent {
     this.createTicketClicked.emit();
   }
 
-  onConfirmCashier(): void {
-    if (!this.lastIssuedTicketId || this.lastIssuedCollected || this.cashierConfirming) return;
-    this.confirmCashierClicked.emit();
-  }
-
   onClearCardSummary(event: Event): void {
     this.clearCardSummaryClicked.emit(event);
   }
@@ -303,7 +287,5 @@ export class IssueTicketBlockComponent {
     if (this.pricingCatalog?.byId.has(value)) this.selectedPricingSchemaIdChange.emit(value);
   }
 
-  onEntrancePaymentConfirmedChange(checked: boolean): void {
-    this.entrancePaymentConfirmedChange.emit(checked);
-  }
+
 }

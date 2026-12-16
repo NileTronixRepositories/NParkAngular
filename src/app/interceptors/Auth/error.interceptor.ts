@@ -13,11 +13,13 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const toastService = inject(ToastServices);
   const isLoginRequest =
     req.url.includes('/api/auth/login') || req.url.includes('/api/auth/loginfirsttime');
+  const session = authService.token;
   const skipToast = req.context.get(SKIP_ERROR_TOAST);
 
   return next(req).pipe(
     catchError((error: HttpErrorResponse) => {
-      if (error.status === 401 && !isLoginRequest) {
+      if (error.status === 401 && !isLoginRequest && !req.url.endsWith('/auth/Logout') &&
+          authService.token === session) {
         authService.clearUserData();
 
         router.navigate(['/login'], {

@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 
 import { AuthService } from '../../Services/Auth/auth-service';
 import { LanguageService } from '../../Services/i18n/language-service';
@@ -19,7 +19,6 @@ export class HeaderComponent {
 
   public lang = inject(LanguageService);
   private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
 
   get langLabel(): string {
     return this.lang.current === 'ar' ? 'AR' : 'EN';
@@ -51,14 +50,6 @@ export class HeaderComponent {
   }
 
   logout(): void {
-    this.auth.logout().subscribe({
-      next: () => this.finishLogout(),
-      error: () => this.finishLogout(),
-    });
-  }
-
-  private finishLogout(): void {
-    this.auth.clearUserData();
-    this.router.navigate(['/login']);
+    this.auth.logout().subscribe();
   }
 }

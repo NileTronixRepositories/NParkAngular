@@ -167,15 +167,7 @@ export class SidebarComponent implements OnDestroy {
   }
 
   logout(): void {
-    this.auth.logout().subscribe({
-      next: () => this.finishLogout(),
-      error: () => this.finishLogout(),
-    });
-  }
-
-  private finishLogout(): void {
-    this.auth.clearUserData();
-    this.router.navigate(['/login']);
+    this.auth.logout().subscribe();
   }
 
   @HostListener('document:click', ['$event'])

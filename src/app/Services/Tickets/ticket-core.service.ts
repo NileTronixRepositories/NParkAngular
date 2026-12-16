@@ -160,67 +160,48 @@ export class TicketCoreService {
   }
 
   addTicketV2(body: FormData): Observable<HttpResponse<EntryRequestResponse>> {
-    return this.http
-      .post<any>(this.endpoint('AddTicketV2'), body, { observe: 'response' })
-      .pipe(
-        map(
-          (res) =>
-            new HttpResponse<EntryRequestResponse>({
-              body: normalizeEntryRequestResponse(res.body),
-              headers: res.headers,
-              status: res.status,
-              statusText: res.statusText,
-              url: res.url ?? undefined,
-            }),
-        ),
-        catchError((err) => {
-          this.logError('POST /Ticket/AddTicketV2', err);
-          return throwError(() => err);
-        }),
-      );
+    return this.postEntry('AddTicketV2', body);
+  }
+
+  getEntryRequestByClientRequestId(id: string): Observable<EntryRequestResponse> {
+    return this.readEntry('by-client-request/' + encodeURIComponent(id));
   }
 
   getEntryRequest(entryRequestId: string): Observable<EntryRequestResponse> {
-    return this.http
-      .get<any>(this.endpoint(`EntryRequests/${encodeURIComponent(entryRequestId)}`))
-      .pipe(
-        map((res) => normalizeEntryRequestResponse(res)),
-        catchError((err) => {
-          this.logError(`GET /Ticket/EntryRequests/${entryRequestId}`, err);
-          return throwError(() => err);
-        }),
-      );
+    return this.readEntry(encodeURIComponent(entryRequestId));
+  }
+
+  private normalizeEntry(raw: any): EntryRequestResponse {
+    const body = raw?.data ?? raw?.Data ?? raw;
+    if (!(body?.entryRequestId ?? body?.EntryRequestId) ||
+        (body.status ?? body.Status) == null || (body.entryStatus ?? body.EntryStatus) == null) {
+      throw new Error('Missing authoritative entry status');
+    }
+    return normalizeEntryRequestResponse(body);
+  }
+
+  private readEntry(path: string): Observable<EntryRequestResponse> {
+    return this.http.get<unknown>(this.endpoint('EntryRequests/' + path), {
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+      timeout: 10000,
+    }).pipe(map(res => this.normalizeEntry(res)));
   }
 
   retryEntryRequest(
     entryRequestId: string,
     attemptRequestId: string,
   ): Observable<HttpResponse<EntryRequestResponse>> {
-    const payload: RetryEntryAttemptRequest = {
+    return this.postEntry(`EntryRequests/${encodeURIComponent(entryRequestId)}/Attempts`, {
       attemptRequestId: attemptRequestId.trim() || generateGateRequestId(),
-    };
-    return this.http
-      .post<any>(
-        this.endpoint(`EntryRequests/${encodeURIComponent(entryRequestId)}/Attempts`),
-        payload,
-        { observe: 'response' },
-      )
-      .pipe(
-        map(
-          (res) =>
-            new HttpResponse<EntryRequestResponse>({
-              body: normalizeEntryRequestResponse(res.body),
-              headers: res.headers,
-              status: res.status,
-              statusText: res.statusText,
-              url: res.url ?? undefined,
-            }),
-        ),
-        catchError((err) => {
-          this.logError(`POST /Ticket/EntryRequests/${entryRequestId}/Attempts`, err);
-          return throwError(() => err);
-        }),
-      );
+    });
+  }
+
+  private postEntry(path: string, body: FormData | RetryEntryAttemptRequest) {
+    return this.http.post<unknown>(this.endpoint(path), body, {
+      observe: 'response',
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+      timeout: 60000,
+    }).pipe(map(res => res.clone({ body: this.normalizeEntry(res.body) })));
   }
 
   collect(id: number | string, expectedBasePrice?: number): Observable<boolean> {

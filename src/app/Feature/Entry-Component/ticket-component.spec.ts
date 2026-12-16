@@ -14,10 +14,12 @@ import { TicketComponent } from './ticket-component';
 describe('TicketComponent camera entry', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   afterEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it('checks the raw camera plate once and waits for confirmed issuance after ACK', async () => {
@@ -34,7 +36,7 @@ describe('TicketComponent camera entry', () => {
           provide: AuthService,
           useValue: {
             role: 'EntranceCashier',
-            userName: 'cashier-1',
+            userId: 'cashier-id', userName: 'cashier-1',
             isLoggedIn: () => true,
             getGateId: () => 'gate-1',
             getGateData: () => ({ gateNumber: 1, gateType: 1 }),
@@ -62,7 +64,9 @@ describe('TicketComponent camera entry', () => {
     const component = fixture.componentInstance;
     fixture.detectChanges();
     http.expectOne((r) => r.url.endsWith('/Gate/operations')).flush([]);
-    http.match((r) => r.url.endsWith('/Gate/GetAll')).forEach((request) => request.flush([]));
+    http.expectNone(r => r.url.endsWith('/Gate/GetAll'));
+    http.expectOne(r => r.url.endsWith('/Finance/gate-outstanding-balance')).flush(null,
+      { status: 503, statusText: 'Unavailable' });
     const flushTickets = () =>
       http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
     flushTickets();
@@ -132,6 +136,8 @@ describe('TicketComponent camera entry', () => {
     expect(success).toHaveBeenCalledTimes(1);
     detect();
     // Any duplicate POST, manual gate command or extra membership lookup fails verification.
+    http.match(r => r.url.endsWith('/Finance/gate-outstanding-balance')).forEach(req =>
+      req.flush(null, { status: 503, statusText: 'Unavailable' }));
     http.verify();
   });
 
@@ -149,7 +155,7 @@ describe('TicketComponent camera entry', () => {
           provide: AuthService,
           useValue: {
             role: 'EntranceCashier',
-            userName: 'cashier-1',
+            userId: 'cashier-id', userName: 'cashier-1',
             isLoggedIn: () => true,
             getGateId: () => activeGate,
             getGateData: () => ({ gateNumber: 1, gateType: 1 }),
@@ -178,7 +184,9 @@ describe('TicketComponent camera entry', () => {
     fixture.detectChanges();
 
     http.expectOne((r) => r.url.endsWith('/Gate/operations')).flush([]);
-    http.match((r) => r.url.endsWith('/Gate/GetAll')).forEach((r) => r.flush([]));
+    http.expectNone(r => r.url.endsWith('/Gate/GetAll'));
+    http.expectOne(r => r.url.endsWith('/Finance/gate-outstanding-balance')).flush(null,
+      { status: 503, statusText: 'Unavailable' });
     http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
     http.expectOne((r) => r.url.endsWith('/Gate/gate-1/connection-info')).flush({
       lprIp: null,
@@ -211,7 +219,6 @@ describe('TicketComponent camera entry', () => {
 
     // Expand parent categories locally -> ZERO HTTP requests and NO payment confirmation mutation (T23/T35)
     component.onPricingSchemaSelected('leaf-civ-car');
-    component.onEntrancePaymentConfirmedChange(true);
     fixture.detectChanges();
     const headers = Array.from(
       fixture.nativeElement.querySelectorAll('app-pricing-tree button[aria-expanded]'),
@@ -219,16 +226,15 @@ describe('TicketComponent camera entry', () => {
     expect(headers.length).toBe(2);
     headers[1].click();
     fixture.detectChanges();
-    expect(component.entrancePaymentConfirmed).toBeTrue();
+    expect(component.selectedPricingSchemaId).toBe('leaf-civ-car');
     http.expectNone(() => true);
 
     // Selecting another leaf resets confirmation (T28)
     await component.onPricingSchemaSelected('leaf-mil-car');
     expect(component.selectedPricingSchemaId).toBe('leaf-mil-car');
-    expect(component.entrancePaymentConfirmed).toBeFalse();
+    http.expectNone(r => r.url.endsWith('/AddTicketV2'));
 
     // Refresh with changed price resets confirmation (T29)
-    component.onEntrancePaymentConfirmedChange(true);
     component.retryPricingSchemasLoad();
     http
       .expectOne((r) => r.urlWithParams.endsWith('/enter-price-schema-for-selection?view=tree'))
@@ -243,7 +249,7 @@ describe('TicketComponent camera entry', () => {
         ],
         standaloneSchemes: [],
       });
-    expect(component.entrancePaymentConfirmed).toBeFalse();
+    http.expectNone(r => r.url.endsWith('/AddTicketV2'));
     expect(component.selectedPricingSchemaId).toBe('leaf-mil-car');
 
     // Refresh where selected leaf disappeared clears selection (T30) & empty tree does not loop (T31)
@@ -322,7 +328,8 @@ describe('TicketComponent camera entry', () => {
     );
     http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
 
-    fixture.destroy();
+    http.match(r => r.url.endsWith('/Finance/gate-outstanding-balance')).forEach(req =>
+      req.flush(null, { status: 503, statusText: 'Unavailable' }));
     http.verify();
   });
 });

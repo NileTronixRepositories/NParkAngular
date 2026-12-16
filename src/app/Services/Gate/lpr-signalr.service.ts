@@ -59,6 +59,7 @@ export class LprSignalRService {
       .withAutomaticReconnect()
       .build();
 
+    const connection = this.conn;
     this.registerHandlers();
 
     this.startPromise = this.conn
@@ -68,7 +69,7 @@ export class LprSignalRService {
         throw err;
       })
       .finally(() => {
-        this.startPromise = undefined;
+        if (this.conn === connection) this.startPromise = undefined;
       });
 
     return this.startPromise;
@@ -77,8 +78,12 @@ export class LprSignalRService {
   async stop(): Promise<void> {
     if (!this.conn) return;
 
-    await this.conn.stop();
+    const connection = this.conn;
     this.conn = undefined;
+    this.startPromise = undefined;
+    connection.off('lprVehicleDetected');
+    connection.off('mqttCaptureDetected');
+    await connection.stop();
   }
 
   private registerHandlers(): void {

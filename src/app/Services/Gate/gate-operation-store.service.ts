@@ -21,6 +21,7 @@ import {
   isUnresolvedGateOperationStatus,
   shouldAcceptIncomingOperationState,
 } from '../../Domain/Gate/gate-operation.models';
+import { AuthService } from '../Auth/auth-service';
 import { DashboardHubService } from '../OverView/dashboard-hub.service';
 import { GateOperationService } from './gate-operation.service';
 
@@ -29,6 +30,13 @@ const PENDING_EXIT_REQUEST_STORAGE_KEY = 'npark_pending_exit_request_v1';
 
 @Injectable({ providedIn: 'root' })
 export class GateOperationStoreService implements OnDestroy {
+  private readonly auth = inject(AuthService);
+
+  private get storageKey(): string {
+    if (this.auth.getGateData()?.gateType !== 1) return STORAGE_KEY;
+    return `${STORAGE_KEY}:${this.auth.getGateId() ?? ''}:${this.auth.userId ?? ''}`;
+  }
+
   private readonly api = inject(GateOperationService);
   private readonly hub = inject(DashboardHubService);
 
@@ -149,6 +157,13 @@ export class GateOperationStoreService implements OnDestroy {
       sub.unsubscribe();
       this.pollingSubs.delete(operationId);
     }
+  }
+
+  resetSession(): void {
+    this.stopAllPolling();
+    this.operationsById.clear();
+    this.operationsSubject.next([]);
+    this.operationUpdatesSubject.next(null);
   }
 
   stopAllPolling(): void {
@@ -383,7 +398,7 @@ export class GateOperationStoreService implements OnDestroy {
 
   private readPersistedRefs(): PersistedGateOperationRef[] {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(this.storageKey);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
@@ -394,7 +409,7 @@ export class GateOperationStoreService implements OnDestroy {
 
   private writePersistedRefs(refs: PersistedGateOperationRef[]): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(refs));
+      localStorage.setItem(this.storageKey, JSON.stringify(refs));
     } catch {
       // Ignore storage quota errors
     }

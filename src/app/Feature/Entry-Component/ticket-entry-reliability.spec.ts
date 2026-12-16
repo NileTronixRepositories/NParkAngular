@@ -31,6 +31,7 @@ import { LocalPrintJobRequest } from '../../Services/Print/local-print.service';
 
 describe('Entry workflow reliability and recovery', () => {
   let fixture: ComponentFixture<TicketComponent>;
+  let sessionChanged$: Subject<void>;
   let scan$: Subject<ScanFileMessage>;
   let component: TicketComponent;
   let ticketsSvcSpy: jasmine.SpyObj<TicketsServices>;
@@ -42,7 +43,7 @@ describe('Entry workflow reliability and recovery', () => {
   let reconnected$: Subject<void>;
   let vehicleDetected$: Subject<LprVehicleDetectedEvent>;
   let currentGateId = 'gate-1';
-  let currentUserName = 'cashier-1';
+  let currentUserId = 'cashier-1';
   const detect = (vehicleNumber: string, gateId = currentGateId) =>
     vehicleDetected$.next({ gateId, vehicleNumber });
 
@@ -70,18 +71,20 @@ describe('Entry workflow reliability and recovery', () => {
     sessionStorage.clear();
     localStorage.clear();
     currentGateId = 'gate-1';
-    currentUserName = 'cashier-1';
+    currentUserId = 'cashier-1';
 
     opUpdates$ = new Subject<GateOperationResponse>();
     ticketAdded$ = new Subject<any>();
     reconnected$ = new Subject<void>();
     vehicleDetected$ = new Subject<LprVehicleDetectedEvent>();
+    sessionChanged$ = new Subject<void>();
     scan$ = new Subject<ScanFileMessage>();
 
     ticketsSvcSpy = jasmine.createSpyObj<TicketsServices>('TicketsServices', [
       'addTicket',
       'addTicketV2',
       'getEntryRequest',
+      'getEntryRequestByClientRequestId',
       'retryEntryRequest',
       'getTicketsForEntry',
       'getUncollectedEnterTickets',
@@ -89,6 +92,7 @@ describe('Entry workflow reliability and recovery', () => {
       'checkMembershipByCardNumber',
       'collectCashier',
     ]);
+    ticketsSvcSpy.getEntryRequestByClientRequestId.and.returnValue(new Subject<EntryRequestResponse>());
     ticketsSvcSpy.getTicketsForEntry.and.returnValue(of({ items: [], totalPrice: 0 }));
     ticketsSvcSpy.getUncollectedEnterTickets.and.returnValue(
       of({
@@ -162,10 +166,11 @@ describe('Entry workflow reliability and recovery', () => {
         {
           provide: AuthService,
           useValue: {
+            sessionChanged$,
             isLoggedIn: () => true,
             getGateId: () => currentGateId,
-            get userName() {
-              return currentUserName;
+            get userId() {
+              return currentUserId;
             },
             isSupervisor: false,
             getGateData: () => ({ gateNumber: 1, gateType: 1 }),
@@ -209,7 +214,10 @@ describe('Entry workflow reliability and recovery', () => {
         {
           provide: Registrationservice,
           useValue: {
-            getEntranceTree: () => of(indexPricingTree<EntranceLeaf>({ pricingSchemeType: 1, categories: [], standaloneSchemes: [{ id: 'schema-1', pricingSchemeType: 1, name: 'Standard', salary: 20 }] }, 1)),
+            getEntranceTree: () => of(indexPricingTree<EntranceLeaf>({ pricingSchemeType: 1, categories: [], standaloneSchemes: [
+              { id: 'schema-1', pricingSchemeType: 1, name: 'Standard', salary: 20 },
+              { id: 'free', pricingSchemeType: 1, name: 'Free', salary: 0 },
+            ] }, 1)),
           },
         },
         {
@@ -249,6 +257,187 @@ describe('Entry workflow reliability and recovery', () => {
     sessionStorage.clear();
   });
 
+  it('keeps typed and blurred visitors pending until explicit Exit Pricing issuance', fakeAsync(() => {
+    component.collectionPriceType = PriceType.Exit;
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: false }));
+    ticketsSvcSpy.addTicketV2.and.returnValue(of(new HttpResponse({ status: 202, body: makeEntryResponse() })));
+    component.onManualLprPlateChange('VIS');
+    component.onManualLprPlateChange('VIS123');
+    tick(700);
+    component.onManualLprPlateBlur();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
+    component.onPlateAction();
+    component.onPlateAction();
+    expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledTimes(1);
+    const sent = ticketsSvcSpy.addTicketV2.calls.first().args[0];
+    expect(sent.expectedBasePrice).toBeUndefined();
+    expect(sent.pricingSchemaId).toBeUndefined();
+    component.ngOnDestroy();
+  }));
+
+  it('never confirms the selected paid tariff from the plate button and reloads a changed quote', async () => {
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: false }));
+    ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({
+      status: 409, error: { errors: [{ code: 'BaseQuoteChanged' }] },
+    })));
+    component.onManualLprPlateChange('VIS123');
+    component.onPlateAction();
+    await component.onPricingSchemaSelected('schema-1');
+    component.onPlateAction();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
+    await component.createTicket();
+    expect(component.selectedPricingSchemaId).toBe('');
+    expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops invalid uploads without losing valid scans or leaking their previews', async () => {
+    const revoke = spyOn(URL, 'revokeObjectURL').and.callThrough();
+    for (const stationId of ['wrong', currentGateId, currentGateId]) {
+      scan$.next({ stationId, fileName: 'same.png', contentType: 'image/png', bytes: [1], scannedAtUtc: '' });
+    }
+    const file = new File(['a'], 'same.PNG');
+    await component.onVehicleImagesSelected([file, new File(['b'], 'bad.pdf'), file] as unknown as FileList);
+    expect(component.uploadedVehicleImages.length).toBe(3);
+    expect(toastSpy.warn).toHaveBeenCalledWith(component.t('invalid_vehicle_image'));
+    component.removeVehicleImage(2);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+    ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({ status: 0 })));
+    detect('SUB101');
+    const original = ticketsSvcSpy.addTicketV2.calls.first().args[0];
+    expect(original.scannerPhoto).toBe(component.uploadedVehicleImages[1].file);
+    expect(original.ticketsImages).toEqual([component.uploadedVehicleImages[0].file]);
+    component.removeVehicleImage(1);
+    component.retryTransportSubmit();
+    expect(ticketsSvcSpy.addTicketV2.calls.mostRecent().args[0]).toEqual(original);
+    component.ngOnDestroy();
+    expect(revoke).toHaveBeenCalledTimes(3);
+  });
+
+  it('rebounds from a transient 404 after refresh and restores original issued QR without reprinting', fakeAsync(() => {
+    const key = 'npark_entry_v2:gate-1::cashier-1';
+    sessionStorage.setItem(key, JSON.stringify({ kind: 'AddTicket', clientRequestId: 'original' }));
+    ticketsSvcSpy.getEntryRequestByClientRequestId.and.returnValues(
+      throwError(() => ({ status: 404 })), of(makeEntryResponse({ status: 'Acknowledged', entryStatus: 'Acknowledged' })),
+    );
+    ticketsSvcSpy.getEntryRequest.and.returnValue(of(makeEntryResponse({
+      status: 'Completed', entryStatus: 'Issued', ticketIssued: true, ticketId: 'ticket-1', qrCode: 'qr',
+    })));
+    component.recoverPersistedEntryRequest();
+    expect(component.entrySubmissionBlocked).toBeTrue();
+    tick(500);
+    expect(component.lastIssuedTicketId).toBeNull();
+    expect(sessionStorage.getItem(key)).toContain('req-100');
+    tick(1500);
+    expect(component.lastIssuedTicketId).toBe('ticket-1');
+    expect(component.currentIssuedQr).toBe('data:image/png;base64,AAAA');
+    expect(printSvcSpy.printHtmlJobsDetailed).not.toHaveBeenCalled();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(key)).toBeNull();
+    component.ngOnDestroy();
+  }));
+
+  it('retains only the original key after persistent 404s and refuses a new submission', fakeAsync(() => {
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true, cardNumber: '00017' }));
+    ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({ status: 0 })));
+    ticketsSvcSpy.getEntryRequestByClientRequestId.and.returnValue(throwError(() => ({ status: 404 })));
+    detect('SUB123');
+    tick(8000);
+    expect(ticketsSvcSpy.getEntryRequestByClientRequestId).toHaveBeenCalledTimes(4);
+    const stored = JSON.parse(sessionStorage.getItem('npark_entry_v2:gate-1::cashier-1')!);
+    expect(stored).toEqual({ kind: 'AddTicket', clientRequestId: ticketsSvcSpy.addTicketV2.calls.first().args[0].clientRequestId });
+    component.createTicket();
+    expect(component.entrySubmissionBlocked).toBeTrue();
+    expect(component.entryRecoveryError).toBeTruthy();
+    expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledTimes(1);
+    component.ngOnDestroy();
+  }));
+
+  for (const code of ['VehicleAlreadyInsideParking', 'Subscriber.AlreadyInsidePark',
+    'EntryResourceReserved', 'VisitorCardAlreadyInUse', 'EntryPaidRequestPending']) {
+    it('rejects ' + code + ' without a second POST or an unauthorized lookup', () => {
+      ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+      ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({ status: 409, error: { errors: [{ code }] } })));
+      detect('SUB123');
+      expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledTimes(1);
+      expect(ticketsSvcSpy.getEntryRequest).not.toHaveBeenCalled();
+      expect(toastSpy.error).toHaveBeenCalled();
+      expect(printSvcSpy.printHtmlJobsDetailed).not.toHaveBeenCalled();
+      expect(gateOpSvcSpy.openGate).not.toHaveBeenCalled();
+    });
+  }
+
+  it('requires explicit issuance for a free visitor even after a plate check', async () => {
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: false }));
+    ticketsSvcSpy.addTicketV2.and.returnValue(new Subject());
+    detect('VIS100');
+    await component.onPricingSchemaSelected('free');
+    component.onPlateAction();
+    expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
+    await component.createTicket();
+    expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({ isSubscriber: false, pricingSchemaId: 'free', expectedBasePrice: 0 }),
+    );
+  });
+
+  it('cancels the recovery read on logout and retains the original scoped key', () => {
+    const key = 'npark_entry_v2:gate-1::cashier-1';
+    const stored = JSON.stringify({ kind: 'AddTicket', clientRequestId: 'original' });
+    sessionStorage.setItem(key, stored);
+    const late = new Subject<EntryRequestResponse>();
+    ticketsSvcSpy.getEntryRequestByClientRequestId.and.returnValue(late);
+    component.recoverPersistedEntryRequest();
+    expect(late.observed).toBeTrue();
+    sessionChanged$.next();
+    expect(late.observed).toBeFalse();
+    late.next(makeEntryResponse());
+    expect(component.activeEntryRequest).toBeNull();
+    expect(sessionStorage.getItem(key)).toBe(stored);
+  });
+
+  for (const [code, key, subscriber] of [
+    ['VehicleAlreadyInsideParking', 'existing_exit_required', false],
+    ['VehicleAlreadyInsideParking', 'existing_exit_required', true],
+    ['Subscriber.AlreadyInsidePark', 'existing_exit_required', true],
+    ['EntryResourceReserved', 'entry_reserved', false],
+    ['EntryPaidRequestPending', 'previous_payment', false],
+    ['VisitorCardAlreadyInUse', 'existing_card_used', false],
+  ] as const) {
+    it(`rejects ${code} for subscriber=${subscriber} without an unauthorized lookup or side effect`, () => {
+      component.collectionPriceType = PriceType.Exit;
+      ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: subscriber }));
+      ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({
+        status: 409, error: { errors: [{ code }], entryRequestId: null },
+      })));
+      detect('ABC123');
+      if (!subscriber) component.onPlateAction();
+      expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining({ isSubscriber: subscriber }),
+      );
+      expect(toastSpy.error).toHaveBeenCalledWith(component.t(key));
+      expect(ticketsSvcSpy.getEntryRequest).not.toHaveBeenCalled();
+      expect(ticketsSvcSpy.retryEntryRequest).not.toHaveBeenCalled();
+      expect(printSvcSpy.printHtmlJobsDetailed).not.toHaveBeenCalled();
+      expect(gateOpSvcSpy.openGate).not.toHaveBeenCalled();
+      expect(toastSpy.success).not.toHaveBeenCalled();
+    });
+  }
+
+  it('reads the disclosed paid request without re-collecting', () => {
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+    ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({ status: 409, error: {
+      errors: [{ code: 'EntryPaidRequestPending' }], entryRequestId: 'req-100',
+    } })));
+    ticketsSvcSpy.getEntryRequest.and.returnValue(of(makeEntryResponse({
+      status: 'TimedOut', entryStatus: 'AttemptFailed', retryAllowed: true,
+    })));
+    detect('SUB123');
+    expect(ticketsSvcSpy.getEntryRequest).toHaveBeenCalledOnceWith('req-100');
+    expect(component.activeEntryRequest?.paidAmount).toBe(20);
+    expect(component.entrySubmissionBlocked).toBeTrue();
+    expect(ticketsSvcSpy.retryEntryRequest).not.toHaveBeenCalled();
+  });
+
   it('ignores blank plates, other gates and the supervisor monitoring view', () => {
     detect('S U B 101', 'other-gate');
     detect('   ');
@@ -270,7 +459,6 @@ describe('Entry workflow reliability and recovery', () => {
     await component.onPricingSchemaSelected('schema-1');
     expect(ticketsSvcSpy.addTicketV2).not.toHaveBeenCalled();
 
-    component.onEntrancePaymentConfirmedChange(true);
     await component.createTicket();
     await component.createTicket();
 
@@ -296,11 +484,9 @@ describe('Entry workflow reliability and recovery', () => {
 
     detect('S U B 101');
     await component.onPricingSchemaSelected('schema-1');
-    component.onEntrancePaymentConfirmedChange(true);
     component.onManualLprPlateChange('S-UB101');
     component.onManualLprPlateBlur();
 
-    expect(component.entrancePaymentConfirmed).toBeFalse();
     expect(component.selectedPricingSchemaId).toBe('');
     expect(ticketsSvcSpy.isMembership.calls.allArgs()).toEqual([['S U B 101'], ['S-UB101']]);
     expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledOnceWith(
@@ -460,8 +646,8 @@ describe('Entry workflow reliability and recovery', () => {
   });
 
   it('blocks a fresh ticket while a previously persisted entry is being recovered', () => {
-    sessionStorage.setItem('npark_active_entry_request_v1', JSON.stringify({
-      entryRequestId: 'req-100', gateId: currentGateId, userId: currentUserName,
+    sessionStorage.setItem('npark_entry_v2:gate-1::cashier-1', JSON.stringify({
+      entryRequestId: 'req-100', gateId: currentGateId, userId: currentUserId,
     }));
     const recovery = new Subject<EntryRequestResponse>();
     ticketsSvcSpy.getEntryRequest.and.returnValue(recovery);
@@ -481,6 +667,7 @@ describe('Entry workflow reliability and recovery', () => {
     });
     ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
     ticketsSvcSpy.addTicketV2.and.returnValue(of(new HttpResponse({ body: failed })));
+    ticketsSvcSpy.getEntryRequest.and.returnValue(of(failed));
     ticketsSvcSpy.retryEntryRequest.and.returnValue(throwError(() => ({ status: 0 })));
     detect('SUB101');
     component.retryActiveEntryRequest();
@@ -557,7 +744,7 @@ describe('Entry workflow reliability and recovery', () => {
 
     const firstClientReqId = ticketsSvcSpy.addTicketV2.calls.mostRecent().args[0].clientRequestId;
     expect(firstClientReqId).toBeTruthy();
-    expect(sessionStorage.getItem('npark_unresolved_entry_submission_v1')).toContain(firstClientReqId!);
+    expect(sessionStorage.getItem('npark_entry_v2:gate-1::cashier-1')).toContain(firstClientReqId!);
 
     // Attempt conflicting manual submission while unknown -> blocked
     component.onManualLprPlateChange('OTHER999');
@@ -597,12 +784,12 @@ describe('Entry workflow reliability and recovery', () => {
     component.clearActiveEntryRequest();
     expect(component.entryStatusPanelDismissed).toBeTrue();
     expect(component.hasHiddenUnresolvedPaidRequest).toBeTrue();
-    expect(sessionStorage.getItem('npark_active_entry_request_v1')).toContain('req-paid-503');
+    expect(sessionStorage.getItem('npark_entry_v2:gate-1::cashier-1')).toContain('req-paid-503');
 
     // Simulate recovery failing with HTTP 503 -> reference MUST be preserved
     ticketsSvcSpy.getEntryRequest.and.returnValue(throwError(() => ({ status: 503 })));
     component.recoverPersistedEntryRequest();
-    expect(sessionStorage.getItem('npark_active_entry_request_v1')).toContain('req-paid-503');
+    expect(sessionStorage.getItem('npark_entry_v2:gate-1::cashier-1')).toContain('req-paid-503');
     expect(component.entryRecoveryError).toBeTruthy();
 
     // Backend recovers -> original paid request restored
@@ -613,7 +800,7 @@ describe('Entry workflow reliability and recovery', () => {
     expect(component.entryRecoveryError).toBeNull();
 
     // Switch user/gate -> stored reference for cashier-1 is isolated and not loaded
-    currentUserName = 'other-cashier';
+    currentUserId = 'other-cashier';
     component.activeEntryRequest = null;
     ticketsSvcSpy.getEntryRequest.calls.reset();
     component.recoverPersistedEntryRequest();
@@ -681,7 +868,7 @@ describe('Entry workflow reliability and recovery', () => {
       isAutomatic: false,
       vehicleNumber: 'MAN-111',
     });
-    (component as any).handleEntryRequestResponse(manualReq, null, 202, false);
+    (component as any).handleEntryRequestResponse(manualReq, 202, false);
 
     // Automatic visitor entry fails (TimedOut) on same gate with null vehicleNumber (card-only)
     const autoFailed = makeEntryResponse({

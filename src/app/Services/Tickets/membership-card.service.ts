@@ -5,6 +5,7 @@ import { Observable, of, map, catchError, throwError } from 'rxjs';
 import {
   CardMembershipCheckResponse,
   MembershipCheckResponse,
+  VehicleMembershipLookupResponse,
   ParkingCardSummaryDto,
 } from '../../Domain/tickets/tickets.model';
 import { environment } from '../../Shared/environment/environment';
@@ -32,21 +33,6 @@ export class MembershipCardService {
       map((res: any) => res as ParkingCardSummaryDto),
       catchError((err) => {
         this.logError('GET /ParkingMemberships/GetCardSummary', err);
-        return of(null);
-      }),
-    );
-  }
-
-  getCardSummaryByVehicleNumber(vehicleNumber: string): Observable<ParkingCardSummaryDto | null> {
-    const trimmed = vehicleNumber?.trim();
-    if (!trimmed) return of(null);
-
-    const params = new HttpParams().set('VehicleNumber', trimmed);
-
-    return this.http.get<any>(`${this.membershipsUrl}/GetCardSummary`, { params }).pipe(
-      map((res: any) => res as ParkingCardSummaryDto),
-      catchError((err) => {
-        this.logError('GET /ParkingMemberships/GetCardSummary by vehicle number', err);
         return of(null);
       }),
     );
@@ -108,19 +94,15 @@ export class MembershipCardService {
     );
   }
 
-  isMembership(vehicleNumber: string): Observable<MembershipCheckResponse> {
+  isMembership(vehicleNumber: string): Observable<VehicleMembershipLookupResponse> {
     if (!vehicleNumber || /^\p{White_Space}*$/u.test(vehicleNumber)) {
       return of({ isExist: false });
     }
 
     const params = new HttpParams().set('VehicleNumber', vehicleNumber);
 
-    return this.http.get<any>(this.isMembershipUrl, { params }).pipe(
-      map((res: any) => this.mapMembershipResponse(res, vehicleNumber)),
-      catchError((err) => {
-        this.logError('GET /ParkingMemberships/IsMemberShip', err);
-        return throwError(() => err);
-      }),
+    return this.http.get<VehicleMembershipLookupResponse>(this.isMembershipUrl, { params }).pipe(
+      map(res => this.mapMembershipResponse(res, vehicleNumber)),
     );
   }
 
@@ -134,26 +116,19 @@ export class MembershipCardService {
       null) as ParkingCardSummaryDto | null;
   }
 
-  private mapMembershipResponse(res: any, vehicleNumber: string): MembershipCheckResponse {
-    const isExist = res?.isExist ?? res?.IsExist ?? res?.exists ?? res?.Exists ?? res;
-    if (typeof isExist !== 'boolean') {
-      throw new Error('Invalid IsMemberShip response');
-    }
-    const summary = this.extractSummary(res);
-    const rawSummary = summary as { CardNumber?: string; VehicleNumber?: string } | null;
-    const card = res?.cardNumber ?? res?.CardNumber ?? summary?.cardNumber ?? rawSummary?.CardNumber;
-
-    return {
-      isExist,
-      cardNumber: card == null ? null : String(card).trim(),
-      vehicleNumber:
-        res?.vehicleNumber ??
-        res?.VehicleNumber ??
-        summary?.vehicleNumber ??
-        rawSummary?.VehicleNumber ??
-        vehicleNumber,
-      summary,
-    };
+  private mapMembershipResponse(res: any, vehicleNumber: string): VehicleMembershipLookupResponse {
+    const isExist = res?.isExist ?? res?.IsExist;
+    if (typeof isExist !== 'boolean') throw new Error('Invalid IsMemberShip response');
+    const raw = isExist ? res.summary ?? res.Summary : null;
+    const name = raw?.name ?? raw?.Name;
+    const card = raw?.cardNumber ?? raw?.CardNumber;
+    const vehicle = raw?.vehicleNumber ?? raw?.VehicleNumber;
+    const endDate = raw?.endDate ?? raw?.EndDate;
+    const summary = [name, card, vehicle, endDate].every(value => typeof value === 'string') &&
+      /^\d{4}-\d{2}-\d{2}/.test(endDate)
+      ? { name, cardNumber: card, vehicleNumber: vehicle, endDate }
+      : null;
+    return { isExist, summary, cardNumber: typeof card === 'string' ? card : null, vehicleNumber };
   }
 
   private mapMembershipExistsResponse(res: any, searchValue: string): MembershipCheckResponse {

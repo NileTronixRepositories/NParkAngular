@@ -161,13 +161,20 @@ export class EntryTourService {
         position: 'bottom',
       },
       {
+        id: 'entry-balance',
+        titleAr: 'النقد المستحق',
+        titleEn: 'Outstanding cash',
+        textAr: 'راجع جميع المدفوعات غير المسوّاة لهذه البوابة حسب الكاشير. التسوية تتطلب تأكيد المشرف.',
+        textEn: 'Review outstanding payments across all shifts by cashier. Settlement requires Supervisor confirmation.',
+        attachTo: 'app-gate-balance',
+        position: 'bottom',
+      },
+      {
         id: 'entry-list',
-        titleAr: 'قائمة التذاكر والتحصيل',
-        titleEn: 'Tickets List & Collection',
-        textAr:
-          'آخر التذاكر الصادرة اليوم تظهر هنا مع إجمالي الرسوم، ويمكنك عرض التفاصيل أو تحصيل اليومية.',
-        textEn:
-          'Today’s issued tickets and total fees appear here, with quick access to details and daily collection.',
+        titleAr: 'التذاكر',
+        titleEn: 'Tickets',
+        textAr: 'اختر تذكرة لعرض تفاصيلها.',
+        textEn: 'Select a ticket to view its details.',
         attachTo: 'app-tickets-table-block-component',
         position: 'left',
       },

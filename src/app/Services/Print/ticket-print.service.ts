@@ -35,6 +35,11 @@ export class TicketPrintService {
   private readonly localPrint = inject(LocalPrintService);
   private readonly qrCache = new Map<string, string>();
 
+  clearSession(): void {
+    this.qrCache.clear();
+    sessionStorage.removeItem(QR_CACHE_STORAGE_KEY);
+  }
+
   cacheTicketQr(
     ticketId: string | number | null | undefined,
     ticketNumber: string | null | undefined,

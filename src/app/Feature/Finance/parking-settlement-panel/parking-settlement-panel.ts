@@ -219,6 +219,8 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   );
 
   private activeContextVersion = 0;
+  private confirmationSub?: Subscription;
+  private statusSub?: Subscription;
   private employeesSub?: Subscription;
   private unsettledSub?: Subscription;
   private previewSub?: Subscription;
@@ -306,6 +308,10 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   }
 
   ngOnDestroy(): void {
+    this.activeContextVersion++;
+    this.confirmationSub?.unsubscribe();
+    this.statusSub?.unsubscribe();
+    this.supervisorToken = null;
     this.cancelInFlightReads();
     if (this.quickCopyTimer) {
       clearTimeout(this.quickCopyTimer);
@@ -809,7 +815,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     supervisorUserId: string,
     gateId: string,
   ): void {
-    if (this.submittingSettlement()) return;
+    if (!this.canSubmitParkingSettlement || this.submittingSettlement()) return;
 
     const persisted = this.recoverySvc.savePendingSettlement({
       requestId: payload.requestId,
@@ -834,7 +840,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     this.recoveryInfoMessage.set(null);
     this.operationState.set('Submitting');
 
-    this.financeSvc
+    this.confirmationSub = this.financeSvc
       .confirmSettlement(payload, this.activeScopeOptions)
       .pipe(
         finalize(() => {
@@ -997,7 +1003,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     this.checkingPendingRequest.set(true);
     this.recoveryInfoMessage.set(null);
 
-    this.financeSvc
+    this.statusSub = this.financeSvc
       .getSettlementByRequestId(pending.requestId, this.activeScopeOptions)
       .pipe(
         finalize(() => {

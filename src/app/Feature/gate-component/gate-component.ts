@@ -1,21 +1,24 @@
-import { Component, inject, computed } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { Component, inject, DestroyRef } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { finalize } from 'rxjs';
+import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
+import { cairoTime } from '../../Shared/cairo-time';
 import { GateServices } from '../../Services/Gate/gate-services';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { GateType, GateDto } from '../../Domain/Auth/auth.models';
-import { FormsModule, ReactiveFormsModule } from '@angular/forms';
+
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { ToastServices } from '../../Services/Toster/toast-services';
-import { environment } from '../../Shared/environment/environment';
-import { LanguageService, AppLang } from '../../Services/i18n/language-service';
+
+import { LanguageService } from '../../Services/i18n/language-service';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
 import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 
 @Component({
   selector: 'app-gate-component',
   standalone: true,
-  imports: [ReactiveFormsModule, CommonModule, FormsModule, TranslatePipePipe],
+  imports: [CommonModule, TranslatePipePipe],
   templateUrl: './gate-component.html',
   styleUrls: ['./gate-component.css'],
   providers: [
@@ -47,194 +50,110 @@ import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
   ],
 })
 export class GateComponent {
-  gates: GateDto[] = [];
-  entryGates: GateDto[] = [];
-  exitGates: GateDto[] = [];
-
-  selectedGateId: string | '' = '';
-  gateType: GateType = GateType.Entrance;
-  GateType = GateType;
-
-  private http = inject(HttpClient);
-  private gateService = inject(GateServices);
-  private authService = inject(AuthService);
-  private router = inject(Router);
-  private toast = inject(ToastServices);
-  lang = inject(LanguageService);
-
-  dir = computed(() => (this.lang?.current === 'ar' ? 'rtl' : 'ltr'));
+  private readonly gates = inject(GateServices);
+  private readonly auth = inject(AuthService);
+  private readonly errors = inject(ErrorExtractorService);
+  private readonly destroy = inject(DestroyRef);
+  private readonly router = inject(Router);
+  private readonly toast = inject(ToastServices);
+  readonly lang = inject(LanguageService);
+  groups: { key: 'entry' | 'exit'; gates: GateDto[] }[] = [];
+  selectedGateId = '';
+  loading = false;
+  message = '';
+  existingGate?: GateDto;
 
   ngOnInit(): void {
     this.getGates();
   }
 
   getGates(): void {
-    this.gateService.getAll().subscribe({
-      next: (data) => {
-        this.gates = data ?? [];
-        // Split gates by type
-        this.entryGates = this.gates.filter((g) => g.gateType === GateType.Entrance);
-        this.exitGates = this.gates.filter((g) => g.gateType === GateType.Exit);
-      },
-      error: (error) => {
-        console.error('Error fetching gates:', error);
-        this.toast.fromProblem(error);
-      },
-    });
+    if (this.loading) return;
+    this.loading = true;
+    this.groups = [];
+    this.gates
+      .getAll()
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => (this.loading = false)),
+      )
+      .subscribe({
+        next: (gates) => {
+          if (this.auth.role !== 'ExitCashier') {
+            this.groups.push({
+              key: 'entry',
+              gates: gates.filter((g) => g.gateType === GateType.Entrance),
+            });
+          }
+          if (this.auth.role !== 'EntranceCashier') {
+            this.groups.push({
+              key: 'exit',
+              gates: gates.filter((g) => g.gateType === GateType.Exit),
+            });
+          }
+          this.groups = this.groups.filter((g) => g.gates.length);
+        },
+        error: () =>
+          (this.message = this.lang.isRTL() ? 'تعذر تحميل البوابات' : 'Could not load gates.'),
+      });
   }
 
-  selectGate(gateId: string, gateType: GateType): void {
-    this.selectedGateId = gateId;
-    this.gateType = gateType;
-
-    const selectedGate = this.gates.find((g) => g.gateId === gateId);
-    if (!selectedGate) {
-      this.toast.error('البوابة غير موجودة');
-      return;
-    }
-
-    // Use original working API call
-    this.http
-      .post(
-        `${environment.baseUrl}/auth/CheckGate`,
-        {
-          gateId: gateId,
-          gateType: gateType,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${this.authService.token}`,
-          },
-        },
+  selectGate(gate: GateDto): void {
+    if (this.selectedGateId || this.loading) return;
+    this.message = '';
+    this.existingGate = undefined;
+    this.selectedGateId = gate.gateId;
+    this.auth
+      .selectGate(gate.gateId, gate.gateType)
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => (this.selectedGateId = '')),
       )
-      .subscribe(
-        (response: any) => {
-          this.authService.updateToken(response.token);
-          this.authService.updateGateData(response.gateDevicePeripheral, gateId);
+      .subscribe({
+        next: () => {
           this.toast.success(
-            this.lang.current === 'ar'
-              ? `تم اختيار ${selectedGate.gateName}`
-              : `${selectedGate.gateName} selected`,
+            this.lang.isRTL() ? 'تم اختيار البوابة بنجاح' : 'Gate selected successfully',
           );
-
-          if (gateType === GateType.Entrance) {
-            this.router.navigate(['/tickets/entry']);
-          } else if (gateType === GateType.Exit) {
-            this.router.navigate(['/tickets/exit']);
+          void this.router.navigate([
+            gate.gateType === GateType.Entrance ? '/tickets/entry' : '/tickets/exit',
+          ]);
+        },
+        error: (err) => {
+          const ar = this.lang.isRTL();
+          const code = this.errors.extractPrimaryErrorCode(err);
+          const data = err.status === 409 ? err.error : null;
+          const number = data?.gateNumber ?? gate.gateName;
+          if (code === 'Gate.Occupied' && data) {
+            const since = cairoTime(data.occupiedSinceUtc, ar);
+            this.message = [
+              ar ? `البوابة ${number} مشغولة` : `Gate ${number} is occupied`,
+              data.occupiedBy?.displayName,
+              since && (ar ? 'منذ ' : 'Since ') + since,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+          } else if (code === 'Gate.UserAlreadyOccupiesAnotherGate' && data) {
+            this.existingGate = this.groups
+              .flatMap((g) => g.gates)
+              .find((g) => g.gateId === data.gateId);
+            this.message = ar
+              ? `اختر بوابتك الحالية ${number} ثم سجل الخروج قبل تبديل البوابة.`
+              : `Reselect your current gate ${number}, then sign out before switching gates.`;
+          } else if (code === 'Gate.ConcurrencyConflict') {
+            this.message = ar
+              ? 'تغيرت حالة البوابة. اختر مجدداً.'
+              : 'Gate status changed. Select again.';
+            this.getGates();
+          } else if (code === 'Gate.Assigned') {
+            this.message = ar ? 'البوابة مخصصة لمستخدم آخر' : 'Gate assigned to another user.';
+          } else if (code === 'Gate.RoleMismatch') {
+            this.message = ar
+              ? 'نوع البوابة لا يناسب صلاحياتك'
+              : 'Your role cannot use this gate type.';
           } else {
-            this.router.navigate(['/overview']);
+            this.message = ar ? 'تعذر اختيار البوابة' : 'Could not select gate.';
           }
         },
-        (error) => {
-          console.error('Error selecting gate:', error);
-          this.toast.fromProblem(error);
-        },
-      );
-  }
-
-  onGateTypeChange(type: GateType): void {
-    this.gateType = type;
-  }
-
-  confirmGate(): void {
-    if (!this.selectedGateId) {
-      this.toast.warn('Please select a gate');
-      return;
-    }
-
-    const selectedGate = this.gates.find((g) => g.gateId === this.selectedGateId);
-
-    console.log('Debug - selectedGateId:', this.selectedGateId);
-    console.log('Debug - available gates:', this.gates);
-    console.log('Debug - found gate:', selectedGate);
-
-    if (!selectedGate) {
-      console.warn('Selected gate not found in list');
-      this.toast.error('Selected gate not found');
-      return;
-    }
-
-    const gateId = selectedGate.gateId;
-    const gateType = this.gateType;
-
-    console.log('Selecting gateId:', gateId, 'gateType:', gateType);
-
-    this.authService.checkGate().subscribe({
-      next: () => {
-        this.authService.selectGate(gateId, gateType).subscribe({
-          next: (selectRes) => {
-            console.log('Gate selected and token updated', selectRes);
-
-            if (gateType === GateType.Entrance) {
-              this.router.navigate(['/tickets/entry']);
-            } else if (gateType === GateType.Exit) {
-              this.router.navigate(['/tickets/exit']);
-            } else {
-              this.router.navigate(['/overview']);
-            }
-          },
-          error: (selectError) => {
-            console.error('Error selecting gate:', selectError);
-            this.toast.fromProblem(selectError);
-          },
-        });
-      },
-      error: (checkError) => {
-        console.error('Error checking gate session:', checkError);
-        this.toast.fromProblem(checkError);
-      },
-    });
-  }
-
-  onGateSelect(): void {
-    if (!this.selectedGateId) {
-      return;
-    }
-
-    const selectedGate = this.gates.find((gate) => gate.gateId === this.selectedGateId);
-
-    if (!selectedGate) {
-      console.warn('Selected gate not found in list');
-      this.toast.error('Selected gate not found');
-      return;
-    }
-
-    const gateId = selectedGate.gateId;
-    const gateType = this.gateType;
-
-    console.log('Sending gateId: ', gateId, 'gateType: ', gateType);
-
-    this.http
-      .post(
-        `${environment.baseUrl}/auth/CheckGate`,
-        {
-          gateId: gateId,
-          gateType: gateType,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${this.authService.token}`,
-          },
-        },
-      )
-      .subscribe(
-        (response: any) => {
-          this.authService.updateToken(response.token);
-          this.authService.updateGateData(response.gateDevicePeripheral, gateId);
-          console.log('Gate selected and token updated', response);
-
-          if (response.roleName === 'ExitCashier') {
-            this.router.navigate(['/tickets/exit']);
-          } else if (response.roleName === 'EntranceCashier') {
-            this.router.navigate(['/tickets/entry']);
-          } else {
-            this.router.navigate(['/overview']);
-          }
-        },
-        (error) => {
-          console.error('Error checking gate:', error);
-          this.toast.fromProblem(error);
-        },
-      );
+      });
   }
 }

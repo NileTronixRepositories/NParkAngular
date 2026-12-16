@@ -1,3 +1,4 @@
+import { vehicleImageAccept } from '../../../Services/Gate/vehicle-images';
 import {
   AfterViewInit,
   Component,
@@ -39,7 +40,8 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   @Input() gatePeripheral: GateDevicePeripheral | null = null;
   @Input() scannedFile: EntryPreviewFile | null = null;
   @Input() uploadedVehicleImages: EntryPreviewFile[] = [];
-  @Input() selectedPreviewUrl: string | null = null;
+  readonly vehicleImageAccept = vehicleImageAccept;
+  @Input() issueOnPlateAction = false;
 
   @Input() manualLprPlate: string = '';
 
@@ -52,11 +54,10 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   @Output() manualLprPlateChange = new EventEmitter<string>();
   @Output() manualLprPlateBlur = new EventEmitter<void>();
 
-  @Output() createTicketClicked = new EventEmitter<void>();
+  @Output() plateAction = new EventEmitter<void>();
   @Output() vehicleImagesSelected = new EventEmitter<FileList | null>();
   @Output() cameraSnapshotClick = new EventEmitter<void>();
   @Output() removeVehicleImage = new EventEmitter<number>();
-  @Output() vehicleImagePreviewSelected = new EventEmitter<number>();
 
   @ViewChild('manualLprPlateArea') manualLprPlateArea?: ElementRef<HTMLTextAreaElement>;
 
@@ -68,6 +69,8 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   private scannerBurstChars = '';
   private scannerBurstStartedAt = 0;
   private scannerMode = false;
+  private focusTimer?: ReturnType<typeof setTimeout>;
+  private selectTimer?: ReturnType<typeof setTimeout>;
   private scannerBurstResetTimer?: ReturnType<typeof setTimeout>;
   private readonly scannerBurstIdleMs = 120;
   private readonly scannerDetectionChars = 5;
@@ -75,30 +78,6 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
 
   get displayPlate(): string {
     return formatPlateForDisplay(this.manualLprPlate);
-  }
-
-  get splitPreviewFiles(): EntryPreviewFile[] {
-    const files = this.uploadedVehicleImages.filter(Boolean);
-    const snapshot = [...files]
-      .reverse()
-      .find((file) => this.isSnapshotFile(file) && this.isImageFile(file));
-    const secondary = [...files]
-      .reverse()
-      .find((file) => file.url !== snapshot?.url && !this.isSnapshotFile(file));
-
-    return [snapshot, secondary].filter((file): file is EntryPreviewFile => !!file);
-  }
-
-  get shouldShowSplitPreview(): boolean {
-    return this.splitPreviewFiles.length > 1;
-  }
-
-  get mainPreviewFile(): EntryPreviewFile | null {
-    return this.splitPreviewFiles[0] ?? null;
-  }
-
-  get secondaryPreviewFile(): EntryPreviewFile | null {
-    return this.splitPreviewFiles[1] ?? null;
   }
 
   onPlateChange(value: string, field: HTMLTextAreaElement): void {
@@ -118,7 +97,7 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      this.onCreateTicketClicked();
+      this.onPlateAction();
       return;
     }
 
@@ -145,8 +124,8 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
     this.setPlateValue(text);
   }
 
-  onCreateTicketClicked(): void {
-    if (!this.adding) this.createTicketClicked.emit();
+  onPlateAction(): void {
+    if (!this.adding) this.plateAction.emit();
   }
 
   onPlateBlur(event: FocusEvent): void {
@@ -169,14 +148,6 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
     this.cameraSnapshotClick.emit();
   }
 
-  onRemoveVehicleImage(index: number): void {
-    this.removeVehicleImage.emit(index);
-  }
-
-  onSelectVehicleImagePreview(index: number): void {
-    this.vehicleImagePreviewSelected.emit(index);
-  }
-
   openScannedPreview(file = this.scannedFile): void {
     if (!file) return;
     this.previewFile = file;
@@ -186,26 +157,6 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   closeScannedPreview(): void {
     this.scannedPreviewOpen = false;
     this.previewFile = null;
-  }
-
-  isPreviewSelected(fileUrl: string): boolean {
-    return this.selectedPreviewUrl === fileUrl;
-  }
-
-  isImageFile(file: EntryPreviewFile | null | undefined): boolean {
-    return !!file?.type?.startsWith('image/');
-  }
-
-  isPdfFile(file: EntryPreviewFile | null | undefined): boolean {
-    return file?.type === 'application/pdf';
-  }
-
-  isSnapshotFile(file: EntryPreviewFile | null | undefined): boolean {
-    return file?.source === 'snapshot' || !!file?.name?.startsWith('gate-snapshot-');
-  }
-
-  isScannerAttachment(file: EntryPreviewFile | null | undefined): boolean {
-    return file?.source === 'scanner';
   }
 
   ngAfterViewInit(): void {
@@ -224,6 +175,8 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.focusTimer);
+    clearTimeout(this.selectTimer);
     this.resetScannerBurst();
   }
 
@@ -246,7 +199,7 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
     if (event.key === 'Enter') {
       event.preventDefault();
       this.focusPlateArea(true);
-      this.onCreateTicketClicked();
+      this.onPlateAction();
       return;
     }
 
@@ -326,7 +279,8 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   }
 
   private focusPlateArea(selectAll = false, force = false): void {
-    setTimeout(() => {
+    clearTimeout(this.focusTimer);
+    this.focusTimer = setTimeout(() => {
       const el = this.manualLprPlateArea?.nativeElement;
       if (!el) return;
       if (!force && document.activeElement && this.isInteractiveElement(document.activeElement)) {
@@ -341,7 +295,8 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
 
   private selectTextControl(target: EventTarget | null): void {
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
-    setTimeout(() => target.select(), 0);
+    clearTimeout(this.selectTimer);
+    this.selectTimer = setTimeout(() => target.select(), 0);
   }
 
   private isInteractiveElement(target: EventTarget | Element | null): boolean {

@@ -11,6 +11,7 @@ import {
   CollectDailyTicketsResponse,
   CalculateSalaryResponse,
   MembershipCheckResponse,
+  VehicleMembershipLookupResponse,
   CardMembershipCheckResponse,
   ValidateExitByVehicleNumberResponse,
   ValidateExitByTextRequest,
@@ -95,14 +96,7 @@ export class TicketsServices {
    * For Exit Pricing or Subscribers, omits PricingSchemaId and ExpectedBasePrice.
    */
   addTicketV2(req: AddTicketRequest): Observable<HttpResponse<EntryRequestResponse>> {
-    const formData = this.buildEntryFormData(req, true);
-
-    return this.core.addTicketV2(formData).pipe(
-      catchError((err) => {
-        this.logError('addTicketV2', err);
-        return throwError(() => err);
-      }),
-    );
+    return this.core.addTicketV2(this.buildEntryFormData(req, true));
   }
 
   private buildEntryFormData(req: AddTicketRequest, includeExpectedBasePrice: boolean): FormData {
@@ -111,7 +105,7 @@ export class TicketsServices {
       req.scannedFile ?? null,
       ...(req.ticketsImages ?? []),
       ...(req.vehicleImages ?? []),
-    ].filter((file): file is File => !!file);
+    ].filter((file): file is File => !!file && file !== req.scannerPhoto);
 
     const clientRequestId = req.clientRequestId?.trim() || generateGateRequestId();
     formData.append('ClientRequestId', clientRequestId);
@@ -151,6 +145,10 @@ export class TicketsServices {
     });
 
     return formData;
+  }
+
+  getEntryRequestByClientRequestId(clientRequestId: string): Observable<EntryRequestResponse> {
+    return this.core.getEntryRequestByClientRequestId(clientRequestId);
   }
 
   getEntryRequest(entryRequestId: string): Observable<EntryRequestResponse> {
@@ -221,10 +219,6 @@ export class TicketsServices {
     return this.membership.getCardSummary(cardNumber);
   }
 
-  getCardSummaryByVehicleNumber(vehicleNumber: string): Observable<ParkingCardSummaryDto | null> {
-    return this.membership.getCardSummaryByVehicleNumber(vehicleNumber);
-  }
-
   checkMembershipByCardNumber(cardNumber: string): Observable<CardMembershipCheckResponse> {
     return this.membership.checkMembershipByCardNumber(cardNumber);
   }
@@ -233,7 +227,7 @@ export class TicketsServices {
     return this.membership.membershipExists(searchValue);
   }
 
-  isMembership(vehicleNumber: string): Observable<MembershipCheckResponse> {
+  isMembership(vehicleNumber: string): Observable<VehicleMembershipLookupResponse> {
     return this.membership.isMembership(vehicleNumber);
   }
 
