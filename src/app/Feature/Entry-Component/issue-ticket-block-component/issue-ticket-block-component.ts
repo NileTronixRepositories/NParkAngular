@@ -1,3 +1,5 @@
+import { EntranceLeaf, PricingCatalog, pricingLabel } from '../../../Domain/Pricing/pricing-tree';
+import { PricingTree } from '../../../Shared/pricing-tree/pricing-tree';
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import {
   EntryRequestResponse,
@@ -23,7 +25,7 @@ export type LprMembershipStatus = 'idle' | 'checking' | 'subscriber' | 'non-subs
 @Component({
   selector: 'app-issue-ticket-block-component',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PricingTree],
   templateUrl: './issue-ticket-block-component.html',
   styleUrls: ['./issue-ticket-block-component.css'],
 })
@@ -38,12 +40,7 @@ export class IssueTicketBlockComponent {
   @Input() lprMembershipStatus: LprMembershipStatus = 'idle';
   @Input() lprCardNumber: string | null = null;
   @Input() selectedPricingSchemaId = '';
-  @Input() pricingSchemas: {
-    id: string;
-    name: string;
-    description?: string | null;
-    salary?: number | null;
-  }[] = [];
+  @Input() pricingCatalog: PricingCatalog<EntranceLeaf> | null = null;
   @Input() pricingSchemasLoading = false;
   @Input() pricingSchemasError: string | null = null;
   @Input() showPricingSchemas = false;
@@ -259,20 +256,18 @@ export class IssueTicketBlockComponent {
     );
   }
 
-  get selectedPricingSchema(): {
-    id: string;
-    name: string;
-    description?: string | null;
-    salary?: number | null;
-  } | null {
-    if (!this.selectedPricingSchemaId) return null;
-    return this.pricingSchemas.find((s) => s.id === this.selectedPricingSchemaId) ?? null;
+  get selectedPricingSchema() {
+    return this.pricingCatalog?.byId.get(this.selectedPricingSchemaId);
+  }
+
+  get selectedPricingLabel(): string {
+    const schema = this.selectedPricingSchema;
+    if (!schema) return '';
+    return pricingLabel(schema.name, this.pricingCatalog?.parentById.get(schema.id)?.name);
   }
 
   get selectedTariffAmount(): number | null {
-    const raw = this.selectedPricingSchema?.salary;
-    if (raw === null || raw === undefined || Number.isNaN(Number(raw))) return null;
-    return Number(raw);
+    return this.selectedPricingSchema?.salary ?? null;
   }
 
   get isSelectedTariffFree(): boolean {
@@ -283,7 +278,8 @@ export class IssueTicketBlockComponent {
     if (!this.isOperationalConfigReady || this.adding) return false;
     if (!this.showPricingSchemas) return true;
     return (
-      !!this.selectedPricingSchema &&
+      !this.pricingSchemasLoading && !this.pricingSchemasError &&
+      this.lprMembershipStatus !== 'checking' && !!this.selectedPricingSchema &&
       this.selectedTariffAmount !== null &&
       this.selectedTariffAmount >= 0
     );
@@ -304,7 +300,7 @@ export class IssueTicketBlockComponent {
   }
 
   onPricingSchemaChange(value: string): void {
-    this.selectedPricingSchemaIdChange.emit(value);
+    if (this.pricingCatalog?.byId.has(value)) this.selectedPricingSchemaIdChange.emit(value);
   }
 
   onEntrancePaymentConfirmedChange(checked: boolean): void {

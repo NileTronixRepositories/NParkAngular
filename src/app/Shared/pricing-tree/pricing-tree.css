@@ -1,0 +1,19 @@
+:host, .choices, .pricing-group {
+  display: grid;
+  gap: .5rem;
+  overflow-wrap: anywhere;
+}
+
+.pricing-group__header {
+  width: 100%;
+  text-align: start;
+}
+
+.pricing-group__children {
+  padding-inline-start: .75rem;
+  border-inline-start: 2px solid var(--bs-border-color, #dee2e6);
+}
+
+.choices {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}

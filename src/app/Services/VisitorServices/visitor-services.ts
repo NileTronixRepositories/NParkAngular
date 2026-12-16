@@ -1,3 +1,4 @@
+import { ExitLeaf, PricingTreeDto, PricingContractError, indexPricingTree } from '../../Domain/Pricing/pricing-tree';
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable, catchError, map, throwError } from 'rxjs';
@@ -15,6 +16,12 @@ import { environment } from '../../Shared/environment/environment';
 export class VisitorServices {
   private http = inject(HttpClient);
   private baseUrl = `${environment.baseUrl}/PricingSchema`;
+
+  getExitTree() {
+    return this.http.get<PricingTreeDto<ExitLeaf>>(`${this.baseUrl}/GetRepeated`, {
+      params: { view: 'tree' },
+    }).pipe(map(tree => indexPricingTree(tree, PricingSchemeType.Exit)));
+  }
 
   /** Get compatible Exit Pricing tiers only from GET /api/PricingSchema/GetRepeated */
   getRepeated(): Observable<RepeatedPricingDto[]> {
@@ -34,14 +41,11 @@ export class VisitorServices {
   /** Get the saved Exit Pricing order from GET /api/PricingSchema/GetOrder */
   getOrder(): Observable<RepeatedPricingDto[]> {
     return this.http.get<any[]>(`${this.baseUrl}/GetOrder`).pipe(
-      map((rows) =>
-        (Array.isArray(rows) ? rows : [])
-          .map((item) => this.normalizeItem(item))
-          .filter((item) => !!item.id),
-      ),
-      catchError((err) => {
-        console.error('Error loading order:', err);
-        return throwError(() => err);
+      map(rows => {
+        if (!Array.isArray(rows)) throw new PricingContractError();
+        const items = rows.map(row => this.normalizeItem(row));
+        if (items.some(item => !item.id)) throw new PricingContractError();
+        return items;
       }),
     );
   }
@@ -67,6 +71,8 @@ export class VisitorServices {
       pricingSchemeType: normalizePricingSchemeType(
         raw?.pricingSchemeType ?? raw?.PricingSchemeType,
       ),
+      categoryId: raw?.categoryId ?? raw?.CategoryId ?? null,
+      categoryName: raw?.categoryName ?? raw?.CategoryName ?? null,
       count: raw?.count ?? raw?.Count ?? raw?.order ?? raw?.Order ?? undefined,
     };
   }

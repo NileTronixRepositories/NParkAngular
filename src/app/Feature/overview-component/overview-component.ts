@@ -1,3 +1,4 @@
+import { currentPlanLabel } from '../../Domain/Pricing/pricing-tree';
 import { I18N_DICT } from '../../Services/i18n/i18n.tokens';
 import { OVERVIEW_I18N } from './overview.i18n';
 import {
@@ -81,6 +82,7 @@ interface UiNotification {
   ],
 })
 export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
+  readonly currentPlanLabel = currentPlanLabel;
   protected readonly Math = Math;
 
   constructor(

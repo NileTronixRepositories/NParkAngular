@@ -1,0 +1,44 @@
+@for (group of view().groups; track group.id) {
+  @let open = !!matches() || expanded().has(group.id);
+  <div class="pricing-group">
+    <button type="button" class="btn btn-light border d-flex align-items-center gap-2 fw-semibold pricing-group__header"
+      [attr.aria-expanded]="open" (click)="toggle(group.id)">
+      <i class="bi" [class]="open ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true"></i>
+      <bdi>{{ group.name }}</bdi>
+      <span class="badge text-bg-secondary">{{ group.rows.length }}</span>
+      @if (!open && selectedParent()?.id === group.id) {
+        <bdi class="text-primary ms-auto small">{{ catalog().byId.get(selectedId() ?? '')?.name }}</bdi>
+      }
+    </button>
+    @if (open) {
+      <div class="pricing-group__children" role="group" [attr.aria-label]="group.name">
+        <ng-container *ngTemplateOutlet="choices; context: { $implicit: group.rows }" />
+      </div>
+    }
+  </div>
+}
+@if (view().standalone.length) {
+  <ng-container *ngTemplateOutlet="choices; context: { $implicit: view().standalone }" />
+}
+
+<ng-template #choices let-rows>
+  <div class="choices">
+    @for (row of rows; track row.id) {
+      <div class="d-flex gap-1">
+        <button type="button" class="btn btn-sm btn-outline-primary flex-fill"
+          [disabled]="disabled()" [class.active]="row.id === selectedId()"
+          [attr.aria-pressed]="row.id === selectedId()" (click)="selected.emit(row.id)">
+          <bdi class="d-block fw-semibold">{{ row.name }}</bdi>
+          <bdi>{{ row.amount }}</bdi>
+          @if (row.duration) { · {{ row.duration }} }
+        </button>
+        @if (addLabel()) {
+          <button type="button" class="btn btn-outline-success" [disabled]="disabled()"
+            [attr.aria-label]="addLabel() + ' ' + row.label" [title]="addLabel()" (click)="added.emit(row.id)">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          </button>
+        }
+      </div>
+    }
+  </div>
+</ng-template>

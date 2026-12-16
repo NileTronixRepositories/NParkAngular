@@ -135,30 +135,22 @@
 
       <!-- Plan Selector -->
       <div class="mb-3">
-        <label class="form-label small fw-bold text-secondary mb-1" for="renewPlanSelect">
+        <div class="form-label small fw-bold text-secondary mb-1">
           {{ lang.isRTL() ? 'باقة التجديد' : 'Renewal Subscription Plan' }}
-        </label>
-        <select
-          id="renewPlanSelect"
-          class="form-select form-select-sm"
-          [ngModel]="selectedPlanId()"
-          (ngModelChange)="onPlanChange($event)"
-          [disabled]="isFrozen() || loadingPlans() || !plans().length || membershipNotFound()"
-        >
-          <option value="" disabled>
-            {{
-              loadingPlans()
-                ? (lang.isRTL() ? 'جاري تحميل الباقات...' : 'Loading plans...')
-                : (lang.isRTL() ? '— اختر باقة الاشتراك —' : '— Select subscription plan —')
-            }}
-          </option>
-          @for (plan of plans(); track plan.id) {
-            <option [value]="plan.id">
-              {{ plan.name }} — {{ formatAmount(plan.price) }} ({{ formatDuration(plan) }})
-            </option>
-          }
-        </select>
-
+        </div>
+        @if (loadingPlans()) {
+          <span role="status">{{ lang.isRTL() ? 'جاري تحميل الباقات…' : 'Loading plans…' }}</span>
+        } @else if (plansError()) {
+          <div role="alert" class="text-danger">{{ plansError() }}</div>
+          <button type="button" class="btn btn-link" (click)="reloadRequested.emit({ plans: true })">
+            {{ lang.isRTL() ? 'إعادة المحاولة' : 'Retry' }}
+          </button>
+        } @else if (catalog()?.leaves?.length && catalog(); as plans) {
+          <app-pricing-tree [catalog]="plans" [selectedId]="selectedPlanId()"
+            [disabled]="isFrozen() || membershipNotFound()" (selected)="onPlanChange($event)" />
+        } @else {
+          <span>{{ lang.isRTL() ? 'لا توجد باقات متاحة' : 'No plans available' }}</span>
+        }
         @if (selectedPlanRemoved()) {
           <div class="alert alert-warning py-1 px-2 mt-2 mb-0 x-small" role="alert">
             <i class="fa-solid fa-triangle-exclamation me-1"></i>
@@ -174,6 +166,10 @@
       <!-- Selected Plan Quote & Indicative Dates -->
       @if (selectedPlan(); as plan) {
         <div class="quote-card mb-3">
+          <div class="quote-row">
+            <span>{{ lang.isRTL() ? 'الباقة المختارة' : 'Selected Plan' }}</span>
+            <bdi class="fw-semibold">{{ selectedPlanLabel() }}</bdi>
+          </div>
           <div class="quote-row">
             <span>{{ lang.isRTL() ? 'رسوم الاشتراك' : 'Subscription Fee' }}</span>
             <strong class="fs-6 text-primary mono" dir="ltr">

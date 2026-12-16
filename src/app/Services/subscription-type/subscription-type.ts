@@ -4,10 +4,13 @@ import { map, Observable } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
 import { normalizePricingSchemeType } from '../../Domain/Pricing/pricing-scheme.models';
 import {
+  CategoryAssignment,
+  PricingCategoryDto,
+  CreatePricingCategoryRequest,
+  UpdatePricingCategoryRequest,
   CreateEnterPricingSchemaRequest,
   CreateEnterPricingSchemaResponse,
   DurationType,
-  ExitPricingSchemaAddDto,
   PricingSchemaAddDto,
   PricingSchemaRow,
   PricingSchemaUpdateRequest,
@@ -22,15 +25,44 @@ type ApiListResponse<T> = T[] | { items: T[] } | { data: T[] };
 export class SubscriptionType {
   private base = `${environment.baseUrl}/PricingSchema`;
 
+  private categories = `${environment.baseUrl}/PricingSchemeCategory`;
+
   constructor(private http: HttpClient) {}
+
+  listCategories(pricingSchemeType?: PricingSchemeType) {
+    const params = new HttpParams();
+    return this.http.get<PricingCategoryDto[]>(`${this.categories}/GetAll`, {
+      params: pricingSchemeType === undefined ? params : params.set('pricingSchemeType', pricingSchemeType),
+    });
+  }
+
+  createCategory({ name, pricingSchemeType }: CreatePricingCategoryRequest) {
+    return this.http.post<PricingCategoryDto>(`${this.categories}/Add`, { name: name.trim(), pricingSchemeType });
+  }
+
+  renameCategory({ id, name }: UpdatePricingCategoryRequest) {
+    return this.http.put<void>(`${this.categories}/Update`, { id, name: name.trim() });
+  }
+
+  deleteCategory(Id: string) {
+    return this.http.delete<void>(`${this.categories}/Delete`, { params: { Id } });
+  }
+
+  private assignment({ categoryId }: CategoryAssignment): CategoryAssignment {
+    return categoryId === undefined ? {} : { categoryId };
+  }
 
   list(
     page = 1,
     pageSize = 10,
     q = '',
     pricingSchemeType?: PricingSchemeType | null,
+    parent?: string | null,
   ): Observable<PagedResult<PricingSchemaRow>> {
     let params = new HttpParams().set('PageNumber', String(page)).set('PageSize', String(pageSize));
+
+    if (parent === 'standalone') params = params.set('standaloneOnly', true);
+    else if (parent) params = params.set('categoryId', parent);
 
     const searchText = (q ?? '').trim();
     if (searchText) {
@@ -76,60 +108,36 @@ export class SubscriptionType {
   private static DAY_END = '23:59:59';
 
   add(dto: PricingSchemaAddDto): Observable<void> {
-    if (dto.pricingSchemeType === PricingSchemeType.Exit) {
-      const payload: ExitPricingSchemaAddDto = {
-        name: (dto.name ?? '').trim(),
-        pricingSchemeType: PricingSchemeType.Exit,
-        durationType: DurationType.Hours,
-        totalHours: Number(dto.totalHours ?? 0),
-        price: Number(dto.price ?? 0),
-        isRepeated: true,
-        isEnterPriceSchema: false,
-      };
-      return this.http.post<void>(`${this.base}/Add`, payload);
-    }
-
-    const payload = this.buildSubscriptionPayload(dto);
-    return this.http.post<void>(`${this.base}/Add`, payload);
+    return this.http.post<void>(`${this.base}/Add`, this.buildPayload(dto));
   }
 
   update(dto: PricingSchemaUpdateRequest): Observable<void> {
-    if (dto.pricingSchemeType === PricingSchemeType.Entrance) {
-      const payload = {
-        id: dto.id,
-        name: (dto.name ?? '').trim(),
-        price: Number(dto.price ?? 0),
-        pricingSchemeType: PricingSchemeType.Entrance,
-        isEnterPriceSchema: true,
-      };
-      return this.http.put<void>(`${this.base}/Update`, payload);
-    }
+    const fields = dto.pricingSchemeType === PricingSchemeType.Entrance
+      ? { ...this.assignment(dto), name: dto.name.trim(), price: Number(dto.price),
+          pricingSchemeType: dto.pricingSchemeType, isEnterPriceSchema: true }
+      : this.buildPayload(dto);
+    return this.http.put<void>(`${this.base}/Update`, { id: dto.id, ...fields });
+  }
 
-    if (dto.pricingSchemeType === PricingSchemeType.Exit) {
-      const payload = {
-        id: dto.id,
-        name: (dto.name ?? '').trim(),
-        pricingSchemeType: PricingSchemeType.Exit,
-        durationType: DurationType.Hours,
-        totalHours: Number(dto.totalHours ?? 0),
-        price: Number(dto.price ?? 0),
-        isRepeated: true,
-        isEnterPriceSchema: false,
-      };
-      return this.http.put<void>(`${this.base}/Update`, payload);
-    }
-
-    const payload = {
-      id: dto.id,
-      ...this.buildSubscriptionPayload(dto),
+  private buildPayload(dto: PricingSchemaAddDto): PricingSchemaAddDto {
+    if (dto.pricingSchemeType === PricingSchemeType.Subscription) return this.buildSubscriptionPayload(dto);
+    return {
+      ...this.assignment(dto),
+      name: dto.name.trim(),
+      pricingSchemeType: PricingSchemeType.Exit,
+      durationType: DurationType.Hours,
+      totalHours: Number(dto.totalHours),
+      price: Number(dto.price),
+      isRepeated: true,
+      isEnterPriceSchema: false,
     };
-    return this.http.put<void>(`${this.base}/Update`, payload);
   }
 
   createEnterPriceSchema(
     request: CreateEnterPricingSchemaRequest,
   ): Observable<CreateEnterPricingSchemaResponse> {
     const payload: CreateEnterPricingSchemaRequest = {
+      ...this.assignment(request),
       name: (request.name ?? '').trim(),
       salary: Number(request.salary ?? 0),
     };
@@ -153,6 +161,7 @@ export class SubscriptionType {
     const isHours = dto.durationType === DurationType.Hours;
 
     const payload: SubscriptionPricingSchemaAddDto = {
+      ...this.assignment(dto),
       name: (dto.name ?? '').trim(),
       pricingSchemeType: PricingSchemeType.Subscription,
       durationType: dto.durationType,
@@ -174,6 +183,8 @@ export class SubscriptionType {
 
   private normalizeRow(row: any): PricingSchemaRow {
     return {
+      categoryId: row?.categoryId ?? row?.CategoryId ?? null,
+      categoryName: row?.categoryName ?? row?.CategoryName ?? null,
       id: row?.id ?? row?.Id ?? '',
       name: row?.name ?? row?.Name ?? '',
       pricingSchemeType: normalizePricingSchemeType(
@@ -192,6 +203,8 @@ export class SubscriptionType {
 
   private normalizeEnterResponse(res: any): CreateEnterPricingSchemaResponse {
     return {
+      categoryId: res?.categoryId ?? res?.CategoryId ?? null,
+      categoryName: res?.categoryName ?? res?.CategoryName ?? null,
       id: res?.id ?? res?.Id ?? '',
       name: res?.name ?? res?.Name ?? '',
       salary: Number(res?.salary ?? res?.Salary ?? 0),

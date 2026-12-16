@@ -102,7 +102,7 @@ import { ErrorExtractorService } from '../../Services/Shared/error-extractor.ser
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
 import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
-import { PricingSchemaDto } from '../../Domain/registration/registration-model';
+import { EntranceLeaf, PricingCatalog, PricingContractError } from '../../Domain/Pricing/pricing-tree';
 import { Registrationservice } from '../../Services/registration/registrationservice';
 import {
   PrintJobExecutionResult,
@@ -231,7 +231,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
   lprMembershipStatus: LprMembershipStatus = 'idle';
   lprMembershipCardNumber: string | null = null;
-  pricingSchemas: PricingSchemaDto[] = [];
+  pricingCatalog: PricingCatalog<EntranceLeaf> | null = null;
   pricingSchemasLoading = false;
   pricingSchemasError: string | null = null;
   selectedPricingSchemaId = '';
@@ -1058,6 +1058,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.dashboardHub.reconnected$.subscribe(() => {
         if (!this.isSameAuthContext(this.activeAuthContextKey)) {
           this.stopAllEntryMonitoring();
+          this.loadParkingCollectionMode();
           return;
         }
         if (
@@ -1599,6 +1600,8 @@ export class TicketComponent implements OnInit, OnDestroy {
   async onPricingSchemaSelected(pricingSchemaId: string): Promise<void> {
     const selectedId = pricingSchemaId.trim();
     if (!this.requiresEntrancePricingSchema || this.entrySubmissionBlocked) return;
+    if (this.pricingSchemasLoading || !this.pricingCatalog?.byId.has(selectedId) ||
+        this.lprMembershipStatus === 'checking') return;
     if (this.selectedPricingSchemaId !== selectedId) {
       this.selectedPricingSchemaId = selectedId;
       // Finance V2: Changing tariff selection never auto-creates a ticket and resets explicit payment confirmation
@@ -1856,7 +1859,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.collectionPriceType = null;
     this.selectedPricingSchemaId = '';
     this.entrancePaymentConfirmed = false;
-    this.pricingSchemas = [];
+    this.pricingCatalog = null;
     this.pricingSchemasError = null;
     this.operationalConfigError = null;
     this.operationalConfigErrorKind = null;
@@ -1917,7 +1920,7 @@ export class TicketComponent implements OnInit, OnDestroy {
         if (cfg.priceType === PriceType.Entry) {
           this.ensurePricingSchemasLoaded(true);
         } else {
-          this.pricingSchemas = [];
+          this.pricingCatalog = null;
         }
         this.cdr.markForCheck();
       },
@@ -1938,7 +1941,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.collectionPriceType = null;
     this.selectedPricingSchemaId = '';
     this.entrancePaymentConfirmed = false;
-    this.pricingSchemas = [];
+    this.pricingCatalog = null;
     this.operationalConfigStatus = 'Error';
     this.operationalConfigErrorKind = kind;
     this.operationalConfigError = message;
@@ -1981,8 +1984,8 @@ export class TicketComponent implements OnInit, OnDestroy {
   private ensurePricingSchemasLoaded(forceRefresh = false): void {
     // FIN-021: Never request entrance tariffs until Entrance Pricing (0) is confirmed
     if (!this.requiresEntrancePricingSchema) return;
-    if (this.pricingSchemasLoading && !forceRefresh) return;
-    if (!forceRefresh && this.pricingSchemas.length) return;
+    if (this.pricingSchemasLoading) return;
+    if (!forceRefresh && (this.pricingCatalog || this.pricingSchemasError)) return;
 
     this.pricingSchemasSub?.unsubscribe();
     const seq = ++this.pricingSchemasRequestSeq;
@@ -1992,7 +1995,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.pricingSchemasError = null;
 
     this.pricingSchemasSub = this.registrationSvc
-      .getEnterPriceSchemasForSelection()
+      .getEntranceTree()
       .pipe(
         finalize(() => {
           if (seq === this.pricingSchemasRequestSeq) {
@@ -2002,7 +2005,7 @@ export class TicketComponent implements OnInit, OnDestroy {
         }),
       )
       .subscribe({
-        next: (schemas) => {
+        next: (catalog) => {
           if (
             seq !== this.pricingSchemasRequestSeq ||
             !this.isSameAuthContext(expectedContextKey) ||
@@ -2011,19 +2014,16 @@ export class TicketComponent implements OnInit, OnDestroy {
             return;
           }
 
-          this.pricingSchemas = (schemas ?? []).map((schema: any) => ({
-            id: schema.id ?? schema.Id ?? '',
-            name: schema.name ?? schema.Name ?? '',
-            description: schema.description ?? schema.Description ?? null,
-            salary: Number(schema.salary ?? schema.Salary ?? 0),
-            pricingSchemeType: schema.pricingSchemeType ?? null,
-          }));
-          if (
-            this.selectedPricingSchemaId &&
-            !this.pricingSchemas.some((schema) => schema.id === this.selectedPricingSchemaId)
-          ) {
-            this.selectedPricingSchemaId = '';
+          const id = this.selectedPricingSchemaId;
+          const previous = this.pricingCatalog?.byId.get(id);
+          this.pricingCatalog = catalog;
+          const current = catalog.byId.get(id);
+          if (!current || current.salary !== previous?.salary) {
             this.entrancePaymentConfirmed = false;
+            // A pending snapshot or membership lookup must never issue at a newly loaded price.
+            if (!current || this.snapshotLoading || this.lprMembershipStatus === 'checking') {
+              this.selectedPricingSchemaId = '';
+            }
           }
           this.cdr.markForCheck();
         },
@@ -2034,7 +2034,12 @@ export class TicketComponent implements OnInit, OnDestroy {
           ) {
             return;
           }
-          this.pricingSchemasError = this.errorExtractor.extractErrorMessage(
+          this.pricingCatalog = null;
+          this.selectedPricingSchemaId = '';
+          this.entrancePaymentConfirmed = false;
+          this.pricingSchemasError = err instanceof PricingContractError
+            ? err.localized(this.isRTL())
+            : this.errorExtractor.extractErrorMessage(
             err,
             this.t('no_enter_price_schemas'),
           );
@@ -2064,7 +2069,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const selectedSchema = this.pricingSchemas.find((s) => s.id === pricingSchemaId);
+    if (this.pricingSchemasLoading || this.pricingSchemasError) return;
+    const selectedSchema = this.pricingCatalog?.byId.get(pricingSchemaId);
     const rawSalary = selectedSchema?.salary;
     if (!selectedSchema || rawSalary === null || rawSalary === undefined || !isValidNonNegativeMoney(Number(rawSalary))) {
       this.selectedPricingSchemaId = '';

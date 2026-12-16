@@ -1,3 +1,4 @@
+import { indexPricingTree, EntranceLeaf } from '../../Domain/Pricing/pricing-tree';
 import { HttpResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
@@ -247,8 +248,8 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
         {
           provide: Registrationservice,
           useValue: {
-            getEnterPriceSchemasForSelection: () =>
-              of([{ id: 'schema-1', name: 'Standard', salary: 25 }]),
+            getEntranceTree: () =>
+              of(indexPricingTree<EntranceLeaf>({ pricingSchemeType: 1, categories: [], standaloneSchemes: [{ id: 'schema-1', pricingSchemeType: 1, name: 'Standard', salary: 25 }] }, 1)),
           },
         },
         {

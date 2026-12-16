@@ -25,7 +25,10 @@
   </div>
 
   <!-- Responsive 3-Column Workspace -->
-  <div class="visitor-workspace">
+  @if (!canRead) {
+    <div class="alert alert-danger">{{ isRTL() ? 'لا تملك صلاحية العرض.' : 'Read permission required.' }}</div>
+  }
+  <div class="visitor-workspace" *ngIf="canRead">
     <!-- ===== Block 1: All Records ===== -->
     <div class="visitor-panel visitor-panel-records">
       <div class="card visitor-card visitor-card--records">
@@ -36,7 +39,7 @@
             </span>
             <h6 class="mb-0 fw-bold text-truncate">{{ t('all_records') }}</h6>
           </div>
-          <span class="count-pill count-pill--indigo mono">{{ filtered().length }}</span>
+          <span class="count-pill count-pill--indigo mono">{{ matches()?.size ?? catalog()?.leaves?.length ?? 0 }}</span>
         </div>
 
         <div class="card-body">
@@ -69,53 +72,14 @@
           </div>
 
           <div class="list-wrap custom-scrollbar" *ngIf="!loading()">
-            <ul class="list-unstyled d-grid gap-2 m-0">
-              <li
-                *ngFor="let item of filtered(); trackBy: trackById"
-                class="list-row-compact"
-                [class.active]="isActive(item)"
-              >
-                <div
-                  class="row-main-wrap d-flex align-items-center flex-grow-1 min-w-0"
-                  (click)="select(item)"
-                >
-                  <div class="min-w-0 flex-grow-1">
-                    <div class="name-text text-truncate">{{ item.name }}</div>
-                    <div class="meta-tags d-flex align-items-center gap-1 flex-wrap mt-1">
-                      <span class="badge-custom-soft">
-                        <i class="fa-regular fa-clock me-1"></i>{{ badgeFor(item) }}
-                      </span>
-                      <span class="badge-custom-price mono">
-                        {{ item.price }} {{ i18n.isRTL() ? 'ج.م' : 'EGP' }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="row-actions-compact d-flex align-items-center gap-1 flex-shrink-0">
-                  <button
-                    type="button"
-                    class="btn action-icon-btn action-icon-btn--view"
-                    [title]="t('details_btn')"
-                    [attr.aria-label]="t('details_btn')"
-                    (click)="select(item)"
-                  >
-                    <i class="fa-regular fa-eye"></i>
-                  </button>
-                  <button
-                    type="button"
-                    class="btn action-icon-btn action-icon-btn--add"
-                    [title]="t('send_to_block2')"
-                    [attr.aria-label]="t('send_to_block2')"
-                    (click)="addToPicked(item)"
-                  >
-                    <i class="fa-solid fa-arrow-right rtl-flip"></i>
-                  </button>
-                </div>
-              </li>
-            </ul>
-
-            <div *ngIf="filtered().length === 0" class="empty-state-box">
+            @if (error()) {
+              <div role="alert" class="alert alert-danger">{{ error() }}</div>
+            } @else if (catalog(); as options) {
+              <app-pricing-tree [catalog]="options" [matches]="matches()" [selectedId]="active()?.id ?? null"
+                [addLabel]="locked() ? '' : t('send_to_block2')"
+                (selected)="active.set(options.byId.get($event) ?? null)" (added)="addToPicked($event)" />
+            }
+            <div *ngIf="!error() && !(matches()?.size ?? catalog()?.leaves?.length)" class="empty-state-box">
               <div class="empty-icon-circle empty-icon-circle--indigo">
                 <i class="fa-solid fa-inbox"></i>
               </div>
@@ -143,7 +107,7 @@
               type="button"
               class="btn clear-order-btn"
               (click)="clearPicked()"
-              [disabled]="picked().length === 0"
+              [disabled]="picked().length === 0 || locked()"
             >
               <i class="fa-regular fa-trash-can"></i>
               <span>{{ t('clear') }}</span>
@@ -152,6 +116,14 @@
         </div>
 
         <div class="card-body">
+          @if (orderLoading()) {
+            <span class="spinner-border spinner-border-sm" role="status"></span>
+          } @else if (orderError()) {
+            <div class="alert alert-danger" role="alert">
+              {{ t('failed_load_order') }}
+              <button type="button" class="btn btn-link" (click)="loadOrder()">{{ t('reload') }}</button>
+            </div>
+          }
           <div class="alert alert-warning py-2 px-3 mb-2 small" *ngIf="orderWarning()">
             <i class="fa-solid fa-triangle-exclamation me-1"></i>
             {{ orderWarning() }}
@@ -165,7 +137,7 @@
             <div
               class="picked-row-compact d-flex align-items-center gap-2"
               *ngFor="let p of picked(); let i = index; trackBy: trackByUid"
-              cdkDrag
+              cdkDrag [cdkDragDisabled]="locked()"
               [class.active]="isActive(p)"
             >
               <div class="drag-handle-compact" cdkDragHandle [title]="t('count')">
@@ -178,7 +150,7 @@
               >
                 <span class="order-idx-badge mono">{{ i + 1 }}</span>
                 <div class="content-mini min-w-0 flex-grow-1">
-                  <div class="title-mini text-truncate">{{ p.name }}</div>
+                  <div class="title-mini text-truncate">{{ label(p) }}</div>
                   <div class="meta-mini d-flex align-items-center gap-2 flex-wrap">
                     <span>{{ badgeFor(p) }}</span>
                     <span class="meta-dot">•</span>
@@ -192,14 +164,14 @@
               <button
                 type="button"
                 class="btn remove-picked-btn flex-shrink-0"
-                (click)="removeFromPicked(p)"
+                [disabled]="locked()" (click)="removeFromPicked(p)"
                 [attr.aria-label]="t('clear')"
               >
                 <i class="fa-regular fa-trash-can"></i>
               </button>
             </div>
 
-            <div *ngIf="picked().length === 0" class="empty-state-box">
+            <div *ngIf="!picked().length && !orderLoading() && !orderError()" class="empty-state-box">
               <div class="empty-icon-circle empty-icon-circle--amber">
                 <i class="fa-solid fa-arrows-up-down-left-right"></i>
               </div>
@@ -212,7 +184,7 @@
           <button
             type="button"
             class="btn submit-order-btn w-100"
-            [disabled]="picked().length === 0 || saving()"
+            [disabled]="picked().length === 0 || locked() || !!orderWarning()"
             (click)="submitOrder()"
           >
             <span *ngIf="saving()" class="spinner-border spinner-border-sm me-2"></span>
@@ -242,7 +214,7 @@
           <ng-container *ngIf="active(); else noSel">
             <div class="details-pane fade-in">
               <div class="hero-compact mb-3">
-                <div class="hero-title">{{ active()!.name }}</div>
+                <div class="hero-title">{{ label(active()!) }}</div>
                 <div class="hero-sub mono">#{{ active()!.id | slice: 0 : 12 }}</div>
               </div>
 

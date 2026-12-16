@@ -273,28 +273,11 @@
             <!-- CREATE MODE: Subscription Plan + Fee + Duration + Payment Confirmation -->
             @if (!isEditing()) {
               <div class="mb-3">
-                <label class="form-label field-label mb-1" for="createPlanSelect">
-                  {{ 'chooseSubscription' | t }}
-                </label>
-                <select
-                  id="createPlanSelect"
-                  class="form-select form-select-sm reg-input"
-                  formControlName="pricingSchemaId"
-                  [attr.disabled]="loadingSchemas() || !schemas().length || isCreateFrozen() ? true : null"
-                >
-                  <option [ngValue]="null" disabled>
-                    {{
-                      loadingSchemas()
-                        ? ('loadingSchemas' | t)
-                        : !schemas().length
-                          ? ('noSubscriptionPlans' | t)
-                          : ('chooseSubscriptionPlaceholder' | t)
-                    }}
-                  </option>
-                  <option *ngFor="let s of schemas()" [value]="s.id">
-                    {{ s.name }} — {{ formatAmount(s.price) }} ({{ formatPlanDuration(s) }})
-                  </option>
-                </select>
+                <div class="form-label field-label mb-1">{{ 'chooseSubscription' | t }}</div>
+                @if (catalog(); as plans) {
+                  <app-pricing-tree [catalog]="plans" [selectedId]="selectedPlanId()"
+                    [disabled]="loadingSchemas() || isCreateFrozen()" (selected)="selectPlan($event)" />
+                }
 
                 <div
                   class="alert alert-danger py-1 px-2 mt-2 mb-0 x-small d-flex align-items-center justify-content-between gap-2"
@@ -312,7 +295,7 @@
 
                 <div
                   class="text-muted x-small mt-1"
-                  *ngIf="!loadingSchemas() && !schemasError() && !schemas().length"
+                  *ngIf="!loadingSchemas() && !schemasError() && !catalog()?.leaves?.length"
                 >
                   <i class="fa-solid fa-circle-info me-1"></i>{{ 'noSubscriptionPlans' | t }}
                 </div>
@@ -327,6 +310,10 @@
                 <!-- Plan Quote & Explicit Payment Confirmation -->
                 @if (selectedPlan(); as plan) {
                   <div class="plan-quote-panel mt-2">
+                    <div class="plan-quote-row">
+                      <span>{{ 'chooseSubscription' | t }}</span>
+                      <bdi class="fw-semibold">{{ selectedPlanLabel() }}</bdi>
+                    </div>
                     <div class="plan-quote-row">
                       <span>{{ 'subscriptionFee' | t }}</span>
                       <strong class="mono text-primary" dir="ltr">{{ formatAmount(plan.price) }}</strong>
@@ -347,7 +334,7 @@
                         type="checkbox"
                         class="form-check-input mt-0"
                         [checked]="paymentConfirmed()"
-                        [disabled]="isCreateFrozen()"
+                        [disabled]="isCreateFrozen() || loadingSchemas()"
                         (change)="onPaymentConfirmChange($any($event.target).checked)"
                       />
                       <span>{{ 'paymentConfirmLabel' | t }}</span>
@@ -912,7 +899,8 @@
 @if (renewTarget(); as member) {
   <app-membership-renew-modal
     [membership]="member"
-    [plans]="schemas()"
+    [catalog]="catalog()"
+    [plansError]="schemasError()"
     [loadingPlans]="loadingSchemas()"
     (closed)="closeRenewModal()"
     (renewed)="onMembershipRenewed($event)"

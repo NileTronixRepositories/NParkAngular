@@ -1,5 +1,6 @@
+import type { CurrentPricingClassification } from '../Pricing/pricing-tree';
 import { PricingSchemeType } from '../Pricing/pricing-scheme.models';
-import { DurationTypeValue, MembershipPurchase } from '../Membership/membership-finance.models';
+import { MembershipPurchase } from '../Membership/membership-finance.models';
 
 export { PricingSchemeType } from '../Pricing/pricing-scheme.models';
 export type {
@@ -23,19 +24,6 @@ export interface DocumentItem {
   isImage: boolean;
   file?: File | null;
   remoteId?: string;
-}
-
-export interface PricingSchemaDto {
-  id: string;
-  name: string;
-  description?: string | null;
-  salary?: number | null;
-  price?: number | null;
-  durationType?: DurationTypeValue | null;
-  durationValue?: number | null;
-  startTime?: string | null;
-  endTime?: string | null;
-  pricingSchemeType?: PricingSchemeType | null;
 }
 
 export interface EnterPriceSchemaSelectionDto {
@@ -73,7 +61,7 @@ export interface VehicleImageDto {
   contentType?: string;
   mimeType?: string;
 }
-export interface ParkingMembershipDto {
+export interface ParkingMembershipDto extends CurrentPricingClassification {
   id: string;
   name: string;
   phone: string;
@@ -84,7 +72,6 @@ export interface ParkingMembershipDto {
   vehicleNumber: string;
   cardNumber: string;
   pricingSchemeId: string;
-  pricingSchemeName?: string | null;
   startTime: string | null;
   endTime: string | null;
   createdAt: string;

@@ -1,3 +1,4 @@
+import { indexPricingTree } from '../../Domain/Pricing/pricing-tree';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -103,6 +104,14 @@ function makeSettlementReport(
     transactionCount,
     data: rows,
   };
+}
+
+function subscriptionCatalog(plans: SubscriptionPlan[]) {
+  return indexPricingTree<SubscriptionPlan>({
+    pricingSchemeType: 2,
+    categories: [{ id: 'civilian', name: 'Civilian', children: plans.slice(0, 1) }],
+    standaloneSchemes: plans.slice(1),
+  }, 2);
 }
 
 describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integration', () => {
@@ -311,7 +320,7 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
 
     const registration = TestBed.inject(Registrationservice);
     httpMock = TestBed.inject(HttpTestingController);
-    spyOn(registration, 'getAll').and.returnValue(of(samplePlans));
+    spyOn(registration, 'getSubscriptionTree').and.returnValue(of(subscriptionCatalog(samplePlans)));
     spyOn(registration, 'getMemberships').and.returnValue(
       of({
         currentPage: 1,
@@ -502,7 +511,7 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     const fixture = TestBed.createComponent(MembershipRenewModalComponent);
     const cmp = fixture.componentInstance;
     fixture.componentRef.setInput('membership', sampleMember);
-    fixture.componentRef.setInput('plans', samplePlans);
+    fixture.componentRef.setInput('catalog', subscriptionCatalog(samplePlans));
     fixture.componentRef.setInput('loadingPlans', false);
     fixture.detectChanges();
 
@@ -517,7 +526,7 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
       samplePlans[1],
       samplePlans[2],
     ];
-    fixture.componentRef.setInput('plans', repricedPlans);
+    fixture.componentRef.setInput('catalog', subscriptionCatalog(repricedPlans));
     fixture.detectChanges();
     expect(cmp.selectedPlan()?.price).toBe(3500);
     expect(cmp.paymentConfirmed()).toBeFalse();
@@ -525,11 +534,11 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
 
     // FIX-030: Same plan ID refreshed with updated duration (2 calendar years) -> displayed immediately & resets confirmation!
     cmp.onPaymentConfirmToggle(true);
-    fixture.componentRef.setInput('plans', [
+    fixture.componentRef.setInput('catalog', subscriptionCatalog([
       { ...samplePlans[0], price: 3500, durationValue: 2 },
       samplePlans[1],
       samplePlans[2],
-    ]);
+    ]));
     fixture.detectChanges();
     expect(cmp.selectedPlan()?.durationValue).toBe(2);
     expect(cmp.paymentConfirmed()).toBeFalse();
@@ -545,14 +554,14 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     expect(cmp.paymentConfirmed()).toBeFalse();
 
     // FIX-033: Plan removed from catalog blocks submission immediately
-    fixture.componentRef.setInput('plans', [samplePlans[1], samplePlans[2]]);
+    fixture.componentRef.setInput('catalog', subscriptionCatalog([samplePlans[1], samplePlans[2]]));
     fixture.detectChanges();
     expect(cmp.selectedPlan()).toBeNull();
     expect(cmp.selectedPlanRemoved()).toBeTrue();
     expect(cmp.canSubmit()).toBeFalse();
 
     // Restore repriced plans -> simulate Membership.PriceMismatch (definitive rejection FIX-017, FIX-034)
-    fixture.componentRef.setInput('plans', repricedPlans);
+    fixture.componentRef.setInput('catalog', subscriptionCatalog(repricedPlans));
     fixture.detectChanges();
     cmp.onPaymentConfirmToggle(true);
 
@@ -589,7 +598,7 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     expect(sentPayloads[1].expectedEndDate).toBe('2027-06-30T12:00:00.1234567');
 
     // FIX-035: Refreshing plans while OutcomeUnknown must NOT alter frozen payload!
-    fixture.componentRef.setInput('plans', [{ ...samplePlans[0], price: 4200 }]);
+    fixture.componentRef.setInput('catalog', subscriptionCatalog([{ ...samplePlans[0], price: 4200 }]));
     fixture.detectChanges();
     expect(cmp.frozenPayload?.expectedAmount).toBe(3500);
     expect(cmp.frozenPayload?.requestId).toBe(pendingUuid);
@@ -607,7 +616,7 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
       ...sampleMember,
       endDate: '2027-06-30T12:00:00.1234567',
     });
-    reopenedFixture.componentRef.setInput('plans', repricedPlans);
+    reopenedFixture.componentRef.setInput('catalog', subscriptionCatalog(repricedPlans));
     reopenedFixture.detectChanges();
 
     expect(reopenedCmp.opState()).toBe('OutcomeUnknown');
@@ -616,7 +625,7 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     // FIX-021: Unrelated membership (mem-2) is NOT blocked by mem-1's unresolved renewal!
     const unrelatedFixture = TestBed.createComponent(MembershipRenewModalComponent);
     unrelatedFixture.componentRef.setInput('membership', { ...sampleMember, id: 'mem-2' });
-    unrelatedFixture.componentRef.setInput('plans', repricedPlans);
+    unrelatedFixture.componentRef.setInput('catalog', subscriptionCatalog(repricedPlans));
     unrelatedFixture.detectChanges();
     expect(unrelatedFixture.componentInstance.opState()).toBe('Reviewing');
 

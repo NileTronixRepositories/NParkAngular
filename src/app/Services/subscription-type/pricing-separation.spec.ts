@@ -1,3 +1,5 @@
+import { indexPricingTree, ExitLeaf } from '../../Domain/Pricing/pricing-tree';
+import { AuthService } from '../Auth/auth-service';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -354,14 +356,15 @@ describe('Pricing System Separation & Configuration Integration', () => {
   });
 
   // ===== AltaeriffaComponent Category Switching & Immutability =====
-  it('prevents category change during edit and resets page to 1 on server-side category filter', () => {
+  it('prevents a type change during edit and resets paging on type filter', () => {
     const apiSpy = jasmine.createSpyObj<SubscriptionType>('SubscriptionType', [
-      'list',
+      'list', 'listCategories',
       'add',
       'update',
       'createEnterPriceSchema',
       'delete',
     ]);
+    apiSpy.listCategories.and.returnValue(of([]));
     apiSpy.list.and.returnValue(
       of({
         currentPage: 1,
@@ -378,6 +381,7 @@ describe('Pricing System Separation & Configuration Integration', () => {
     TestBed.configureTestingModule({
       imports: [AltaeriffaComponent],
       providers: [
+        { provide: AuthService, useValue: { hasPermission: () => true } },
         { provide: SubscriptionType, useValue: apiSpy },
         { provide: AltaeriffaTourService, useValue: { startTour: () => {}, cancelTour: () => {} } },
       ],
@@ -387,13 +391,13 @@ describe('Pricing System Separation & Configuration Integration', () => {
     const cmp = fixture.componentInstance;
     fixture.detectChanges();
 
-    // Switching category on page 2 resets to page 1 and calls backend with pricingSchemeType
+    // Switching type on page 2 resets to page 1 and calls backend with pricingSchemeType
     cmp.page.set(2);
-    cmp.setCategoryFilter(PricingSchemeType.Exit);
+    cmp.setTypeFilter(PricingSchemeType.Exit);
     expect(cmp.page()).toBe(1);
-    expect(apiSpy.list).toHaveBeenCalledWith(1, 10, '', PricingSchemeType.Exit);
+    expect(apiSpy.list).toHaveBeenCalledWith(1, 10, '', PricingSchemeType.Exit, '');
 
-    // Editing locks category
+    // Editing locks type
     cmp.edit({
       id: 'sub-1',
       name: 'Monthly',
@@ -407,19 +411,19 @@ describe('Pricing System Separation & Configuration Integration', () => {
       totalHours: null,
       isEnterPriceSchema: false,
     });
-    expect(cmp.selectedCategory()).toBe(PricingSchemeType.Subscription);
-    cmp.selectCategory(PricingSchemeType.Exit);
-    expect(cmp.selectedCategory()).toBe(PricingSchemeType.Subscription);
+    expect(cmp.selectedType()).toBe(PricingSchemeType.Subscription);
+    cmp.selectType(PricingSchemeType.Exit);
+    expect(cmp.selectedType()).toBe(PricingSchemeType.Subscription);
   });
 
   // ===== VisitorComponent Duplicate Positions & 409/503 Handling =====
   it('supports duplicate Exit tiers in order and preserves order on 503 failure while refreshing on 409', () => {
     const visitorSpy = jasmine.createSpyObj<VisitorServices>('VisitorServices', [
-      'getRepeated',
+      'getExitTree',
       'getOrder',
       'addOrder',
     ]);
-    const tier = {
+    const tier: ExitLeaf = {
       id: 'ex-1',
       name: 'First Hour',
       price: 20,
@@ -428,13 +432,16 @@ describe('Pricing System Separation & Configuration Integration', () => {
       durationType: DurationType.Hours,
       pricingSchemeType: PricingSchemeType.Exit,
     };
-    visitorSpy.getRepeated.and.returnValue(of([tier]));
+    visitorSpy.getExitTree.and.returnValue(of(indexPricingTree<ExitLeaf>({
+      pricingSchemeType: 3, categories: [], standaloneSchemes: [tier],
+    }, 3)));
     visitorSpy.getOrder.and.returnValue(of([tier]));
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       imports: [VisitorComponent],
       providers: [
+        { provide: AuthService, useValue: { hasPermission: () => true } },
         { provide: VisitorServices, useValue: visitorSpy },
         { provide: VisitorTourService, useValue: { startTour: () => {}, cancelTour: () => {} } },
       ],
@@ -445,7 +452,7 @@ describe('Pricing System Separation & Configuration Integration', () => {
     fixture.detectChanges();
 
     // Add same tier a second time at position 2 (EXT-04)
-    cmp.addToPicked(tier);
+    cmp.addToPicked(tier.id);
     expect(cmp.picked().length).toBe(2);
 
     // 503 OrderSaveFailed preserves current picked list and re-enables save (EXT-08)
