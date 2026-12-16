@@ -1,0 +1,221 @@
+<section
+  class="card shadow-sm mb-3 small"
+  [attr.aria-busy]="loading"
+  aria-labelledby="balance-title"
+>
+  <div class="card-body">
+    <div class="d-flex align-items-center flex-wrap gap-2">
+      <h2 id="balance-title" class="h6 fw-bold mb-0">
+        {{ ar() ? 'النقد المستحق · بوابة' : 'Outstanding cash · Gate' }} {{ gateLabel }}
+      </h2>
+      <span class="text-body-secondary" role="status">
+        @if (loading) {
+          {{ ar() ? 'جارٍ التحديث…' : 'Updating…' }}
+        } @else if (updated) {
+          {{ ar() ? 'آخر تحديث' : 'Updated' }} {{ time(updated, ar()) }}
+        }
+      </span>
+      <div class="d-flex flex-wrap gap-2 ms-auto">
+        <button
+          class="btn btn-sm btn-outline-secondary"
+          type="button"
+          (click)="refresh()"
+          [disabled]="loading"
+        >
+          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> {{ ar() ? 'تحديث' : 'Refresh' }}
+        </button>
+        <button
+          class="btn btn-sm btn-outline-primary"
+          type="button"
+          [disabled]="!balance"
+          [attr.aria-expanded]="expanded"
+          (click)="expanded = !expanded"
+        >
+          {{ ar() ? 'تفاصيل النقد' : 'Cash details' }}
+        </button>
+        <button class="btn btn-sm btn-success" type="button" (click)="settle.emit()">
+          {{ ar() ? 'تسوية المشرف' : 'Supervisor settlement' }}
+        </button>
+      </div>
+    </div>
+    @if (error) {
+      <div role="alert" class="text-danger mt-2">
+        @if (error === 'forbidden') {
+          {{ ar() ? 'تعذر التحقق من صلاحية البوابة.' : 'Gate authorization required.' }}
+          <a routerLink="/gate-selection">{{ ar() ? 'أعد اختيار البوابة' : 'Reselect gate' }}</a>
+        } @else {
+          {{
+            ar() ? 'الرصيد غير متاح. أعد المحاولة.' : 'Balance unavailable. Refresh to try again.'
+          }}
+        }
+      </div>
+    }
+    @if (balance; as b) {
+      @let cash = ar() ? 'ج.م' : b.currency;
+      @let eligible = ar() ? 'متاح للتسوية' : 'Eligible for settlement';
+      @let review = ar() ? 'يتطلب مراجعة' : 'Needs review';
+      @let payments = ar() ? 'المدفوعات' : 'Payments';
+      @let total = ar() ? 'إجمالي البوابة' : 'Gate total';
+      @let cashier = ar() ? 'الكاشير' : 'Cashier';
+      @let unknown = ar() ? 'غير منسوب' : 'Unattributed';
+      @let page = b.transactions;
+      <dl class="row row-cols-2 row-cols-md-4 g-2 mt-1 mb-0">
+        <div>
+          <dt class="fw-normal">{{ total }}</dt>
+          <dd class="h5 mb-0 fw-bold">
+            {{ b.totalOutstandingAmount | number: '1.2-2' }} {{ cash }}
+          </dd>
+        </div>
+        <div>
+          <dt class="fw-normal">{{ payments }}</dt>
+          <dd class="h5 mb-0">{{ b.totalPaymentCount }}</dd>
+        </div>
+        <div>
+          <dt class="fw-normal">{{ eligible }}</dt>
+          <dd class="h5 mb-0 text-success">
+            {{ b.settlementEligibleAmount | number: '1.2-2' }} {{ cash }}
+          </dd>
+        </div>
+        <div>
+          <dt class="fw-normal">{{ review }}</dt>
+          <dd class="h5 mb-0" [class.text-danger]="b.reviewAmount">
+            {{ b.reviewAmount | number: '1.2-2' }} {{ cash }}
+          </dd>
+        </div>
+      </dl>
+      @if (!b.totalPaymentCount) {
+        <p class="text-body-secondary mt-2 mb-0">
+          {{ ar() ? 'لا توجد مدفوعات مستحقة' : 'No outstanding payments' }}
+        </p>
+      } @else if (expanded) {
+        <div class="table-responsive mt-3">
+          <table class="table table-sm align-middle text-nowrap">
+            <caption class="caption-top">
+              {{
+                ar() ? 'الأرصدة حسب الكاشير' : 'Cashier balances'
+              }}
+              ({{
+                cash
+              }})
+            </caption>
+            <thead>
+              <tr>
+                <th>{{ cashier }}</th>
+                <th>{{ payments }}</th>
+                <th>{{ ar() ? 'المستحق' : 'Outstanding' }}</th>
+                <th>{{ eligible }}</th>
+                <th>{{ review }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of b.employees; track row.employeeUserId) {
+                <tr>
+                  <th scope="row">{{ row.employeeName || unknown }}</th>
+                  <td>{{ row.paymentCount }}</td>
+                  <td>{{ row.outstandingAmount | number: '1.2-2' }}</td>
+                  <td>{{ row.settlementEligibleAmount | number: '1.2-2' }}</td>
+                  <td>{{ row.reviewAmount | number: '1.2-2' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <label for="employee">{{ cashier }}</label>
+          <select
+            id="employee"
+            class="form-select form-select-sm w-auto mw-100"
+            #filter
+            (change)="changePage(1, filter.value)"
+          >
+            <option value="" [selected]="!employee">
+              {{ ar() ? 'كل الكاشير' : 'All cashiers' }}
+            </option>
+            @for (row of b.employees; track row.employeeUserId) {
+              @if (row.employeeUserId) {
+                <option [value]="row.employeeUserId" [selected]="employee === row.employeeUserId">
+                  {{ row.employeeName || unknown }}
+                </option>
+              }
+            }
+          </select>
+          <strong
+            >{{ ar() ? 'المجموع المحدد' : 'Filtered total' }}
+            {{ page.filteredOutstandingAmount | number: '1.2-2' }} {{ cash }}</strong
+          >
+          <span>{{ payments }} · {{ page.totalItems }}</span>
+        </div>
+        <div class="table-responsive mt-2" tabindex="0">
+          <table class="table table-sm table-striped text-nowrap">
+            <caption class="visually-hidden">
+              {{
+                payments
+              }}
+            </caption>
+            <thead>
+              <tr>
+                <th>{{ ar() ? 'التذكرة' : 'Ticket' }}</th>
+                <th>{{ ar() ? 'المركبة' : 'Vehicle' }}</th>
+                <th>{{ ar() ? 'البطاقة' : 'Card' }}</th>
+                <th>{{ cashier }}</th>
+                <th>{{ ar() ? 'وقت الدفع بالقاهرة' : 'Paid (Cairo)' }}</th>
+                <th>{{ ar() ? 'يوم العمل' : 'Business date' }}</th>
+                <th>{{ ar() ? 'بوابة الدفع' : 'Payment gate' }}</th>
+                <th>{{ cash }}</th>
+                <th>{{ ar() ? 'الحالة' : 'Status' }}</th>
+                <th>{{ ar() ? 'المصدر' : 'Source' }}</th>
+                <th>{{ ar() ? 'التسوية' : 'Settlement' }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (p of page.data; track p.sourceRecordId) {
+                <tr>
+                  <td>{{ p.ticketNumber || '—' }}</td>
+                  <td>{{ p.vehicleNumber || '—' }}</td>
+                  <td>{{ p.cardNumber || '—' }}</td>
+                  <td>{{ p.employeeName || unknown }}</td>
+                  <td>{{ time(p.paymentConfirmedAtUtc, ar()) || '—' }}</td>
+                  <td dir="ltr">{{ p.businessDate || '—' }}</td>
+                  <td>{{ p.paymentGateId === b.gateId ? gateLabel : p.paymentGateId }}</td>
+                  <td>{{ p.amount | number: '1.2-2' }}</td>
+                  <td>{{ statusLabel(p.lifecycleStatus) }}</td>
+                  <td>
+                    {{
+                      ar()
+                        ? { PendingEntry: 'طلب دخول', Ticket: 'تذكرة', Archive: 'أرشيف' }[p.source]
+                        : p.source === 'PendingEntry'
+                          ? 'Pending entry'
+                          : p.source
+                    }}
+                  </td>
+                  <td [class.text-danger]="p.ambiguous || !p.settlementEligible">
+                    {{ p.ambiguous || !p.settlementEligible ? review : eligible }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="d-flex justify-content-center align-items-center gap-3">
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm"
+            (click)="changePage(page.pageNumber - 1)"
+            [disabled]="loading || page.pageNumber <= 1"
+          >
+            {{ ar() ? 'السابق' : 'Previous' }}
+          </button>
+          {{ page.pageNumber }}
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm"
+            (click)="changePage(page.pageNumber + 1)"
+            [disabled]="loading || page.pageNumber * page.pageSize >= page.totalItems"
+          >
+            {{ ar() ? 'التالي' : 'Next' }}
+          </button>
+        </div>
+      }
+    }
+  </div>
+</section>

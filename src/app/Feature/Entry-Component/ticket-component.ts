@@ -1,6 +1,5 @@
 import {
   Component,
-  ElementRef,
   ViewChild,
   inject,
   signal,
@@ -11,8 +10,7 @@ import {
 } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { Subscription, firstValueFrom, of, timer } from 'rxjs';
+import { Subscription, defer, firstValueFrom, of, retry, throwError, timer } from 'rxjs';
 import { catchError, exhaustMap, finalize, switchMap, take } from 'rxjs/operators';
 import { Router } from '@angular/router';
 import {
@@ -31,14 +29,10 @@ import {
 
 import {
   TicketDto,
-  TicketAction,
-  TicketDetailsDto,
   ParkingCardSummaryDto,
-  CollectDailyTicketsResponse,
-  MembershipCheckResponse,
+  VehicleMembershipLookupResponse,
   CardMembershipCheckResponse,
   AddTicketRequest,
-  EntryConfirmationStatus,
   EntryRequestResponse,
   isEntryRequestFailed,
   isEntryRequestInFlight,
@@ -47,24 +41,16 @@ import {
 import {
   GateOperationResponse,
   generateGateRequestId,
-  isFailedGateOperationStatus,
-  isInFlightGateOperationStatus,
-  isUncertainGateOutcome,
 } from '../../Domain/Gate/gate-operation.models';
-import { GateOperationService } from '../../Services/Gate/gate-operation.service';
 import { GateOperationStoreService } from '../../Services/Gate/gate-operation-store.service';
 import { DashboardHubService } from '../../Services/OverView/dashboard-hub.service';
 
 import { TicketsServices } from '../../Services/Tickets/tickets-services';
 import { LanguageService, AppLang } from '../../Services/i18n/language-service';
-import {
-  GateConnectionInfo,
-  GateServices,
-  OpenGateResponse,
-} from '../../Services/Gate/gate-services';
+import { GateConnectionInfo, GateServices } from '../../Services/Gate/gate-services';
 import { GatePeripheralFacade } from '../../Services/Gate/gate-peripheral.facade';
 import { AuthService } from '../../Services/Auth/auth-service';
-import { GateDevicePeripheral, GateDto, GateType } from '../../Domain/Auth/auth.models';
+import { GateDevicePeripheral, GateType } from '../../Domain/Auth/auth.models';
 import {
   OperationalConfigErrorKind,
   OperationalConfigStatus,
@@ -88,6 +74,7 @@ import {
 import { TicketsTableBlockComponent } from './tickets-table-block-component/tickets-table-block-component';
 import { SearchBlockComponent } from '../Shared/search-block-component/search-block-component';
 import { ScanHubService, ScanFileMessage } from '../../Services/Gate/scan-hub.service';
+import { supportsVehicleImage } from '../../Services/Gate/vehicle-images';
 import { ScannerAttachmentService } from '../../Services/Gate/scanner-attachment.service';
 import {
   LprSignalRService,
@@ -95,14 +82,18 @@ import {
   LprVehicleDetectedEvent,
 } from '../../Services/Gate/lpr-signalr.service';
 import { EntryTourService } from '../../Services/Entry/entry-tour.service';
-import { SupervisorModalBlockComponent } from '../Shared/supervisor-modal-block-component/supervisor-modal-block-component';
+import { GateBalance } from './gate-balance/gate-balance';
 import { SupervisorFinanceV2ModalComponent } from '../Finance/supervisor-finance-v2-modal/supervisor-finance-v2-modal';
 import { ParkingSettlementReceipt } from '../../Domain/finance/finance.models';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
 import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
-import { EntranceLeaf, PricingCatalog, PricingContractError } from '../../Domain/Pricing/pricing-tree';
+import {
+  EntranceLeaf,
+  PricingCatalog,
+  PricingContractError,
+} from '../../Domain/Pricing/pricing-tree';
 import { Registrationservice } from '../../Services/registration/registrationservice';
 import {
   PrintJobExecutionResult,
@@ -128,12 +119,11 @@ interface EntryVehicleImage {
   standalone: true,
   imports: [
     CommonModule,
-    FormsModule,
     GateDevicesBlockComponent,
     IssueTicketBlockComponent,
     TicketsTableBlockComponent,
     SearchBlockComponent,
-    SupervisorModalBlockComponent,
+    GateBalance,
     SupervisorFinanceV2ModalComponent,
     TicketDetailsModalBlockComponent,
     TranslatePipePipe,
@@ -178,7 +168,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   private readonly registrationSvc = inject(Registrationservice);
   private readonly configSvc = inject(Configurationervices);
   private readonly ticketPrint = inject(TicketPrintService);
-  private readonly gateOperationSvc = inject(GateOperationService);
   private readonly gateOperationStore = inject(GateOperationStoreService);
   private readonly dashboardHub = inject(DashboardHubService);
 
@@ -187,16 +176,8 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   // =======================
-  // Gate selection
-  // =======================
-  showGateSelectionModal = false;
-  gatesList: GateDto[] = [];
-  selectedGateId: string | number | null = null;
-  gateLoading = false;
-  gateSaving = false;
-
+  // Current gate
   gatePeripheral: GateDevicePeripheral | null = null;
-  cashierToken: string | null = null;
   gateConnectionInfo: GateConnectionInfo | null = null;
   gateConnectionLoading = false;
   gateConnectionError: string | null = null;
@@ -204,10 +185,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   snapshotError: string | null = null;
   openGateLoading = false;
   openGateError: string | null = null;
-  lastOpenGateResponse: OpenGateResponse | null = null;
   lastIssuedValidExitDate: string | null = null;
-  lastIssuedEntryConfirmationStatus: EntryConfirmationStatus | null = null;
-  private confirmedEntryOperationIds = new Set<string>();
 
   // =======================
   // Manual inputs / card
@@ -235,7 +213,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   pricingSchemasLoading = false;
   pricingSchemasError: string | null = null;
   selectedPricingSchemaId = '';
-  entrancePaymentConfirmed = false;
   collectionPriceType: PriceType | null = null;
   operationalConfigStatus: OperationalConfigStatus = 'Loading';
   operationalConfigError: string | null = null;
@@ -263,35 +240,20 @@ export class TicketComponent implements OnInit, OnDestroy {
   // Card summary (subscriber)
   // =======================
   cardSummary: ParkingCardSummaryDto | null = null;
-  loadingCardSummary = false;
 
   // =======================
   // Ticket summary / cashier
   // =======================
   lastIssuedTicketId: string | number | null = null;
   lastIssuedTicketInfo: string | null = null;
-  private _lastTicketPrice: number | null = null;
-  private _lastTicketCreatedAt: string | null = null;
-  private _cashierCollected = false;
-  collectingCashierCash = false;
-  collectingTicketId: string | null = null;
+  lastIssuedPrice: number | null = null;
+  lastIssuedCreatedAt: string | null = null;
   lastIssuedVehicleNumber: string | null = null;
 
   // =======================
-  // Daily collect summary (Supervisor)
-  // =======================
-  collectSummary: CollectDailyTicketsResponse | null = null;
-  collectLoading = false;
-
-  // Supervisor collect (Finance V2 enabled by default; legacy disabled when V2 active)
-  useFinanceV2Settlement = true;
+  // Supervisor settlement
   showFinanceV2SettlementModal = false;
-  showSupervisorCollectModal = false;
-  supervisorUsername = '';
-  supervisorPassword = '';
-  supervisorCollectLoading = false;
-  supervisorCollectError: string | null = null;
-  supervisorCollectToken: string | null = null;
+  @ViewChild(GateBalance) private balance?: GateBalance;
 
   // Ticket Details Modal
   showTicketDetailsModal = false;
@@ -302,14 +264,10 @@ export class TicketComponent implements OnInit, OnDestroy {
   // Tickets list / filters
   // =======================
   tickets: TicketDto[] = [];
-  filtered: TicketDto[] = [];
   loading = false;
+  private ticketList?: Subscription;
+  private search?: Subscription;
 
-  q = '';
-  action: '' | TicketAction = '';
-  gate: string = '';
-
-  // =======================
   // Issue ticket QR state
   // =======================
   adding = false;
@@ -319,14 +277,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   printReceiptEnabled = true;
 
   // =======================
-  // Scan / admit
-  // =======================
-  scanBuffer = '';
-  scanning = false;
-  scannedTicket: TicketDetailsDto | null = null;
-  collecting = false;
-
-  totalPriceToday = 0;
+  // Vehicle attachments
   scannedFile: EntryVehicleImage | null = null;
   uploadedVehicleImages: EntryVehicleImage[] = [];
 
@@ -342,28 +293,14 @@ export class TicketComponent implements OnInit, OnDestroy {
     clientRequestId?: string;
     attemptRequestId?: string;
     entryRequestId?: string | null;
-    isSubscriber: boolean;
-    vehicleNumber?: string | null;
-    cardNumber?: string | null;
-    pricingSchemaId?: string | null;
-    expectedBasePrice?: number | null;
-    hadAttachments: boolean;
-    gateId: string;
-    userId: string;
-    createdAtUtc: string;
+    previousOperationId?: string | null;
   } | null = null;
 
   entryStatusPanelDismissed = false;
   entryRecoveryError: string | null = null;
-  entryRecoveryAuthRequired = false;
-  recoverableEntryRequestRef: {
-    entryRequestId: string;
-    operationId: string | null;
-    paymentConfirmed: boolean;
-    paidAmount: number;
-    gateId: string;
-    userId: string;
-  } | null = null;
+  recoverableEntryRequestRef: { entryRequestId: string } | null = null;
+  private recovery?: Subscription;
+  private recoveredRequestId?: string;
 
   // Independent automatic visitor entry monitoring state (Bug #5)
   automaticEntryRequest: EntryRequestResponse | null = null;
@@ -384,7 +321,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   private pendingAttemptRequestId: string | null = null;
   private pendingAutomaticAttemptRequestId: string | null = null;
   private lastSubmittedEntryPayload: AddTicketRequest | null = null;
-  private lastEntryLocationHeader: string | null = null;
 
   // Single-lifecycle polling & refresh subscriptions (Bug #1)
   private entryRequestPollSub: Subscription | null = null;
@@ -403,9 +339,13 @@ export class TicketComponent implements OnInit, OnDestroy {
   private readonly seenTicketAddedIds = new Set<string>();
   private readonly seenAutomaticOpStates = new Set<string>();
 
-  private readonly entryRequestStorageKey = 'npark_active_entry_request_v1';
-  private readonly unresolvedSubmissionStorageKey = 'npark_unresolved_entry_submission_v1';
-  private readonly printRecoveryStorageKey = 'npark_entry_print_recovery_v1';
+  private get recoveryKey(): string {
+    return 'npark_entry_v2:' + this.currentAuthContextKey();
+  }
+
+  private get printRecoveryStorageKey(): string {
+    return 'npark_entry_print_v2:' + this.currentAuthContextKey();
+  }
 
   get entryRequestInFlight(): boolean {
     return isEntryRequestInFlight(this.activeEntryRequest);
@@ -432,6 +372,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     return (
       isEntryRequestInFlight(request) ||
       !isEntryRequestFailed(request) ||
+      request.paymentConfirmed ||
       request.status === 'Unknown' ||
       request.retryAllowed ||
       request.requiresReconciliation === true
@@ -459,7 +400,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     ) {
       return true;
     }
-    return !!this.recoverableEntryRequestRef?.paymentConfirmed;
+    return false;
   }
 
   get entryFailureMessage(): string | null {
@@ -488,37 +429,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   searchingTickets = false;
   searchResults: TicketDto[] = [];
 
-  // =======================
-  // Getters / Setters
-  // =======================
-  get lastIssuedPrice(): number | null {
-    return this._lastTicketPrice;
-  }
-  set lastIssuedPrice(v: number | null) {
-    this._lastTicketPrice = v;
-  }
-
-  get lastIssuedCreatedAt(): string | null {
-    return this._lastTicketCreatedAt;
-  }
-  set lastIssuedCreatedAt(v: string | null) {
-    this._lastTicketCreatedAt = v;
-  }
-
-  get lastIssuedCollected(): boolean {
-    return this._cashierCollected;
-  }
-  set lastIssuedCollected(v: boolean) {
-    this._cashierCollected = v;
-  }
-
-  get cashierConfirming(): boolean {
-    return this.collectingCashierCash;
-  }
-  set cashierConfirming(v: boolean) {
-    this.collectingCashierCash = v;
-  }
-
   get hasVehicleImages(): boolean {
     return !!this.scannedFile || this.uploadedVehicleImages.length > 0;
   }
@@ -530,8 +440,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   get activeGateId(): string | number | null {
     return this.auth.getGateId();
   }
-
-  @ViewChild('scanBox') scanBox?: ElementRef<HTMLInputElement>;
 
   // =======================
   // i18n Dictionary
@@ -552,6 +460,16 @@ export class TicketComponent implements OnInit, OnDestroy {
       scan_placeholder: 'ضع المؤشر هنا ثم امسح...',
       id: 'المعرّف',
       plate: 'رقم السيارة',
+      close: 'إغلاق',
+      check_plate: 'تحقق من الاشتراك',
+      recovery_storage_failed: 'تعذر حفظ بيانات الاسترجاع. فعّل تخزين المتصفح قبل إصدار التذكرة.',
+      existing_exit_required: 'المركبة داخل الموقف. أكمل خروجها أولاً قبل إصدار تذكرة أخرى.',
+      existing_card_used: 'بطاقة الزائر مستخدمة. أكمل الخروج الحالي أولاً.',
+      entry_reserved: 'طلب الدخول قيد التنفيذ. تحقق من الطلب الأصلي قبل إعادة المحاولة.',
+      previous_payment:
+        'تم تأكيد الدفع مسبقاً. لا تحصّل مرة أخرى. استرجع الطلب مع الكاشير والبوابة الأصليين.',
+      scanner_join_failed: 'تعذر الاتصال بمحطة الماسح. تحقق من الاتصال وأعد تحميل الصفحة.',
+      invalid_vehicle_image: 'يُسمح فقط بصور JPG أو PNG أو WebP أو GIF أو BMP أو TIFF.',
       start: 'البداية',
       end: 'النهاية',
       price: 'السعر',
@@ -561,7 +479,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       tickets_entry_title: 'التذاكر — دخول',
       search_id_plate: 'بحث بالمعرّف / اللوحة',
       all_actions: 'كل الإجراءات',
-      all_gates: 'كل البوابات',
       action_in: 'دخول',
       action_out: 'خروج',
       time: 'الوقت',
@@ -581,7 +498,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       choose_gate: 'اختر البوابة',
       cancel: 'إلغاء',
       confirm: 'تأكيد',
-      no_gates_available: 'لا توجد بوابات متاحة',
       gate_devices: 'أجهزة البوابة',
       devices_status: 'حالة الأجهزة',
       pc_device: 'PC',
@@ -610,8 +526,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       vehicle_number: 'رقم المركبة',
       expiryDate: 'تاريخ الانتهاء',
       balance: 'الرصيد',
-      total_fees_today: 'إجمالي الرسوم اليوم',
-      collectAllToday: 'تحصيل اليوم',
       collect_summary: 'ملخص تحصيل اليوم',
       total_collected_amount: 'إجمالي المبلغ المحصَّل',
       total_collected_tickets: 'عدد التذاكر المحصَّلة',
@@ -699,10 +613,10 @@ export class TicketComponent implements OnInit, OnDestroy {
       entry_retry_print: 'إعادة الطباعة فقط',
       entry_clear_request: 'إغلاق',
       entry_no_ticket_issued: 'لم يتم إصدار تذكرة',
-      entry_print_failed_keep_ticket: 'تم إصدار التذكرة بنجاح، لكن تعذر الطباعة. يمكنك إعادة الطباعة دون إعادة فتح البوابة.',
+      entry_print_failed_keep_ticket:
+        'تم إصدار التذكرة بنجاح، لكن تعذر الطباعة. يمكنك إعادة الطباعة دون إعادة فتح البوابة.',
       entry_submission_outcome_unknown:
         'لم يتم التأكد من نتيجة طلب الدخول السابق. يرجى استرجاع الطلب أو التحقق منه قبل تحصيل مبلغ آخر أو إصدار طلب جديد.',
-      entry_submission_verify_clear: 'تأكيد التحقق وإعادة فتح الإدخال',
       entry_submission_payload_unavailable:
         'تعذر إعادة بناء ملفات الطلب الأصلي بعد تحديث الصفحة. يرجى التحقق من حالة الدخول قبل إصدار طلب جديد.',
       entry_recovery_temp_error:
@@ -716,7 +630,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       entry_auto_title: 'دخول تلقائي (زائر)',
       entry_auto_card_only: 'كارت فقط (بدون رقم لوحة)',
       entry_auto_retry: 'إعادة محاولة الدخول التلقائي',
-      entry_print_partial_failed: 'تعذرت طباعة بعض المستندات. يمكنك إعادة طباعة المستندات الفاشلة فقط.',
+      entry_print_partial_failed:
+        'تعذرت طباعة بعض المستندات. يمكنك إعادة طباعة المستندات الفاشلة فقط.',
       issuance_state_creating: 'جاري إصدار التذكرة...',
       issuance_state_confirming: 'جاري تأكيد دخول المركبة...',
       issuance_state_preparing_print: 'جاري تجهيز التذكرة للطباعة...',
@@ -748,8 +663,7 @@ export class TicketComponent implements OnInit, OnDestroy {
         'إعدادات التسعير التشغيلية غير متاحة حالياً لهذه البوابة. يرجى المحاولة لاحقاً أو مراجعة الإدارة.',
       operational_config_forbidden:
         'غير مصرح لهذه الجلسة بقراءة إعدادات التسعير التشغيلية للبوابة.',
-      operational_config_unauthorized:
-        'انتهت صلاحية الجلسة. يرجى إعادة تسجيل الدخول.',
+      operational_config_unauthorized: 'انتهت صلاحية الجلسة. يرجى إعادة تسجيل الدخول.',
       operational_config_invalid:
         'استجابة إعدادات التسعير التشغيلية غير صالحة. لن يتم افتراض وضع تسعير تلقائياً.',
       retry: 'إعادة المحاولة',
@@ -765,8 +679,7 @@ export class TicketComponent implements OnInit, OnDestroy {
         'وضع التسعير عند الخروج مفعّل — لا يلزم اختيار تعريفة أو تحصيل مبلغ عند الدخول.',
       base_quote_changed_reload:
         'تغيّرت قيمة التعريفة أو لم تعد صالحة. تم تحديث التعريفات؛ يرجى المراجعة والتأكيد من جديد.',
-      payment_server_evidence_required:
-        'لا يمكن تأكيد الدفع محلياً دون إثبات معتمد من الخادم.',
+      payment_server_evidence_required: 'لا يمكن تأكيد الدفع محلياً دون إثبات معتمد من الخادم.',
     },
     en: {
       issue_ticket: 'Issue Ticket',
@@ -783,6 +696,18 @@ export class TicketComponent implements OnInit, OnDestroy {
       scan_placeholder: 'Focus here then scan...',
       id: 'ID',
       plate: 'Plate',
+      close: 'Close',
+      check_plate: 'Check membership',
+      recovery_storage_failed:
+        'Cannot save entry recovery data. Restore browser storage before issuing.',
+      existing_exit_required:
+        'Vehicle already inside. Complete its existing exit before issuing another ticket.',
+      existing_card_used: 'Visitor card already in use. Complete the existing exit first.',
+      entry_reserved: 'Entry in progress. Check the original request before trying again.',
+      previous_payment:
+        'Payment already confirmed. Do not collect again. Recover at the original cashier and gate.',
+      scanner_join_failed: 'Scanner station unavailable. Check the connection and reload.',
+      invalid_vehicle_image: 'Only JPG, PNG, WebP, GIF, BMP or TIFF images are supported.',
       start: 'Start',
       end: 'End',
       price: 'Price',
@@ -792,7 +717,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       tickets_entry_title: 'Tickets — Entry',
       search_id_plate: 'Search ID / Plate',
       all_actions: 'All actions',
-      all_gates: 'All gates',
       action_in: 'IN',
       action_out: 'OUT',
       time: 'Time',
@@ -812,7 +736,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       choose_gate: 'Choose Gate',
       cancel: 'Cancel',
       confirm: 'Confirm',
-      no_gates_available: 'No gates available',
       gate_devices: 'Gate Devices',
       devices_status: 'Devices Status',
       pc_device: 'PC',
@@ -843,8 +766,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       vehicle_number: 'Vehicle number',
       expiryDate: 'Expiry date',
       balance: 'Balance',
-      total_fees_today: 'Total fees today',
-      collectAllToday: 'Collect today',
       collect_summary: 'Daily collection summary',
       total_collected_amount: 'Total collected amount',
       total_collected_tickets: 'Total collected tickets',
@@ -931,16 +852,17 @@ export class TicketComponent implements OnInit, OnDestroy {
       entry_retry_print: 'Retry Print Only',
       entry_clear_request: 'Dismiss',
       entry_no_ticket_issued: 'No ticket issued',
-      entry_print_failed_keep_ticket: 'Ticket issued successfully, but printing failed. Retry printing without re-issuing.',
+      entry_print_failed_keep_ticket:
+        'Ticket issued successfully, but printing failed. Retry printing without re-issuing.',
       entry_submission_outcome_unknown:
         'The previous entry submission outcome is unknown. Verify or recover the original request before collecting another payment or submitting it again.',
-      entry_submission_verify_clear: 'Confirm Verified & Unlock',
       entry_submission_payload_unavailable:
         'The original multipart files cannot be reconstructed after refresh. Verify the entry status before creating a new request.',
       entry_recovery_temp_error:
         'Temporarily unable to recover entry request status due to network or server outage. Reference preserved.',
       entry_recovery_auth_required: 'Please sign in again to recover the pending entry request.',
-      entry_recovery_forbidden: 'Not authorized to access the saved entry request for this session.',
+      entry_recovery_forbidden:
+        'Not authorized to access the saved entry request for this session.',
       entry_recovery_not_found:
         'Entry request was not found or does not match the current user/gate. Verify before collecting another payment.',
       entry_recovery_retry_btn: 'Retry Recovery',
@@ -957,8 +879,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       issuance_state_completed_no_print: 'Ticket issued successfully.',
       issuance_state_print_failed: 'Ticket issued successfully, but printing failed.',
       issuance_state_partial_print_failed: 'Ticket issued, but some documents failed to print.',
-      issuance_state_print_unknown:
-        'Ticket issued, but printing outcome could not be confirmed.',
+      issuance_state_print_unknown: 'Ticket issued, but printing outcome could not be confirmed.',
       issuance_toast_print_failed:
         'The ticket was issued successfully, but printing failed. Retry printing only.',
       issuance_toast_print_unknown:
@@ -981,8 +902,7 @@ export class TicketComponent implements OnInit, OnDestroy {
         'Operational pricing configuration is currently unavailable for this gate.',
       operational_config_forbidden:
         'This session is not authorized to read operational pricing configuration for this gate.',
-      operational_config_unauthorized:
-        'Session expired or unauthorized. Please sign in again.',
+      operational_config_unauthorized: 'Session expired or unauthorized. Please sign in again.',
       operational_config_invalid:
         'Operational pricing configuration response is invalid. No default mode will be assumed.',
       retry: 'Retry',
@@ -992,8 +912,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       create_free_ticket: 'Create Free Ticket',
       confirm_entrance_payment_received:
         'I confirm I have received the full displayed tariff amount from the visitor.',
-      confirm_free_entrance_tariff:
-        'I confirm issuing a free entrance ticket (0.00 EGP).',
+      confirm_free_entrance_tariff: 'I confirm issuing a free entrance ticket (0.00 EGP).',
       confirm_entrance_payment_required:
         'Please confirm receipt of the selected tariff amount before creating the ticket.',
       exit_pricing_mode_hint:
@@ -1014,31 +933,21 @@ export class TicketComponent implements OnInit, OnDestroy {
   // =======================
   ngOnInit(): void {
     this.initGatePeripheral();
-    this.loadGateConnectionInfo();
-    this.loadGates();
-    this.loadEntryGates();
+    if (!this.gatePeripheral || !this.auth.getGateId()) return;
     this.loadEntryTicketsForCurrentMode();
     this.loadParkingCollectionMode();
 
-    this.scanHub.start().then(() => {
-      const gateId = this.auth.getGateId();
-      if (gateId) {
-        this.scanHub.joinStation(gateId.toString());
-      }
-    });
+    this.hubSubscriptions.add(this.auth.sessionChanged$?.subscribe(() => this.stopSession()));
+    this.hubSubscriptions.add(
+      this.scanHub.joinFailed$?.subscribe(() => this.toast.error(this.t('scanner_join_failed'))),
+    );
+    this.loadGateConnectionInfo();
 
-    this.lprSignalR
-      .start()
-      .then(() => {
-        console.log('[Entry LPR SignalR] connected', {
-          gateId: this.auth.getGateId(),
-        });
-      })
-      .catch((err) => console.error('LPR SignalR (Entry) connection error', err));
-
-    this.dashboardHub
-      .start()
-      .catch((err) => console.error('DashboardHub (Entry) connection error', err));
+    const connectionFailed = () => {
+      if (!this.hubSubscriptions.closed) this.toast.warn(this.t('gate_connection_failed'));
+    };
+    void this.lprSignalR.start().catch(connectionFailed);
+    void this.dashboardHub.start().catch(connectionFailed);
 
     this.hubSubscriptions.add(
       this.gateOperationStore.operationUpdates$.subscribe((op) => {
@@ -1084,34 +993,18 @@ export class TicketComponent implements OnInit, OnDestroy {
       }),
     );
 
-    this.recoverUnresolvedSubmissionState();
     this.recoverPersistedEntryRequest();
-    this.recoverPersistedPrintState();
+    if (!this.entrySubmissionBlocked) this.recoverPersistedPrintState();
 
     const currentGateId = this.auth.getGateId();
     if (currentGateId) {
       this.hubSubscriptions.add(
-        this.gateOperationStore
-          .recoverForGate(String(currentGateId))
-          .subscribe((ops) => {
-            const activeEntry = ops.find(
-              (o) => o.operationType === 'Entry' && isInFlightGateOperationStatus(o.status),
-            );
-            if (activeEntry) {
-              this.lastOpenGateResponse = activeEntry;
-              if (activeEntry.ticketId) {
-                this.lastIssuedTicketId = activeEntry.ticketId;
-                this.lastIssuedEntryConfirmationStatus = 'Pending';
-              }
-              this.cdr.markForCheck();
-            }
-          }),
+        this.gateOperationStore.recoverForGate(String(currentGateId)).subscribe(),
       );
     }
 
     this.hubSubscriptions.add(
       this.scanHub.scan$.subscribe((msg) => {
-        console.log('TicketComponent: Received scan event', msg.fileName);
         this.handleScannedFile(msg);
       }),
     );
@@ -1124,7 +1017,6 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     this.hubSubscriptions.add(
       this.lprSignalR.mqttCaptureDetected$.subscribe((event) => {
-        console.log('[Entry LPR SignalR] mqttCaptureDetected received', event);
         this.handleMqttCaptureDetected(event);
       }),
     );
@@ -1142,49 +1034,35 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private handleScannedFile(msg: ScanFileMessage): void {
-    console.log(
-      '%c TicketComponent: [SCAN EVENT] Handling file: ' + msg.fileName,
-      'color: #00ff00; font-weight: bold;',
-    );
-    console.table({
-      fileName: msg.fileName,
-      contentType: msg.contentType,
-      stationId: msg.stationId,
-      bytesLength: (msg.bytes as any)?.length || 'N/A',
-    });
-    this.toast.success(this.t('scanner_ready') + ': ' + msg.fileName);
-
+    if (!this.isCurrentGateEvent(msg.stationId) || this.isSupervisor) return;
+    if (!supportsVehicleImage(msg.fileName, msg.contentType)) {
+      this.toast.warn(this.t('invalid_vehicle_image'));
+      return;
+    }
     try {
-      const attachment = this.scannerAttachment.fromScanMessage(msg);
-
-      const scannedAttachment: EntryVehicleImage = {
-        name: attachment.name,
-        url: attachment.url,
-        safeUrl: attachment.safeUrl,
-        type: attachment.type,
-        file: attachment.file,
-        source: 'scanner',
-      };
-
-      this.uploadedVehicleImages = [...this.uploadedVehicleImages, scannedAttachment];
-
-      console.log('TicketComponent: Successfully processed file', {
-        name: msg.fileName,
-        type: msg.contentType,
-        size: attachment.size,
-      });
-
+      const { name, url, safeUrl, type, file } = this.scannerAttachment.fromScanMessage(msg);
+      this.uploadedVehicleImages = [
+        ...this.uploadedVehicleImages,
+        { name, url, safeUrl, type, file, source: 'scanner' },
+      ];
       this.cdr.markForCheck();
-    } catch (err) {
-      console.error('TicketComponent: Error rendering scan', err);
-      this.toast.error('Error rendering scan');
+    } catch {
+      this.toast.error(this.t('invalid_vehicle_image'));
     }
   }
 
   ngOnDestroy(): void {
+    this.stopSession();
+  }
+
+  private stopSession(): void {
+    if (this.hubSubscriptions.closed) return;
     this.operationalConfigSub?.unsubscribe();
     this.pricingSchemasSub?.unsubscribe();
     this.stopAllEntryMonitoring();
+    this.recovery?.unsubscribe();
+    this.ticketList?.unsubscribe();
+    this.search?.unsubscribe();
     this.cancelLprMembershipCheck();
     if (this.cardMembershipCheckTimer) {
       clearTimeout(this.cardMembershipCheckTimer);
@@ -1198,7 +1076,10 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
     this.entryTour.cancelTour();
     this.hubSubscriptions.unsubscribe();
-    this.lprSignalR.stop();
+    this.lastSubmittedEntryPayload = null;
+    this.gatePeripheral = null;
+    this.gateConnectionInfo = null;
+    void Promise.allSettled([this.lprSignalR.stop(), this.scanHub.stop()]);
   }
 
   private handleLprVehicleDetected({ gateId, vehicleNumber }: LprVehicleDetectedEvent): void {
@@ -1208,7 +1089,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.entrySubmissionBlocked ||
       !vehicleNumber.trim() ||
       (vehicleNumber === this.manualLprPlate &&
-        this.lprMembershipStatus !== 'idle' && this.lprMembershipStatus !== 'error') ||
+        this.lprMembershipStatus !== 'idle' &&
+        this.lprMembershipStatus !== 'error') ||
       this.recentlyIssuedVehicles.has(this.vehicleIdentityKey(vehicleNumber))
     ) {
       return;
@@ -1236,13 +1118,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     const currentControlId = this.normalizeDeviceId(this.gateConnectionInfo?.controlIp);
     const shouldCapture = event.captureId && !!eventDeviceId && eventDeviceId === currentControlId;
 
-    console.log('[Entry LPR SignalR] MQTT capture match check', {
-      eventDeviceId,
-      currentControlId,
-      captureId: event.captureId,
-      shouldCapture,
-    });
-
     if (!shouldCapture) return;
 
     const cameraUrl = this.gatePeripheralFacade.cameraUrl(this.gateConnectionInfo);
@@ -1263,18 +1138,9 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   // =======================
-  // Shared backend error handler
-  // =======================
-  private handleBackendError(context: string, err: any): void {
-    console.error(context, err);
-    this.toast.fromProblem(err);
-  }
-
-  // =======================
   // Gate / Auth init
   // =======================
   private initGatePeripheral(): void {
-    this.cashierToken = this.auth.token;
     this.gatePeripheral = this.auth.getGateData();
 
     // If not logged in, don't redirect
@@ -1303,49 +1169,68 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.snapshotError = null;
 
     const contextKey = this.currentAuthContextKey();
-    const connection = this.gatePeripheralFacade.getConnectionInfo(gateId).subscribe({
-      next: (info) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        this.gateConnectionLoading = false;
-        this.gateConnectionInfo = info;
-        this.applyGatePrinterOptions(info);
-        this.mergeGateConnectionIntoPeripheral(info);
-
-        const cameraUrl = this.gatePeripheralFacade.cameraUrl(info);
-        if (cameraUrl) {
-          this.loadCameraSnapshot(cameraUrl, false);
-        }
-        if (this.pendingCameraContext === contextKey) {
-          this.pendingCameraContext = null;
-          if (this.entrySubmissionBlocked) {
-            this.lprMembershipStatus = 'idle';
-          } else {
-            this.checkLprMembership(this.manualLprPlate, 'camera');
+    const connection = this.gatePeripheralFacade
+      .getConnectionInfo(gateId)
+      .pipe(finalize(() => (this.gateConnectionLoading = false)))
+      .subscribe({
+        next: (info) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          if (!this.isCurrentGateEvent(info.gateId || String(gateId))) {
+            this.gateConnectionError = this.t('gate_connection_failed');
+            return;
           }
-        }
-      },
-      error: (err) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        console.error('Gate connection-info error', err);
-        this.gateConnectionLoading = false;
-        if (this.pendingCameraContext) {
-          this.pendingCameraContext = null;
-          this.lprMembershipStatus = 'error';
-        }
-        this.gateConnectionInfo = null;
-        this.applyGatePrinterOptions(null);
-        this.gateConnectionError = this.t('gate_connection_failed');
-        this.toast.error(this.t('gate_connection_failed'));
-      },
-    });
+          this.gateConnectionInfo = info;
+          this.applyGatePrinterOptions(info);
+          this.mergeGateConnectionIntoPeripheral(info);
+          if (this.activePrintContext) {
+            this.activePrintContext = {
+              ...this.activePrintContext,
+              qrPrinterName: info.qrPrinterName ?? null,
+              receiptPrinterName: info.receiptPrinterName ?? null,
+              printQrRequired: !this.activePrintContext.isSubscriber && this.printQrEnabled,
+              printReceiptRequired: this.printReceiptEnabled,
+            };
+            if (this.activePrintRecovery) {
+              this.activePrintRecovery = {
+                ...this.activePrintRecovery,
+                context: this.activePrintContext,
+              };
+            }
+          }
+          if (!this.isSupervisor && this.gatePeripheral?.hasScanner !== false) {
+            void this.scanHub.joinStation(String(gateId));
+          }
+
+          const cameraUrl = this.gatePeripheralFacade.cameraUrl(info);
+          if (cameraUrl) {
+            this.loadCameraSnapshot(cameraUrl, false);
+          }
+          if (this.pendingCameraContext === contextKey) {
+            this.pendingCameraContext = null;
+            if (this.entrySubmissionBlocked) {
+              this.lprMembershipStatus = 'idle';
+            } else {
+              this.checkLprMembership(this.manualLprPlate, 'camera');
+            }
+          }
+        },
+        error: (err) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          if (this.pendingCameraContext) {
+            this.pendingCameraContext = null;
+            this.lprMembershipStatus = 'error';
+          }
+          this.gateConnectionInfo = null;
+          this.applyGatePrinterOptions(null);
+          this.gateConnectionError = this.t('gate_connection_failed');
+          this.toast.error(this.t('gate_connection_failed'));
+        },
+      });
     this.hubSubscriptions.add(connection);
   }
 
   private mergeGateConnectionIntoPeripheral(info: GateConnectionInfo): void {
-    this.gatePeripheral = this.gatePeripheralFacade.mergeConnectionInfo(
-      this.gatePeripheral,
-      info,
-    );
+    this.gatePeripheral = this.gatePeripheralFacade.mergeConnectionInfo(this.gatePeripheral, info);
   }
 
   private applyGatePrinterOptions(info: GateConnectionInfo | null): void {
@@ -1381,24 +1266,25 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.snapshotLoading = true;
     this.snapshotError = null;
 
-    this.gateSvc.getSnapshot(cameraUrl).subscribe({
-      next: (blob) => {
-        this.attachSnapshotFile(this.scannerAttachment.fromSnapshotBlob(blob).file);
-      },
-      error: (err) => {
-        console.error('Camera snapshot error', err);
-        this.snapshotLoading = false;
-        this.snapshotError = this.t('snapshot_failed');
-        if (showWarningToast) {
-          this.toast.warn(this.t('snapshot_failed'));
-        }
-        this.cdr.markForCheck();
-      },
-      complete: () => {
-        this.snapshotLoading = false;
-        this.cdr.markForCheck();
-      },
-    });
+    this.hubSubscriptions.add(
+      this.gateSvc.getSnapshot(cameraUrl).subscribe({
+        next: (blob) => {
+          this.attachSnapshot(blob);
+        },
+        error: (err) => {
+          this.snapshotLoading = false;
+          this.snapshotError = this.t('snapshot_failed');
+          if (showWarningToast) {
+            this.toast.warn(this.t('snapshot_failed'));
+          }
+          this.cdr.markForCheck();
+        },
+        complete: () => {
+          this.snapshotLoading = false;
+          this.cdr.markForCheck();
+        },
+      }),
+    );
   }
 
   private async captureSnapshotForPricingTicket(): Promise<boolean> {
@@ -1410,10 +1296,9 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     try {
       const blob = await firstValueFrom(this.gateSvc.getSnapshot(cameraUrl));
-      this.attachSnapshotFile(this.scannerAttachment.fromSnapshotBlob(blob).file);
+      this.attachSnapshot(blob);
       return true;
     } catch (err) {
-      console.error('Camera snapshot error', err);
       this.snapshotError = this.t('snapshot_failed');
       this.toast.warn(this.t('snapshot_failed'));
       return false;
@@ -1423,110 +1308,13 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
   }
 
-  private attachSnapshotFile(file: File): void {
-    const rawUrl = URL.createObjectURL(file);
-    const snapshotAttachment: EntryVehicleImage = {
-      name: file.name,
-      url: rawUrl,
-      safeUrl: this.sanitizer.bypassSecurityTrustResourceUrl(rawUrl),
-      type: file.type || 'image/jpeg',
-      file,
-      source: 'snapshot',
-    };
-
-    if (
-      this.scannedFile &&
-      this.isSnapshotAttachment(this.scannedFile) &&
-      !this.uploadedVehicleImages.some((attachment) => attachment.url === this.scannedFile?.url)
-    ) {
-      this.revokeImageUrl(this.scannedFile);
-    }
-
-    this.scannedFile = snapshotAttachment;
+  private attachSnapshot(blob: Blob): void {
+    if (this.hubSubscriptions.closed) return;
+    const { name, url, safeUrl, type, file } = this.scannerAttachment.fromSnapshotBlob(blob);
+    this.revokeImageUrl(this.scannedFile);
+    this.scannedFile = { name, url, safeUrl, type, file, source: 'snapshot' };
   }
 
-  // =======================
-  // GATES LOADING
-  // =======================
-  private loadGates(): void {
-    this.gateLoading = true;
-
-    this.gateSvc.getAll().subscribe({
-      next: (all) => {
-        this.gatesList = (all ?? []).filter(
-          (g) => g.gateType === GateType.Entrance || g.gateType === GateType.Exit,
-        );
-        if (this.gatesList.length > 0) {
-          this.showGateSelectionModal = true;
-        } else {
-          this.toast.warn(this.t('no_gates_available'));
-        }
-      },
-      error: (err) => {
-        this.handleBackendError('Gate/GetAll error (all gates)', err);
-      },
-      complete: () => {
-        this.gateLoading = false;
-      },
-    });
-  }
-
-  private loadEntryGates(): void {
-    this.gateLoading = true;
-
-    this.gateSvc.getAll().subscribe({
-      next: (all) => {
-        this.gatesList = (all ?? []).filter((g) => g.gateType === GateType.Entrance);
-      },
-      error: (err) => {
-        this.handleBackendError('Gate/GetAll error (entry gates)', err);
-      },
-      complete: () => {
-        this.gateLoading = false;
-      },
-    });
-  }
-
-  selectGate(): void {
-    if (!this.selectedGateId) {
-      this.toast.warn(this.t('choose_gate'));
-      return;
-    }
-
-    this.gateSaving = true;
-
-    this.auth.selectGate(this.selectedGateId, GateType.Entrance).subscribe({
-      next: (res) => {
-        this.showGateSelectionModal = false;
-        this.gatePeripheral = res?.gateDevicePeripheral ?? this.auth.getGateData();
-        this.toast.success(this.t('select_gate'));
-        this.activeAuthContextKey = this.currentAuthContextKey();
-        this.setEntryPlate('');
-        this.loadParkingCollectionMode();
-        this.loadEntryTicketsForCurrentMode();
-        this.loadGateConnectionInfo(this.selectedGateId);
-
-        if (this.selectedGateId) {
-          this.scanHub.joinStation(this.selectedGateId.toString());
-        }
-      },
-
-      error: (err) => {
-        this.handleBackendError('selectGate error', err);
-      },
-      complete: () => {
-        this.gateSaving = false;
-      },
-    });
-  }
-
-  confirmGateSelection(): void {
-    this.selectGate();
-  }
-
-  // =======================
-  // Create ticket (Normal / Subscriber)
-  // =======================
   private setEntryPlate(value: string): void {
     this.cancelLprMembershipCheck();
     this.clearCardSummary();
@@ -1534,7 +1322,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.lprMembershipStatus = 'idle';
     this.lprMembershipCardNumber = null;
     this.selectedPricingSchemaId = '';
-    this.entrancePaymentConfirmed = false;
     this.showMissingLprVehicleHint = false;
   }
 
@@ -1569,7 +1356,15 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     const uploaded: EntryVehicleImage[] = [];
 
+    const selected = new Set(this.uploadedVehicleImages.map((image) => image.file));
+    let invalid = false;
     for (const file of Array.from(files)) {
+      if (!supportsVehicleImage(file.name, file.type)) {
+        invalid = true;
+        continue;
+      }
+      if (selected.has(file)) continue;
+      selected.add(file);
       const rawUrl = URL.createObjectURL(file);
       uploaded.push({
         name: file.name,
@@ -1581,6 +1376,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       });
     }
 
+    if (invalid) this.toast.warn(this.t('invalid_vehicle_image'));
     this.uploadedVehicleImages = [...this.uploadedVehicleImages, ...uploaded];
   }
 
@@ -1593,24 +1389,18 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.revokeImageUrl(removed);
   }
 
-  selectVehicleImagePreview(index: number): void {
-    if (index < 0 || index >= this.uploadedVehicleImages.length) return;
-  }
-
   async onPricingSchemaSelected(pricingSchemaId: string): Promise<void> {
     const selectedId = pricingSchemaId.trim();
     if (!this.requiresEntrancePricingSchema || this.entrySubmissionBlocked) return;
-    if (this.pricingSchemasLoading || !this.pricingCatalog?.byId.has(selectedId) ||
-        this.lprMembershipStatus === 'checking') return;
+    if (
+      this.pricingSchemasLoading ||
+      !this.pricingCatalog?.byId.has(selectedId) ||
+      this.lprMembershipStatus === 'checking'
+    )
+      return;
     if (this.selectedPricingSchemaId !== selectedId) {
       this.selectedPricingSchemaId = selectedId;
-      // Finance V2: Changing tariff selection never auto-creates a ticket and resets explicit payment confirmation
-      this.entrancePaymentConfirmed = false;
     }
-  }
-
-  onEntrancePaymentConfirmedChange(confirmed: boolean): void {
-    this.entrancePaymentConfirmed = !!confirmed;
   }
 
   retryOperationalConfiguration(): void {
@@ -1630,7 +1420,21 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.ensurePricingSchemasLoaded(true);
   }
 
+  onPlateAction(): void {
+    if (
+      this.entrySubmissionBlocked ||
+      this.lprMembershipStatus === 'checking' ||
+      !this.manualLprPlate.trim()
+    )
+      return;
+    if (this.isExitCollectionMode) void this.createTicket();
+    else this.checkLprMembership(this.manualLprPlate, 'manual');
+  }
+
+  private preparingIssue = false;
+
   async createTicket(): Promise<void> {
+    if (this.preparingIssue || this.hubSubscriptions.closed) return;
     if (this.entrySubmissionBlocked) {
       if (this.submissionGuardState === 'SubmissionOutcomeUnknown') {
         this.toast.warn(this.t('entry_submission_outcome_unknown'));
@@ -1649,11 +1453,16 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     const contextKey = this.currentAuthContextKey();
     const pricingSchemaId = this.selectedPricingSchemaId;
+    const price = this.pricingCatalog?.byId.get(pricingSchemaId)?.salary;
     if (pricingSchemaId && !this.snapshotLoading && !this.snapshotError && !this.hasVehicleImages) {
+      this.preparingIssue = true;
+      this.cancelLprMembershipCheck();
       await this.captureSnapshotForPricingTicket();
+      this.preparingIssue = false;
       if (
         this.manualLprPlate !== vehicleNumber ||
         this.selectedPricingSchemaId !== pricingSchemaId ||
+        this.pricingCatalog?.byId.get(pricingSchemaId)?.salary !== price ||
         !this.isSameAuthContext(contextKey) ||
         this.entrySubmissionBlocked
       ) {
@@ -1727,27 +1536,36 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.lastCheckedCardNumber = normalizedCard;
     this.cardMembershipStatus = 'checking';
 
-    this.ticketsSvc.checkMembershipByCardNumber(normalizedCard).subscribe({
-      next: (res) => {
-        if (this.normalizeCardNumber(this.cardNumber) !== normalizedCard) {
-          return;
-        }
+    const key = this.currentAuthContextKey();
+    this.hubSubscriptions.add(
+      this.ticketsSvc.checkMembershipByCardNumber(normalizedCard).subscribe({
+        next: (res) => {
+          if (
+            !this.isSameAuthContext(key) ||
+            this.normalizeCardNumber(this.cardNumber) !== normalizedCard
+          ) {
+            return;
+          }
 
-        this.cardMembershipCache.set(normalizedCard, res);
-        this.applyCardMembershipResult(normalizedCard, res, showWarnings);
-      },
-      error: (err) => {
-        if (this.normalizeCardNumber(this.cardNumber) !== normalizedCard) {
-          return;
-        }
+          this.cardMembershipCache.set(normalizedCard, res);
+          this.applyCardMembershipResult(normalizedCard, res, showWarnings);
+        },
+        error: (err) => {
+          if (
+            !this.isSameAuthContext(key) ||
+            this.normalizeCardNumber(this.cardNumber) !== normalizedCard
+          ) {
+            return;
+          }
 
-        this.cardMembershipStatus = 'error';
-        this.handleBackendError('check-by-card-number error', err);
-        if (showWarnings) {
-          this.toast.warn(this.t('card_membership_failed'));
-        }
-      },
-    });
+          this.cardMembershipStatus = 'error';
+          this.toast.fromProblem(err);
+          if (showWarnings) {
+            this.toast.warn(this.t('card_membership_failed'));
+          }
+        },
+      }),
+    );
   }
 
   private applyCardMembershipResult(
@@ -1795,6 +1613,8 @@ export class TicketComponent implements OnInit, OnDestroy {
     const contextKey = this.currentAuthContextKey();
     const isCurrent = () =>
       this.isSameAuthContext(contextKey) && this.manualLprPlate === vehicleNumber;
+    const mode = this.collectionPriceType;
+    const tariff = this.pricingCatalog?.byId.get(this.selectedPricingSchemaId);
     this.lprMembershipStatus = 'checking';
     this.lprMembershipCardNumber = null;
     this.lprMembershipCheck = this.ticketsSvc.isMembership(vehicleNumber).subscribe({
@@ -1804,7 +1624,10 @@ export class TicketComponent implements OnInit, OnDestroy {
           this.lprMembershipStatus = 'idle';
           return;
         }
-        this.applyLprMembershipResult(vehicleNumber, membership, trigger);
+        const unchanged =
+          this.collectionPriceType === mode &&
+          tariff === this.pricingCatalog?.byId.get(this.selectedPricingSchemaId);
+        this.applyLprMembershipResult(vehicleNumber, membership, unchanged ? trigger : 'manual');
         this.cdr.markForCheck();
       },
       error: () => {
@@ -1818,7 +1641,7 @@ export class TicketComponent implements OnInit, OnDestroy {
 
   private applyLprMembershipResult(
     vehicleNumber: string,
-    membership: MembershipCheckResponse,
+    membership: VehicleMembershipLookupResponse,
     trigger: PlateLookupTrigger,
   ): void {
     if (membership.isExist) {
@@ -1826,7 +1649,6 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.lprMembershipStatus = 'subscriber';
       this.lprMembershipCardNumber = cardNumber || null;
       this.selectedPricingSchemaId = '';
-      this.entrancePaymentConfirmed = false;
       this.cardNumber = cardNumber ?? '';
       this.cardSummary = membership.summary ?? null;
       this.startEntryRequest({ isSubscriber: true, vehicleNumber, cardNumber });
@@ -1837,8 +1659,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.lprMembershipCardNumber = null;
     this.clearCardSummary();
 
-    // Only typed plates have automatic visitor entry in exit-collection mode.
-    if (trigger === 'operator' || (trigger === 'manual' && this.isExitCollectionMode)) {
+    if (trigger === 'operator') {
       this.createNonSubscriberLprTicket(vehicleNumber);
     } else if (this.requiresEntrancePricingSchema) {
       this.ensurePricingSchemasLoaded();
@@ -1858,7 +1679,6 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     this.collectionPriceType = null;
     this.selectedPricingSchemaId = '';
-    this.entrancePaymentConfirmed = false;
     this.pricingCatalog = null;
     this.pricingSchemasError = null;
     this.operationalConfigError = null;
@@ -1901,7 +1721,10 @@ export class TicketComponent implements OnInit, OnDestroy {
           !activeGate ||
           cfg.gateId.trim().toLowerCase() !== activeGate.toLowerCase()
         ) {
-          this.setOperationalConfigError('GateMismatch', this.t('operational_config_gate_mismatch'));
+          this.setOperationalConfigError(
+            'GateMismatch',
+            this.t('operational_config_gate_mismatch'),
+          );
           return;
         }
 
@@ -1915,7 +1738,6 @@ export class TicketComponent implements OnInit, OnDestroy {
         this.operationalConfigError = null;
         this.operationalConfigErrorKind = null;
         this.selectedPricingSchemaId = '';
-        this.entrancePaymentConfirmed = false;
 
         if (cfg.priceType === PriceType.Entry) {
           this.ensurePricingSchemasLoaded(true);
@@ -1940,7 +1762,6 @@ export class TicketComponent implements OnInit, OnDestroy {
   private setOperationalConfigError(kind: OperationalConfigErrorKind, message: string): void {
     this.collectionPriceType = null;
     this.selectedPricingSchemaId = '';
-    this.entrancePaymentConfirmed = false;
     this.pricingCatalog = null;
     this.operationalConfigStatus = 'Error';
     this.operationalConfigErrorKind = kind;
@@ -1963,7 +1784,10 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     if (status === 403 || codes.includes('Configuration.GateForbidden')) {
-      const msg = this.errorExtractor.extractErrorMessage(err, this.t('operational_config_forbidden'));
+      const msg = this.errorExtractor.extractErrorMessage(
+        err,
+        this.t('operational_config_forbidden'),
+      );
       this.setOperationalConfigError('Forbidden', msg);
       return;
     }
@@ -1977,7 +1801,10 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const fallback = this.errorExtractor.extractErrorMessage(err, this.t('operational_config_error'));
+    const fallback = this.errorExtractor.extractErrorMessage(
+      err,
+      this.t('operational_config_error'),
+    );
     this.setOperationalConfigError('Network', fallback);
   }
 
@@ -2019,7 +1846,6 @@ export class TicketComponent implements OnInit, OnDestroy {
           this.pricingCatalog = catalog;
           const current = catalog.byId.get(id);
           if (!current || current.salary !== previous?.salary) {
-            this.entrancePaymentConfirmed = false;
             // A pending snapshot or membership lookup must never issue at a newly loaded price.
             if (!current || this.snapshotLoading || this.lprMembershipStatus === 'checking') {
               this.selectedPricingSchemaId = '';
@@ -2036,14 +1862,11 @@ export class TicketComponent implements OnInit, OnDestroy {
           }
           this.pricingCatalog = null;
           this.selectedPricingSchemaId = '';
-          this.entrancePaymentConfirmed = false;
-          this.pricingSchemasError = err instanceof PricingContractError
-            ? err.localized(this.isRTL())
-            : this.errorExtractor.extractErrorMessage(
-            err,
-            this.t('no_enter_price_schemas'),
-          );
-          this.handleBackendError('Get Pricing Schemas error', err);
+          this.pricingSchemasError =
+            err instanceof PricingContractError
+              ? err.localized(this.isRTL())
+              : this.errorExtractor.extractErrorMessage(err, this.t('no_enter_price_schemas'));
+          this.toast.fromProblem(err);
           this.cdr.markForCheck();
         },
       });
@@ -2057,7 +1880,6 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     if (this.isExitCollectionMode) {
       this.selectedPricingSchemaId = '';
-      this.entrancePaymentConfirmed = false;
       this.startEntryRequest({ isSubscriber: false, vehicleNumber });
       return;
     }
@@ -2072,9 +1894,13 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (this.pricingSchemasLoading || this.pricingSchemasError) return;
     const selectedSchema = this.pricingCatalog?.byId.get(pricingSchemaId);
     const rawSalary = selectedSchema?.salary;
-    if (!selectedSchema || rawSalary === null || rawSalary === undefined || !isValidNonNegativeMoney(Number(rawSalary))) {
+    if (
+      !selectedSchema ||
+      rawSalary === null ||
+      rawSalary === undefined ||
+      !isValidNonNegativeMoney(Number(rawSalary))
+    ) {
       this.selectedPricingSchemaId = '';
-      this.entrancePaymentConfirmed = false;
       this.ensurePricingSchemasLoaded(true);
       this.toast.warn(this.t('select_pricing_schema_first'));
       return;
@@ -2092,7 +1918,10 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (this.entrySubmissionBlocked) return;
     const { isSubscriber, vehicleNumber, cardNumber } = request;
     if (isSubscriber) {
-      if (vehicleNumber && this.recentlyIssuedVehicles.has(this.vehicleIdentityKey(vehicleNumber))) {
+      if (
+        vehicleNumber &&
+        this.recentlyIssuedVehicles.has(this.vehicleIdentityKey(vehicleNumber))
+      ) {
         return;
       }
       if (cardNumber && this.recentlyIssuedCards.has(this.normalizeCardNumber(cardNumber))) return;
@@ -2104,34 +1933,41 @@ export class TicketComponent implements OnInit, OnDestroy {
     // A card submission can win the race with a plate lookup.
     this.cancelLprMembershipCheck();
     if (this.lprMembershipStatus === 'checking') this.lprMembershipStatus = 'idle';
+    if (
+      !this.auth.userId ||
+      !this.auth.getGateId() ||
+      !this.isSameAuthContext(this.activeAuthContextKey)
+    ) {
+      this.toast.error(this.t('entry_recovery_auth_required'));
+      return;
+    }
     this.prepareNewTicketState();
     this.lastIssuedVehicleNumber = vehicleNumber ?? null;
-    this.submitEntryRequestPayload(
-      { ...request, scannerPhoto, ticketsImages: this.getVehicleImagePayloads() },
-      isSubscriber ? 'AddTicketV2 (subscriber) error' : 'AddTicketV2 (normal) error',
-    );
+    this.submitEntryRequestPayload({
+      ...request,
+      scannerPhoto,
+      ticketsImages: this.getVehicleImagePayloads(scannerPhoto),
+    });
   }
 
   private isUncertainHttpOutcome(err: any): boolean {
     const status = err?.status;
     return (
+      status == null ||
       status === 0 ||
-      status === 500 ||
-      status === 502 ||
-      status === 503 ||
-      status === 504 ||
+      status === 408 ||
+      status >= 500 ||
+      (status >= 200 && status < 300) ||
       err?.name === 'TimeoutError'
     );
   }
 
-  private submitEntryRequestPayload(
-    payload: AddTicketRequest,
-    errorContext: string,
-  ): void {
+  private submitEntryRequestPayload(payload: AddTicketRequest): void {
     const contextKey = this.currentAuthContextKey();
     this.activeAuthContextKey = contextKey;
     const clientRequestId = payload.clientRequestId?.trim() || generateGateRequestId();
-    const lockedPayload: AddTicketRequest = { ...payload, clientRequestId };
+    const lockedPayload = Object.freeze({ ...payload, clientRequestId });
+    Object.freeze(lockedPayload.ticketsImages);
 
     this.pendingClientRequestId = clientRequestId;
     this.lastSubmittedEntryPayload = lockedPayload;
@@ -2145,81 +1981,53 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.entryStatusPanelDismissed = false;
 
     // Persist non-sensitive metadata BEFORE sending so refresh during lost response is protected
-    const meta = {
-      kind: 'AddTicket' as const,
-      clientRequestId,
-      entryRequestId: null,
-      isSubscriber: lockedPayload.isSubscriber,
-      vehicleNumber: lockedPayload.vehicleNumber ?? null,
-      cardNumber: lockedPayload.cardNumber ?? null,
-      pricingSchemaId: lockedPayload.pricingSchemaId ?? null,
-      expectedBasePrice:
-        lockedPayload.expectedBasePrice !== undefined && lockedPayload.expectedBasePrice !== null
-          ? lockedPayload.expectedBasePrice
-          : null,
-      hadAttachments: !!(
-        lockedPayload.scannerPhoto ||
-        lockedPayload.scannedFile ||
-        lockedPayload.ticketsImages?.length ||
-        lockedPayload.vehicleImages?.length
-      ),
-      gateId: String(this.auth.getGateId() ?? ''),
-      userId: String(this.auth.userName ?? ''),
-      createdAtUtc: new Date().toISOString(),
-    };
-    this.unresolvedSubmissionMeta = meta;
-    this.persistUnresolvedSubmission(meta);
+    if (!this.persistSubmission({ kind: 'AddTicket', clientRequestId })) return;
 
-    this.ticketsSvc.addTicketV2(lockedPayload).subscribe({
-      next: (httpRes) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        this.clearUnresolvedSubmission();
-        this.pendingClientRequestId = null;
-        this.lastSubmittedEntryPayload = null;
-        this.entrancePaymentConfirmed = false;
-        const locationHeader = httpRes.headers?.get('Location') ?? null;
-        this.handleEntryRequestResponse(httpRes.body, locationHeader, httpRes.status, true);
-      },
-      error: (e) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        const codes = this.errorExtractor.extractErrorCodes(e);
-        if (
-          !lockedPayload.isSubscriber &&
-          (codes.includes('BaseQuoteRequired') ||
-            codes.includes('BaseQuoteChanged') ||
-            codes.includes('EnterPriceSchema.InvalidForEnterTicket') ||
-            codes.includes('Configuration.PricingSchema.Missing') ||
-            codes.includes('PricingScheme.NotFound') ||
-            codes.includes('PricingSchema.NotFound'))
-        ) {
-          this.selectedPricingSchemaId = '';
-          this.entrancePaymentConfirmed = false;
-          this.loadParkingCollectionMode();
-          this.toast.warn(this.t('base_quote_changed_reload'));
-        }
+    this.hubSubscriptions.add(
+      this.ticketsSvc.addTicketV2(lockedPayload).subscribe({
+        next: (httpRes) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          if (!httpRes.body?.entryRequestId) {
+            this.markSubmissionUnknown();
+            return;
+          }
+          this.clearUnresolvedSubmission();
+          this.handleEntryRequestResponse(httpRes.body, httpRes.status, true);
+        },
+        error: (e) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          const codes = this.errorExtractor.extractErrorCodes(e);
+          if (
+            !lockedPayload.isSubscriber &&
+            (codes.includes('BaseQuoteRequired') ||
+              codes.includes('BaseQuoteChanged') ||
+              codes.includes('EnterPriceSchema.InvalidForEnterTicket') ||
+              codes.includes('Configuration.PricingSchema.Missing') ||
+              codes.includes('PricingScheme.NotFound') ||
+              codes.includes('PricingSchema.NotFound'))
+          ) {
+            this.selectedPricingSchemaId = '';
+            this.loadParkingCollectionMode();
+            this.toast.warn(this.t('base_quote_changed_reload'));
+          }
 
-        if (this.isUncertainHttpOutcome(e)) {
-          this.submissionGuardState = 'SubmissionOutcomeUnknown';
-          this.issuanceUiState = 'Idle';
-          this.adding = false;
-          this.openGateLoading = false;
-          this.openGateError = this.t('entry_submission_outcome_unknown');
-          this.toast.warn(this.t('entry_submission_outcome_unknown'));
-          this.cdr.markForCheck();
-          return;
-        }
+          if (this.isUncertainHttpOutcome(e)) {
+            this.markSubmissionUnknown();
+            return;
+          }
 
-        // Definitive rejection (e.g. 400/409/422): safe to clear unresolved submission guard
-        this.clearUnresolvedSubmission();
-        this.pendingClientRequestId = null;
-        this.lastSubmittedEntryPayload = null;
-        this.handleAddTicketFailure(errorContext, e);
-      },
-    });
+          // Definitive rejection (e.g. 400/409/422): safe to clear unresolved submission guard
+          this.clearUnresolvedSubmission();
+          this.handleAddTicketFailure(e);
+        },
+      }),
+    );
   }
 
   retryTransportSubmit(): void {
-    if (this.submissionGuardState !== 'SubmissionOutcomeUnknown') return;
+    if (!this.transportReplayAvailable || !this.isSameAuthContext(this.activeAuthContextKey))
+      return;
+    this.recovery?.unsubscribe();
 
     if (this.unresolvedSubmissionMeta?.kind === 'RetryAttempt') {
       const entryReqId = this.unresolvedSubmissionMeta.entryRequestId;
@@ -2232,19 +2040,18 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (!this.lastSubmittedEntryPayload || !this.pendingClientRequestId || this.adding) return;
     this.adding = true;
     this.openGateError = null;
-    this.submitEntryRequestPayload(
-      { ...this.lastSubmittedEntryPayload, clientRequestId: this.pendingClientRequestId },
-      'AddTicket (transport replay) error',
-    );
+    this.submitEntryRequestPayload({
+      ...this.lastSubmittedEntryPayload,
+      clientRequestId: this.pendingClientRequestId,
+    });
   }
 
-  confirmUnresolvedSubmissionVerified(): void {
-    if (this.adding || this.entryRequestRetrying) return;
-    this.clearUnresolvedSubmission();
-    this.pendingClientRequestId = null;
-    this.pendingAttemptRequestId = null;
-    this.lastSubmittedEntryPayload = null;
-    this.openGateError = null;
+  private markSubmissionUnknown(): void {
+    this.submissionGuardState = 'SubmissionOutcomeUnknown';
+    this.issuanceUiState = 'Idle';
+    this.entryRequestRetrying = this.adding = this.openGateLoading = false;
+    this.openGateError = this.t('entry_submission_outcome_unknown');
+    this.recoverPersistedEntryRequest();
     this.cdr.markForCheck();
   }
 
@@ -2266,36 +2073,22 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.cardSummary = null;
   }
 
-  private getVehicleImagePayloads(): File[] {
-    const files = this.uploadedVehicleImages
-      .map((file) => file.file)
-      .filter((file): file is File => !!file);
-
-    if (
-      this.scannedFile?.file &&
-      !this.uploadedVehicleImages.some((file) => file.url === this.scannedFile?.url)
-    ) {
-      files.push(this.scannedFile.file);
-    }
-
-    return Array.from(new Set(files));
+  private getVehicleImagePayloads(scanner: File | null): File[] {
+    const files = new Set(this.uploadedVehicleImages.map((image) => image.file));
+    if (this.scannedFile) files.add(this.scannedFile.file);
+    if (scanner) files.delete(scanner);
+    return [...files];
   }
 
   private getScannerPhotoPayload(): File | null {
-    for (let i = this.uploadedVehicleImages.length - 1; i >= 0; i--) {
-      const attachment = this.uploadedVehicleImages[i];
-      if (this.isScannerAttachment(attachment)) {
-        return attachment.file;
-      }
-    }
-
-    const currentPreview = this.scannedFile;
-    if (!currentPreview || !this.isScannerAttachment(currentPreview)) return null;
-    return currentPreview.file;
+    return (
+      [...this.uploadedVehicleImages].reverse().find((image) => image.source === 'scanner')?.file ??
+      null
+    );
   }
 
   private ensureRequiredScannerPhoto(scannerPhoto: File | null): boolean {
-    if (this.gateConnectionInfo?.hasScanner !== true) return true;
+    if (!(this.gateConnectionInfo?.hasScanner ?? this.gatePeripheral?.hasScanner)) return true;
     if (scannerPhoto) return true;
 
     this.toast.warn(this.t('scanner_photo_required'));
@@ -2315,53 +2108,8 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
-  private resolveActivePreviewAfterAdd(attachment: EntryVehicleImage): EntryVehicleImage {
-    if (this.isImageAttachment(attachment)) {
-      return attachment;
-    }
-
-    if (this.isImageAttachment(this.scannedFile)) {
-      return this.scannedFile;
-    }
-
-    return this.findPreferredPreviewAttachment() ?? attachment;
-  }
-
-  private findPreferredPreviewAttachment(
-    candidates: EntryVehicleImage[] = this.uploadedVehicleImages,
-  ): EntryVehicleImage | null {
-    const pool = [...candidates, ...this.uploadedVehicleImages];
-
-    for (let i = pool.length - 1; i >= 0; i--) {
-      const file = pool[i];
-      if (this.isSnapshotAttachment(file) && this.isImageAttachment(file)) {
-        return file;
-      }
-    }
-
-    for (let i = pool.length - 1; i >= 0; i--) {
-      const file = pool[i];
-      if (this.isImageAttachment(file)) {
-        return file;
-      }
-    }
-
-    return null;
-  }
-
-  private isImageAttachment(file: EntryVehicleImage | null | undefined): file is EntryVehicleImage {
-    return !!file?.type?.startsWith('image/');
-  }
-
-  private isSnapshotAttachment(file: EntryVehicleImage | null | undefined): boolean {
-    return file?.source === 'snapshot' || !!file?.name?.startsWith('gate-snapshot-');
-  }
-
-  private isScannerAttachment(file: EntryVehicleImage | null | undefined): boolean {
-    return file?.source === 'scanner';
-  }
-
   private prepareNewTicketState(): void {
+    this.recoveredRequestId = undefined;
     this.stopEntryRequestPolling();
     // Preserve any unresolved print recovery from the previous ticket in an isolated slot
     if (this.activePrintRecovery) {
@@ -2378,12 +2126,10 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.currentIssuedQrType = null;
     this.lastIssuedTicketId = null;
     this.lastIssuedTicketInfo = null;
-    this._lastTicketPrice = null;
-    this._lastTicketCreatedAt = null;
-    this._cashierCollected = false;
+    this.lastIssuedPrice = null;
+    this.lastIssuedCreatedAt = null;
     this.openGateLoading = false;
     this.openGateError = null;
-    this.lastOpenGateResponse = null;
     this.activeEntryRequest = null;
     this.entryRequestRetrying = false;
     this.printRetryAvailable = false;
@@ -2394,13 +2140,12 @@ export class TicketComponent implements OnInit, OnDestroy {
 
   private handleEntryRequestResponse(
     res: EntryRequestResponse | null,
-    locationHeader: string | null = null,
     httpStatus?: number,
     allowStartPolling = false,
     expectedGeneration?: number,
   ): void {
     if (!res) {
-      this.handleAddTicketFailure('AddTicket returned empty entry request response', res);
+      this.markSubmissionUnknown();
       return;
     }
 
@@ -2425,15 +2170,22 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    if (locationHeader) {
-      this.lastEntryLocationHeader = locationHeader;
+    if (httpStatus === 202 && isEntryRequestIssued(res)) {
+      // Only a subsequent authoritative read can complete an accepted POST.
+      res = { ...res, ticketIssued: false, status: 'Pending', entryStatus: 'InProgress' };
     }
-
+    const previous = this.activeEntryRequest;
+    if (
+      (res.paymentConfirmed && !previous?.paymentConfirmed) ||
+      (res.paymentConfirmed && isEntryRequestFailed(res) && !isEntryRequestFailed(previous)) ||
+      (isEntryRequestIssued(res) && !isEntryRequestIssued(previous))
+    ) {
+      this.refreshBalance();
+    }
     this.activeEntryRequest = res;
     this.adding = false;
     this.entryRequestRetrying = false;
     this.entryRecoveryError = null;
-    this.entryRecoveryAuthRequired = false;
 
     if (isEntryRequestIssued(res)) {
       this.stopEntryRequestPolling();
@@ -2447,7 +2199,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    if (httpStatus === 202 || isEntryRequestInFlight(res)) {
+    if (!isEntryRequestFailed(res)) {
       this.persistActiveEntryRequest(res);
       this.openGateLoading = true;
       this.openGateError = null;
@@ -2494,14 +2246,18 @@ export class TicketComponent implements OnInit, OnDestroy {
   private completeIssuedEntryRequest(issued: EntryRequestResponse): void {
     // Start the duplicate window at confirmation, even after a slow ACK or transport replay.
     if (issued.isSubscriber) {
-      const vehicle = this.vehicleIdentityKey(this.lastIssuedVehicleNumber || issued.vehicleNumber || '');
+      const vehicle = this.vehicleIdentityKey(
+        this.lastIssuedVehicleNumber || issued.vehicleNumber || '',
+      );
       const card = this.normalizeCardNumber(issued.cardNumber || this.cardNumber);
       if (vehicle) this.recentlyIssuedVehicles.add(vehicle);
       if (card) this.recentlyIssuedCards.add(card);
-      setTimeout(() => {
-        this.recentlyIssuedVehicles.delete(vehicle);
-        this.recentlyIssuedCards.delete(card);
-      }, 10000);
+      this.hubSubscriptions.add(
+        timer(10000).subscribe(() => {
+          this.recentlyIssuedVehicles.delete(vehicle);
+          this.recentlyIssuedCards.delete(card);
+        }),
+      );
     }
     this.uploadedVehicleImages.forEach((file) => this.revokeImageUrl(file));
     if (
@@ -2519,16 +2275,12 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.lastIssuedPrice = issued.price ?? issued.paidAmount ?? null;
     this.lastIssuedCreatedAt = issued.createdAt ?? null;
     this.lastIssuedValidExitDate = issued.validExitDate ?? null;
-    this.lastIssuedEntryConfirmationStatus = issued.entryConfirmationStatus ?? 'Confirmed';
-    this._cashierCollected = !!(issued.isCashierCollected || issued.paymentConfirmed);
 
     if (issued.vehicleNumber && issued.vehicleNumber.trim().length > 0) {
       this.lastIssuedVehicleNumber = issued.vehicleNumber.trim();
     }
 
-    const normalizedQr = issued.qrCode
-      ? this.ticketPrint.normalizeQrImage(issued.qrCode)
-      : null;
+    const normalizedQr = issued.qrCode ? this.ticketPrint.normalizeQrImage(issued.qrCode) : null;
 
     if (normalizedQr) {
       this.currentIssuedQr = normalizedQr;
@@ -2563,14 +2315,29 @@ export class TicketComponent implements OnInit, OnDestroy {
     const printContext = this.createIsolatedPrintContext(issued, contextId);
     this.activePrintContext = printContext;
 
-    this.startCoordinatedPostIssuancePrinting(printContext);
+    if (this.recoveredRequestId === issued.entryRequestId) {
+      this.issuanceUiState = 'Completed';
+      this.printRetryAvailable = !issued.isSubscriber || this.printReceiptEnabled;
+      this.recoveredRequestId = undefined;
+    } else {
+      this.startCoordinatedPostIssuancePrinting(printContext);
+    }
 
     this.loadEntryTicketsForCurrentMode();
   }
 
   retryActiveEntryRequest(): void {
     const req = this.activeEntryRequest;
-    if (!req?.entryRequestId || !req.retryAllowed || this.entryRequestRetrying) return;
+    if (
+      !req?.entryRequestId ||
+      !req.retryAllowed ||
+      !isEntryRequestFailed(req) ||
+      this.entryRequestRetrying ||
+      this.submissionGuardState !== 'Idle'
+    )
+      return;
+    this.recovery?.unsubscribe();
+    this.recoveredRequestId = undefined;
     const attemptRequestId = this.pendingAttemptRequestId ?? generateGateRequestId();
     this.executeRetryEntryRequest(req.entryRequestId, attemptRequestId);
   }
@@ -2584,54 +2351,59 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.pendingAttemptRequestId = attemptRequestId;
     this.submissionGuardState = 'Submitting';
 
-    const meta = {
-      kind: 'RetryAttempt' as const,
-      attemptRequestId,
-      entryRequestId,
-      isSubscriber: !!this.activeEntryRequest?.isSubscriber,
-      vehicleNumber: this.activeEntryRequest?.vehicleNumber ?? null,
-      cardNumber: this.activeEntryRequest?.cardNumber ?? null,
-      pricingSchemaId: null,
-      hadAttachments: false,
-      gateId: String(this.auth.getGateId() ?? ''),
-      userId: String(this.auth.userName ?? ''),
-      createdAtUtc: new Date().toISOString(),
-    };
-    this.unresolvedSubmissionMeta = meta;
-    this.persistUnresolvedSubmission(meta);
+    if (
+      !this.persistSubmission({
+        kind: 'RetryAttempt',
+        entryRequestId,
+        attemptRequestId,
+        previousOperationId: this.activeEntryRequest?.operationId ?? null,
+      })
+    )
+      return;
 
-    this.ticketsSvc.retryEntryRequest(entryRequestId, attemptRequestId).subscribe({
-      next: (httpRes) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        this.clearUnresolvedSubmission();
-        this.pendingAttemptRequestId = null;
-        const locationHeader = httpRes.headers?.get('Location') ?? null;
-        this.handleEntryRequestResponse(httpRes.body, locationHeader, httpRes.status, true);
-      },
-      error: (err) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        this.entryRequestRetrying = false;
-        if (this.isUncertainHttpOutcome(err)) {
-          this.submissionGuardState = 'SubmissionOutcomeUnknown';
-          this.openGateError = this.t('entry_submission_outcome_unknown');
-          this.toast.warn(this.t('entry_submission_outcome_unknown'));
+    this.hubSubscriptions.add(
+      this.ticketsSvc.retryEntryRequest(entryRequestId, attemptRequestId).subscribe({
+        next: (httpRes) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          if (!httpRes.body?.entryRequestId) {
+            this.markSubmissionUnknown();
+            return;
+          }
+          this.clearUnresolvedSubmission();
+          this.handleEntryRequestResponse(httpRes.body, httpRes.status, true);
+        },
+        error: (err) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          this.entryRequestRetrying = false;
+          if (this.isUncertainHttpOutcome(err)) {
+            this.markSubmissionUnknown();
+            return;
+          }
+          this.clearUnresolvedSubmission();
+          if (this.activeEntryRequest) this.persistActiveEntryRequest(this.activeEntryRequest);
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          const mapped = codes.length
+            ? this.toast.getReasonMessage(codes[0], this.errorExtractor.extractErrorMessage(err))
+            : this.errorExtractor.extractErrorMessage(err, this.t('entry_attempt_failed'));
+          this.openGateError = mapped;
+          this.toast.fromProblem(err);
           this.cdr.markForCheck();
-          return;
-        }
-        this.clearUnresolvedSubmission();
-        this.pendingAttemptRequestId = null;
-        const codes = this.errorExtractor.extractErrorCodes(err);
-        const mapped = codes.length
-          ? this.toast.getReasonMessage(codes[0], this.errorExtractor.extractErrorMessage(err))
-          : this.errorExtractor.extractErrorMessage(err, this.t('entry_attempt_failed'));
-        this.openGateError = mapped;
-        this.toast.fromProblem(err);
-        this.cdr.markForCheck();
-      },
-    });
+        },
+      }),
+    );
   }
 
   refreshActiveEntryRequest(): void {
+    if (
+      this.entryRequestRetrying ||
+      this.submissionGuardState === 'Submitting' ||
+      (this.recovery && !this.recovery.closed)
+    )
+      return;
+    if (this.submissionGuardState === 'SubmissionOutcomeUnknown') {
+      this.recoverPersistedEntryRequest();
+      return;
+    }
     const entryRequestId =
       this.activeEntryRequest?.entryRequestId ?? this.recoverableEntryRequestRef?.entryRequestId;
     if (!entryRequestId) return;
@@ -2642,16 +2414,17 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     const contextKey = this.currentAuthContextKey();
+    this.stopEntryRequestPolling();
     const generation = this.entryRequestPollGeneration;
     this.manualRefreshSub = this.ticketsSvc.getEntryRequest(entryRequestId).subscribe({
       next: (res) => {
         if (!this.isSameAuthContext(contextKey)) return;
         const shouldStartPoll = isEntryRequestInFlight(res) && !this.pollingEntryRequestId;
-        this.handleEntryRequestResponse(res, null, undefined, shouldStartPoll, generation);
+        this.handleEntryRequestResponse(res, undefined, shouldStartPoll, generation);
       },
       error: (err) => {
         if (!this.isSameAuthContext(contextKey)) return;
-        this.handleRecoveryHttpError(err, this.recoverableEntryRequestRef);
+        this.handleRecoveryHttpError(err);
       },
     });
   }
@@ -2737,7 +2510,11 @@ export class TicketComponent implements OnInit, OnDestroy {
    * Bug #1: Single non-overlapping RxJS polling lifecycle per active entry request.
    * Subscription owns BOTH timer and HTTP request via exhaustMap.
    */
-  private ensureEntryRequestPolling(entryRequestId: string, intervalMs = 1500, maxAttempts = 45): void {
+  private ensureEntryRequestPolling(
+    entryRequestId: string,
+    intervalMs = 1500,
+    maxAttempts = 45,
+  ): void {
     if (!entryRequestId) return;
     if (
       this.pollingEntryRequestId === entryRequestId &&
@@ -2756,20 +2533,21 @@ export class TicketComponent implements OnInit, OnDestroy {
       .pipe(
         take(maxAttempts),
         exhaustMap(() =>
-          this.ticketsSvc.getEntryRequest(entryRequestId).pipe(
-            catchError(() => of(null)),
-          ),
+          this.ticketsSvc.getEntryRequest(entryRequestId).pipe(catchError(() => of(null))),
         ),
       )
       .subscribe({
         next: (res) => {
           if (!res) return;
-          if (!this.isSameAuthContext(contextKey) || generation !== this.entryRequestPollGeneration) {
+          if (
+            !this.isSameAuthContext(contextKey) ||
+            generation !== this.entryRequestPollGeneration
+          ) {
             this.stopEntryRequestPolling();
             return;
           }
           // Process response without spawning another polling lifecycle
-          this.handleEntryRequestResponse(res, null, undefined, false, generation);
+          this.handleEntryRequestResponse(res, undefined, false, generation);
         },
         complete: () => {
           // Monitoring limit reached: preserve activeEntryRequest for explicit read-only refresh
@@ -2841,11 +2619,14 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
+    if (res.paymentConfirmed && !this.automaticEntryRequest?.paymentConfirmed)
+      this.refreshBalance();
     this.automaticEntryRequest = res;
     this.automaticEntryRetrying = false;
 
     if (isEntryRequestIssued(res)) {
       this.stopAutomaticEntryPolling();
+      this.refreshBalance();
       this.loadEntryTicketsForCurrentMode();
       this.cdr.markForCheck();
       return;
@@ -2874,7 +2655,11 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
   }
 
-  private ensureAutomaticEntryPolling(entryRequestId: string, intervalMs = 1500, maxAttempts = 45): void {
+  private ensureAutomaticEntryPolling(
+    entryRequestId: string,
+    intervalMs = 1500,
+    maxAttempts = 45,
+  ): void {
     if (!entryRequestId) return;
     if (
       this.automaticPollingEntryRequestId === entryRequestId &&
@@ -2893,9 +2678,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       .pipe(
         take(maxAttempts),
         exhaustMap(() =>
-          this.ticketsSvc.getEntryRequest(entryRequestId).pipe(
-            catchError(() => of(null)),
-          ),
+          this.ticketsSvc.getEntryRequest(entryRequestId).pipe(catchError(() => of(null))),
         ),
       )
       .subscribe({
@@ -2944,24 +2727,26 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.pendingAutomaticAttemptRequestId = attemptRequestId;
     this.automaticEntryRetrying = true;
 
-    this.ticketsSvc.retryEntryRequest(req.entryRequestId, attemptRequestId).subscribe({
-      next: (httpRes) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        this.pendingAutomaticAttemptRequestId = null;
-        if (httpRes.body) {
-          this.applyAutomaticEntryRequestResponse(httpRes.body, true);
-        }
-      },
-      error: (err) => {
-        if (!this.isSameAuthContext(contextKey)) return;
-        this.automaticEntryRetrying = false;
-        if (!this.isUncertainHttpOutcome(err)) {
+    this.hubSubscriptions.add(
+      this.ticketsSvc.retryEntryRequest(req.entryRequestId, attemptRequestId).subscribe({
+        next: (httpRes) => {
+          if (!this.isSameAuthContext(contextKey)) return;
           this.pendingAutomaticAttemptRequestId = null;
-        }
-        this.toast.fromProblem(err);
-        this.cdr.markForCheck();
-      },
-    });
+          if (httpRes.body) {
+            this.applyAutomaticEntryRequestResponse(httpRes.body, true);
+          }
+        },
+        error: (err) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          this.automaticEntryRetrying = false;
+          if (!this.isUncertainHttpOutcome(err)) {
+            this.pendingAutomaticAttemptRequestId = null;
+          }
+          this.toast.fromProblem(err);
+          this.cdr.markForCheck();
+        },
+      }),
+    );
   }
 
   dismissAutomaticEntryRequest(): void {
@@ -2976,192 +2761,151 @@ export class TicketComponent implements OnInit, OnDestroy {
   // Auth Context & Persisted Recovery Helpers (Bugs #2, #3, #4)
   // =======================
   private currentAuthContextKey(): string {
-    return `${String(this.auth.getGateId() ?? '')}::${String(this.auth.userName ?? '')}`;
+    return `${String(this.auth.getGateId() ?? '')}::${String(this.auth.userId ?? '')}`;
   }
 
   private isSameAuthContext(expectedKey: string): boolean {
-    return !expectedKey || this.currentAuthContextKey() === expectedKey;
+    return (
+      !this.hubSubscriptions.closed &&
+      (!expectedKey || this.currentAuthContextKey() === expectedKey)
+    );
   }
 
   private persistActiveEntryRequest(res: EntryRequestResponse): void {
-    if (!res.entryRequestId || typeof sessionStorage === 'undefined') return;
+    if (!res.entryRequestId) return;
+    this.rememberEntry(res.entryRequestId);
+  }
+
+  private rememberEntry(entryRequestId: string): void {
+    this.recoverableEntryRequestRef = { entryRequestId };
+    this.saveRecovery(this.recoverableEntryRequestRef);
+  }
+
+  private saveRecovery(ref: object): boolean {
     try {
-      const ref = {
-        entryRequestId: res.entryRequestId,
-        operationId: res.operationId,
-        paymentConfirmed: !!res.paymentConfirmed,
-        paidAmount: Number(res.paidAmount ?? 0),
-        gateId: String(this.auth.getGateId() ?? ''),
-        userId: String(this.auth.userName ?? ''),
-      };
-      this.recoverableEntryRequestRef = ref;
-      sessionStorage.setItem(this.entryRequestStorageKey, JSON.stringify(ref));
+      sessionStorage.setItem(this.recoveryKey, JSON.stringify(ref));
+      return true;
     } catch {
-      // Ignore storage quota/availability errors
+      this.toast.error(this.t('recovery_storage_failed'));
+      return false;
     }
+  }
+
+  private persistSubmission(
+    meta: NonNullable<TicketComponent['unresolvedSubmissionMeta']>,
+  ): boolean {
+    if (this.saveRecovery(meta)) {
+      this.unresolvedSubmissionMeta = meta;
+      return true;
+    }
+    this.adding = this.entryRequestRetrying = false;
+    this.issuanceUiState = this.submissionGuardState = 'Idle';
+    return false;
   }
 
   private clearPersistedEntryRequest(): void {
-    if (typeof sessionStorage === 'undefined') return;
-    try {
-      sessionStorage.removeItem(this.entryRequestStorageKey);
-    } catch {
-      // Ignore
-    }
-  }
-
-  private persistUnresolvedSubmission(meta: NonNullable<TicketComponent['unresolvedSubmissionMeta']>): void {
-    if (typeof sessionStorage === 'undefined') return;
-    try {
-      sessionStorage.setItem(this.unresolvedSubmissionStorageKey, JSON.stringify(meta));
-    } catch {
-      // Ignore
-    }
+    sessionStorage.removeItem(this.recoveryKey);
   }
 
   private clearUnresolvedSubmission(): void {
     this.submissionGuardState = 'Idle';
     this.unresolvedSubmissionMeta = null;
-    if (typeof sessionStorage === 'undefined') return;
-    try {
-      sessionStorage.removeItem(this.unresolvedSubmissionStorageKey);
-    } catch {
-      // Ignore
-    }
-  }
-
-  private recoverUnresolvedSubmissionState(): void {
-    if (typeof sessionStorage === 'undefined') return;
-    try {
-      const raw = sessionStorage.getItem(this.unresolvedSubmissionStorageKey);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      const currentGateId = String(this.auth.getGateId() ?? '');
-      const currentUserId = String(this.auth.userName ?? '');
-      if (
-        (parsed.gateId && currentGateId && parsed.gateId !== currentGateId) ||
-        (parsed.userId && currentUserId && parsed.userId !== currentUserId)
-      ) {
-        return;
-      }
-
-      this.unresolvedSubmissionMeta = parsed;
-      this.submissionGuardState = 'SubmissionOutcomeUnknown';
-      this.pendingClientRequestId = parsed.clientRequestId ?? null;
-      this.pendingAttemptRequestId = parsed.attemptRequestId ?? null;
-
-      if (parsed.kind === 'RetryAttempt' && parsed.entryRequestId) {
-        const contextKey = this.currentAuthContextKey();
-        this.ticketsSvc.getEntryRequest(String(parsed.entryRequestId)).subscribe({
-          next: (res) => {
-            if (!this.isSameAuthContext(contextKey)) return;
-            if (isEntryRequestIssued(res) || isEntryRequestInFlight(res)) {
-              this.clearUnresolvedSubmission();
-            }
-            this.handleEntryRequestResponse(res, null, undefined, isEntryRequestInFlight(res));
-          },
-          error: () => {
-            // Preserve SubmissionOutcomeUnknown state on temporary failure
-          },
-        });
-      }
-      this.cdr.markForCheck();
-    } catch {
-      this.clearUnresolvedSubmission();
-    }
+    this.pendingAttemptRequestId = this.pendingClientRequestId = null;
+    this.lastSubmittedEntryPayload = null;
+    this.clearPersistedEntryRequest();
   }
 
   recoverPersistedEntryRequest(): void {
-    if (typeof sessionStorage === 'undefined') return;
+    if (
+      !this.auth.userId ||
+      !this.auth.getGateId() ||
+      this.isSupervisor ||
+      this.submissionGuardState === 'Submitting' ||
+      (this.recovery && !this.recovery.closed)
+    )
+      return;
+    let ref;
     try {
-      const raw = sessionStorage.getItem(this.entryRequestStorageKey);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      const currentGateId = String(this.auth.getGateId() ?? '');
-      const currentUserId = String(this.auth.userName ?? '');
-      if (
-        !parsed?.entryRequestId ||
-        (parsed.gateId && currentGateId && parsed.gateId !== currentGateId) ||
-        (parsed.userId && currentUserId && parsed.userId !== currentUserId)
-      ) {
-        return;
-      }
-
-      this.recoverableEntryRequestRef = {
-        entryRequestId: String(parsed.entryRequestId),
-        operationId: parsed.operationId ?? null,
-        paymentConfirmed: !!parsed.paymentConfirmed,
-        paidAmount: Number(parsed.paidAmount ?? 0),
-        gateId: String(parsed.gateId ?? ''),
-        userId: String(parsed.userId ?? ''),
-      };
-
-      const contextKey = this.currentAuthContextKey();
-      // Recover authoritative state only — never trigger a physical retry automatically
-      this.ticketsSvc.getEntryRequest(String(parsed.entryRequestId)).subscribe({
+      ref = JSON.parse(sessionStorage.getItem(this.recoveryKey) ?? 'null');
+    } catch {
+      this.entryRecoveryError = this.t('recovery_storage_failed');
+      this.submissionGuardState = 'SubmissionOutcomeUnknown';
+      return;
+    }
+    if (!ref) return;
+    const { entryRequestId, clientRequestId, attemptRequestId } = ref;
+    if (!entryRequestId && !clientRequestId) return;
+    this.stopEntryRequestPolling();
+    if (entryRequestId) this.recoverableEntryRequestRef = { entryRequestId };
+    if (clientRequestId || attemptRequestId) {
+      this.unresolvedSubmissionMeta = ref;
+      this.submissionGuardState = 'SubmissionOutcomeUnknown';
+      this.pendingClientRequestId = clientRequestId ?? null;
+      this.pendingAttemptRequestId = attemptRequestId ?? null;
+    }
+    const contextKey = this.currentAuthContextKey();
+    this.activeAuthContextKey = contextKey;
+    this.recovery = defer(() =>
+      entryRequestId
+        ? this.ticketsSvc.getEntryRequest(entryRequestId)
+        : this.ticketsSvc.getEntryRequestByClientRequestId(clientRequestId),
+    )
+      .pipe(
+        retry({
+          count: 3,
+          delay: (err, count) =>
+            !entryRequestId &&
+            (err.status === 404 || this.isUncertainHttpOutcome(err)) &&
+            this.isSameAuthContext(contextKey)
+              ? timer(500 * 2 ** (count - 1))
+              : throwError(() => err),
+        }),
+        take(1),
+      )
+      .subscribe({
         next: (res) => {
           if (!this.isSameAuthContext(contextKey)) return;
-          this.handleEntryRequestResponse(res, null, undefined, isEntryRequestInFlight(res));
+          if (
+            !res.entryRequestId ||
+            res.isAutomatic ||
+            (entryRequestId && entryRequestId !== res.entryRequestId) ||
+            (res.gateId && !this.isCurrentGateEvent(res.gateId))
+          ) {
+            this.handleRecoveryHttpError({ status: 403 });
+            return;
+          }
+          // A status read can still show the previous operation before a lost retry commits.
+          if (
+            attemptRequestId &&
+            isEntryRequestFailed(res) &&
+            res.operationId === ref.previousOperationId
+          ) {
+            this.activeEntryRequest = res;
+            this.entryRecoveryError = this.t('entry_submission_outcome_unknown');
+            return;
+          }
+          this.clearUnresolvedSubmission();
+          this.recoveredRequestId = res.entryRequestId;
+          this.handleEntryRequestResponse(res, undefined, true);
         },
         error: (err) => {
-          if (!this.isSameAuthContext(contextKey)) return;
-          this.handleRecoveryHttpError(err, this.recoverableEntryRequestRef);
+          if (this.isSameAuthContext(contextKey)) this.handleRecoveryHttpError(err);
         },
       });
-    } catch {
-      // Malformed JSON only
-      this.clearPersistedEntryRequest();
-    }
   }
 
-  /**
-   * Bug #3: Classifies recovery HTTP failures and preserves references on temporary outages.
-   */
-  private handleRecoveryHttpError(
-    err: any,
-    ref: TicketComponent['recoverableEntryRequestRef'],
-  ): void {
-    const status = err?.status;
-    this.entryRecoveryAuthRequired = false;
-
-    if (status === 0 || status === 500 || status === 502 || status === 503 || status === 504) {
-      // Preserve persisted reference and allow recovery when connectivity returns
-      this.entryRecoveryError = this.t('entry_recovery_temp_error');
-      this.toast.warn(this.entryRecoveryError);
-      this.cdr.markForCheck();
-      return;
-    }
-
-    if (status === 401) {
-      this.entryRecoveryAuthRequired = true;
-      this.entryRecoveryError = this.t('entry_recovery_auth_required');
-      this.toast.warn(this.entryRecoveryError);
-      this.cdr.markForCheck();
-      return;
-    }
-
-    if (status === 403) {
-      // Prevent unauthorized access — do not display private data
-      this.activeEntryRequest = null;
-      this.entryRecoveryError = this.t('entry_recovery_forbidden');
-      this.toast.error(this.entryRecoveryError);
-      this.cdr.markForCheck();
-      return;
-    }
-
-    if (status === 404) {
-      // Do not interpret 404 as proof payment never existed; display mismatch warning
-      this.entryRecoveryError = this.t('entry_recovery_not_found');
-      if (!ref?.paymentConfirmed) {
-        this.recoverableEntryRequestRef = null;
-        this.clearPersistedEntryRequest();
-      }
-      this.toast.warn(this.entryRecoveryError);
-      this.cdr.markForCheck();
-      return;
-    }
-
-    this.entryRecoveryError = this.t('entry_recovery_temp_error');
+  private handleRecoveryHttpError(err: { status: number }): void {
+    if (err.status === 403) this.activeEntryRequest = null;
+    this.entryRecoveryError = this.t(
+      err.status === 403
+        ? 'entry_recovery_forbidden'
+        : err.status === 401
+          ? 'entry_recovery_auth_required'
+          : err.status === 404
+            ? 'entry_recovery_not_found'
+            : 'entry_recovery_temp_error',
+    );
+    this.toast.warn(this.entryRecoveryError);
     this.cdr.markForCheck();
   }
 
@@ -3176,142 +2920,72 @@ export class TicketComponent implements OnInit, OnDestroy {
       message: string;
     },
   ): void {
-    if (typeof sessionStorage === 'undefined' || !context.ticketId) return;
+    if (!context.entryRequestId) return;
     try {
-      const ref = {
-        ticketId: context.ticketId,
-        ticketInfo: context.ticketInfo,
-        vehicleNumber: context.vehicleNumber,
-        price: context.price,
-        createdAt: context.createdAt,
-        isSubscriber: context.isSubscriber,
-        gateNumber: context.gateNumber,
-        isExitGate: context.isExitGate,
-        qrPrinterName: context.qrPrinterName,
-        receiptPrinterName: context.receiptPrinterName,
-        printQrRequired: context.printQrRequired,
-        printReceiptRequired: context.printReceiptRequired,
-        inProgress: opts.inProgress,
-        outcomeState: opts.outcomeState,
-        pendingDocumentKinds: opts.pendingDocumentKinds,
-        failedJobNames: opts.failedJobNames,
-        preparationIssues: opts.preparationIssues,
-        message: opts.message,
-        gateId: String(this.auth.getGateId() ?? ''),
-        userId: String(this.auth.userName ?? ''),
-      };
-      sessionStorage.setItem(this.printRecoveryStorageKey, JSON.stringify(ref));
+      sessionStorage.setItem(
+        this.printRecoveryStorageKey,
+        JSON.stringify({
+          entryRequestId: context.entryRequestId,
+          outcomeState: opts.outcomeState,
+          pendingDocumentKinds: opts.pendingDocumentKinds,
+        }),
+      );
     } catch {
-      // Ignore
+      this.toast.warn(this.t('recovery_storage_failed'));
     }
   }
 
   private clearPrintRecoveryState(): void {
-    if (typeof sessionStorage === 'undefined') return;
-    try {
-      sessionStorage.removeItem(this.printRecoveryStorageKey);
-    } catch {
-      // Ignore
-    }
+    sessionStorage.removeItem(this.printRecoveryStorageKey);
   }
 
   private recoverPersistedPrintState(): void {
-    if (typeof sessionStorage === 'undefined') return;
+    if (!this.auth.userId || !this.auth.getGateId() || this.isSupervisor) return;
     try {
-      const raw = sessionStorage.getItem(this.printRecoveryStorageKey);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      const currentGateId = String(this.auth.getGateId() ?? '');
-      const currentUserId = String(this.auth.userName ?? '');
-      if (
-        !parsed?.ticketId ||
-        (parsed.gateId && currentGateId && parsed.gateId !== currentGateId) ||
-        (parsed.userId && currentUserId && parsed.userId !== currentUserId)
-      ) {
-        return;
-      }
-
-      this.lastIssuedTicketId = parsed.ticketId;
-      this.lastIssuedTicketInfo = parsed.ticketInfo ?? null;
-      this.lastIssuedVehicleNumber = parsed.vehicleNumber ?? null;
-      this.lastIssuedPrice = parsed.price ?? null;
-      this.lastIssuedCreatedAt = parsed.createdAt ?? null;
-      const cachedQr = this.ticketPrint.getCachedTicketQr(parsed.ticketId, parsed.ticketInfo);
-      if (cachedQr) {
-        this.currentIssuedQr = cachedQr;
-        this.currentIssuedQrType = 'image';
-      }
-
-      const pendingKinds: PrintDocumentKind[] = Array.isArray(parsed.pendingDocumentKinds)
-        ? parsed.pendingDocumentKinds.filter(
-            (k: unknown): k is PrintDocumentKind => k === 'qr' || k === 'receipt',
-          )
-        : [];
-      const prepIssues: PrintPreparationIssue[] = Array.isArray(parsed.preparationIssues)
-        ? parsed.preparationIssues
-        : [];
-
-      // Refresh during in-flight printing is classified conservatively as PrintOutcomeUnknown
-      const recoveredState: 'PrintFailed' | 'PartialPrintFailure' | 'PrintOutcomeUnknown' =
-        parsed.inProgress === true || parsed.outcomeState === 'PrintOutcomeUnknown'
-          ? 'PrintOutcomeUnknown'
-          : parsed.outcomeState === 'PartialPrintFailure'
-            ? 'PartialPrintFailure'
-            : 'PrintFailed';
-
-      const recoveredMessage =
-        recoveredState === 'PrintOutcomeUnknown'
-          ? this.t('issuance_toast_print_unknown')
-          : recoveredState === 'PartialPrintFailure'
-            ? this.t('issuance_state_partial_print_failed')
-            : typeof parsed.message === 'string' && parsed.message.trim()
-              ? parsed.message
-              : this.t('issuance_toast_print_failed');
-
-      const contextId = generateGateRequestId();
-      this.activeIssuanceContextId = contextId;
-      const recoveredContext: IsolatedTicketPrintContext = {
-        contextId,
-        entryRequestId: null,
-        ticketId: parsed.ticketId,
-        ticketInfo: parsed.ticketInfo ?? null,
-        vehicleNumber: parsed.vehicleNumber ?? null,
-        price: parsed.price ?? null,
-        createdAt: parsed.createdAt ?? null,
-        isSubscriber: !!parsed.isSubscriber,
-        qrData: cachedQr ?? null,
-        qrType: cachedQr ? 'image' : null,
-        gateNumber: parsed.gateNumber ?? this.gatePeripheral?.gateNumber ?? '---',
-        isExitGate: !!parsed.isExitGate,
-        qrPrinterName: parsed.qrPrinterName ?? this.gateConnectionInfo?.qrPrinterName?.trim() ?? null,
-        receiptPrinterName:
-          parsed.receiptPrinterName ?? this.gateConnectionInfo?.receiptPrinterName?.trim() ?? null,
-        printQrRequired:
-          typeof parsed.printQrRequired === 'boolean'
-            ? parsed.printQrRequired
-            : pendingKinds.includes('qr'),
-        printReceiptRequired:
-          typeof parsed.printReceiptRequired === 'boolean'
-            ? parsed.printReceiptRequired
-            : pendingKinds.includes('receipt'),
-      };
-
-      this.activePrintContext = recoveredContext;
-      this.activePrintRecovery = {
-        context: recoveredContext,
-        retryJobs: [],
-        pendingDocumentKinds: pendingKinds,
-        succeededJobNames: [],
-        outcomeState: recoveredState,
-        message: recoveredMessage,
-        preparationIssues: prepIssues,
-      };
-      this.issuanceUiState = recoveredState;
-      this.printRetryAvailable = true;
-      this.printErrorMessage = recoveredMessage;
-      this.cdr.markForCheck();
+      const ref = JSON.parse(sessionStorage.getItem(this.printRecoveryStorageKey) ?? 'null');
+      if (!ref?.entryRequestId) return;
+      const key = this.currentAuthContextKey();
+      const issuance = this.activeIssuanceContextId;
+      this.hubSubscriptions.add(
+        this.ticketsSvc.getEntryRequest(ref.entryRequestId).subscribe({
+          next: (res) => {
+            if (
+              !this.isSameAuthContext(key) ||
+              issuance !== this.activeIssuanceContextId ||
+              !isEntryRequestIssued(res) ||
+              res.entryRequestId !== ref.entryRequestId
+            )
+              return;
+            this.recoveredRequestId = res.entryRequestId;
+            this.completeIssuedEntryRequest(res);
+            if (!this.activePrintContext) return;
+            const state = ref.outcomeState;
+            const message = this.t(
+              state === 'PrintOutcomeUnknown'
+                ? 'issuance_toast_print_unknown'
+                : state === 'PartialPrintFailure'
+                  ? 'issuance_state_partial_print_failed'
+                  : 'issuance_toast_print_failed',
+            );
+            this.activePrintRecovery = {
+              context: this.activePrintContext,
+              retryJobs: [],
+              pendingDocumentKinds: ref.pendingDocumentKinds,
+              succeededJobNames: [],
+              outcomeState: state,
+              message,
+              preparationIssues: [],
+            };
+            this.issuanceUiState = state;
+            this.printRetryAvailable = true;
+            this.printErrorMessage = message;
+            this.cdr.markForCheck();
+          },
+          error: () => this.toast.warn(this.t('entry_recovery_temp_error')),
+        }),
+      );
     } catch {
-      this.clearPrintRecoveryState();
+      this.toast.warn(this.t('entry_recovery_temp_error'));
     }
   }
 
@@ -3354,14 +3028,26 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
+    if (event.isAutomatic && event.entryRequestId) {
+      this.inspectAutomaticEntryRequest(event.entryRequestId);
+    }
     // Refresh entry tickets list for automatic visitor entries (including null vehicle number)
     this.loadEntryTicketsForCurrentMode();
   }
 
-  private handleAddTicketFailure(context: string, err: unknown): void {
-    console.error(context, err);
-
-    const message = this.errorExtractor.extractErrorMessage(err, this.t('create_ticket_failed'));
+  private handleAddTicketFailure(err: any): void {
+    const code = this.errorExtractor.extractPrimaryErrorCode(err);
+    const keys: Record<string, string> = {
+      VehicleAlreadyInsideParking: 'existing_exit_required',
+      'Subscriber.AlreadyInsidePark': 'existing_exit_required',
+      VisitorCardAlreadyInUse: 'existing_card_used',
+      EntryResourceReserved: 'entry_reserved',
+      EntryPaidRequestPending: 'previous_payment',
+    };
+    const message =
+      code && keys[code]
+        ? this.t(keys[code])
+        : this.errorExtractor.extractErrorMessage(err, this.t('create_ticket_failed'));
 
     this.currentIssuedQr = null;
     this.currentIssuedQrType = null;
@@ -3369,10 +3055,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.lastIssuedTicketInfo = null;
     this.lastIssuedPrice = null;
     this.lastIssuedCreatedAt = null;
-    this._cashierCollected = false;
-    this.collectingCashierCash = false;
     this.openGateLoading = false;
-    this.lastOpenGateResponse = null;
     this.openGateError = message;
     this.adding = false;
     this.issuanceUiState = 'Idle';
@@ -3381,101 +3064,16 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.cardMembershipStatus = 'error';
     }
 
-    if (this.isMissingVehicleNumberError(message)) {
-      this.showMissingLprVehicleHint = true;
-      this.requestLprPlateFocus();
-    }
-
     this.toast.error(message);
-  }
-
-  private isMissingVehicleNumberError(message: string): boolean {
-    const normalized = String(message ?? '').toLowerCase();
-    return (
-      normalized.includes('vehicle number') ||
-      normalized.includes('vehicle is required') ||
-      normalized.includes('plate') ||
-      normalized.includes('رقم المركبة') ||
-      normalized.includes('رقم السيارة')
-    );
-  }
-
-  retryOpenGate(): void {
-    // PR #10: If an active EntryRequest exists, never call Gate/open — use EntryRequest status/retry API
-    if (this.activeEntryRequest?.entryRequestId) {
-      if (isEntryRequestInFlight(this.activeEntryRequest)) {
-        this.refreshActiveEntryRequest();
-      } else if (this.activeEntryRequest.retryAllowed) {
-        this.retryActiveEntryRequest();
+    if (err?.status !== 409) return;
+    if (code === 'EntryPaidRequestPending') this.refreshBalance();
+    if (code === 'EntryPaidRequestPending' || code === 'EntryResourceReserved') {
+      const id = err.error?.entryRequestId ?? this.recoverableEntryRequestRef?.entryRequestId;
+      if (typeof id === 'string' && id.trim()) {
+        this.rememberEntry(id.trim());
+        this.recoverPersistedEntryRequest();
       }
-      return;
     }
-
-    const current = this.lastOpenGateResponse;
-
-    // Legacy historical pending ticket recovery path
-    if (current?.operationId && isInFlightGateOperationStatus(current.status)) {
-      this.openGateLoading = true;
-      this.gateOperationStore.refreshOperation(current.operationId).subscribe({
-        next: (refreshed) => {
-          if (refreshed) {
-            this.applyEntryGateOperation(refreshed);
-          }
-        },
-        complete: () => {
-          this.openGateLoading = false;
-        },
-      });
-      return;
-    }
-
-    // Legacy historical pending ticket only (requires existing ticketId)
-    if (this.lastIssuedTicketId && this.lastIssuedEntryConfirmationStatus === 'Pending') {
-      this.openGateAfterTicketCreate();
-    }
-  }
-
-  private openGateAfterTicketCreate(): void {
-    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
-    const ticketId = this.lastIssuedTicketId ? String(this.lastIssuedTicketId).trim() : '';
-
-    if (!controllerId || !ticketId) {
-      this.openGateError = this.t('open_gate_failed');
-      this.toast.warn(this.t('open_gate_failed'));
-      return;
-    }
-
-    this.openGateLoading = true;
-    this.openGateError = null;
-    this.lastOpenGateResponse = null;
-
-    this.gateOperationSvc
-      .openGate({
-        controllerId,
-        ticketId,
-        operationType: 'Entry',
-        requestId: generateGateRequestId(),
-      })
-      .subscribe({
-        next: (httpRes) => {
-          if (httpRes.body) {
-            const op = this.gateOperationStore.upsertOperation(httpRes.body, true);
-            this.applyEntryGateOperation(op, httpRes.status);
-          }
-        },
-        error: (err) => {
-          console.error('OpenGate error', err);
-          // Retain original TicketId, payment, and QR — never re-issue ticket
-          this.openGateError = this.errorExtractor.extractErrorMessage(
-            err,
-            this.t('open_gate_failed'),
-          );
-          this.toast.error(this.openGateError);
-        },
-        complete: () => {
-          this.openGateLoading = false;
-        },
-      });
   }
 
   private handleEntryGateOperationUpdate(op: GateOperationResponse): void {
@@ -3483,7 +3081,11 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (op.operationType !== 'Entry') return;
 
     const currentGateId = String(this.auth.getGateId() ?? '');
-    if (op.gateId && currentGateId && String(op.gateId).toLowerCase() !== currentGateId.toLowerCase()) {
+    if (
+      op.gateId &&
+      currentGateId &&
+      String(op.gateId).toLowerCase() !== currentGateId.toLowerCase()
+    ) {
       return;
     }
 
@@ -3511,71 +3113,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       this.inspectAutomaticEntryRequest(op.entryRequestId);
       return;
     }
-
-    const matchesCurrentOp =
-      this.lastOpenGateResponse?.operationId &&
-      this.lastOpenGateResponse.operationId === op.operationId;
-    const matchesCurrentTicket =
-      this.lastIssuedTicketId &&
-      op.ticketId &&
-      String(this.lastIssuedTicketId).toLowerCase() === String(op.ticketId).toLowerCase();
-
-    if (!matchesCurrentOp && !matchesCurrentTicket) return;
-
-    this.applyEntryGateOperation(op);
-    this.cdr.markForCheck();
   }
 
-  private applyEntryGateOperation(op: GateOperationResponse, httpStatus?: number): void {
-    this.lastOpenGateResponse = op;
-
-    if (op.status === 'Completed') {
-      this.openGateError = null;
-      this.lastIssuedEntryConfirmationStatus = 'Confirmed';
-      if (!this.confirmedEntryOperationIds.has(op.operationId)) {
-        this.confirmedEntryOperationIds.add(op.operationId);
-        this.toast.success(
-          this.i18n.current === 'ar' ? 'تم تأكيد الدخول بنجاح' : 'Entry confirmed',
-        );
-        this.loadEntryTicketsForCurrentMode();
-      }
-      return;
-    }
-
-    if (httpStatus === 202 || isInFlightGateOperationStatus(op.status)) {
-      this.openGateError = null;
-      this.lastIssuedEntryConfirmationStatus = 'Pending';
-      this.gateOperationStore.startPolling(op.operationId);
-      return;
-    }
-
-    if (isFailedGateOperationStatus(op.status)) {
-      this.gateOperationStore.stopPolling(op.operationId);
-      this.openGateLoading = false;
-      this.openGateError =
-        op.status === 'TimedOut'
-          ? this.i18n.current === 'ar'
-            ? 'انتهت مهلة انتظار البوابة — يمكنك المحاولة مرة أخرى'
-            : 'Gate command timed out — you can try again'
-          : this.i18n.current === 'ar'
-            ? 'فشل تنفيذ أمر فتح البوابة'
-            : 'Gate execution failed';
-      this.toast.error(this.openGateError);
-      return;
-    }
-
-    if (isUncertainGateOutcome(op.status)) {
-      this.openGateError =
-        this.i18n.current === 'ar'
-          ? 'حالة تنفيذ أمر البوابة غير معروفة'
-          : 'Gate execution outcome unknown';
-      this.toast.warn(this.openGateError);
-    }
-  }
-
-  // =======================
-  // Printing
-  // =======================
   private createIsolatedPrintContext(
     issued: EntryRequestResponse,
     contextId: string,
@@ -3680,8 +3219,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     context: IsolatedTicketPrintContext,
     kindsFilter?: PrintDocumentKind[],
   ): LocalPrintJobRequest[] {
-    const printQrEnabled =
-      context.printQrRequired && (!kindsFilter || kindsFilter.includes('qr'));
+    const printQrEnabled = context.printQrRequired && (!kindsFilter || kindsFilter.includes('qr'));
     const printReceiptEnabled =
       context.printReceiptRequired && (!kindsFilter || kindsFilter.includes('receipt'));
 
@@ -3847,7 +3385,8 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     const authContextKey = this.currentAuthContextKey();
-    const isActiveContext = !isPreviousRecovery && context.contextId === this.activeIssuanceContextId;
+    const isActiveContext =
+      !isPreviousRecovery && context.contextId === this.activeIssuanceContextId;
 
     if (isRetry) {
       this.reprintingActive = true;
@@ -3868,46 +3407,47 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
     this.cdr.markForCheck();
 
-    this.ticketPrint.printHtmlJobsDetailed(jobs).subscribe({
-      next: (results) => {
-        if (!this.isSameAuthContext(authContextKey)) return;
-        if (isRetry) {
-          this.reprintingActive = false;
-        }
-        this.applyPrintExecutionResults(results, {
-          context,
-          isRetry,
-          isPreviousRecovery,
-          preparationIssues: prepIssues,
-          previouslySucceededJobNames,
-        });
-      },
-      error: (err) => {
-        if (!this.isSameAuthContext(authContextKey)) return;
-        if (isRetry) {
-          this.reprintingActive = false;
-        }
-        console.error('[printEntryIssuedTicket] Print jobs failed', err);
-        const classification = classifyPrintError(err);
-        const syntheticResults: PrintJobExecutionResult[] = jobs.map((job) => ({
-          job,
-          success: false,
-          outcome: classification.outcome,
-          error: err,
-          errorCode: classification.code,
-          phase: classification.phase,
-          submittedToPrinter: classification.submittedToPrinter,
-          outcomeUncertain: classification.outcomeUncertain,
-        }));
-        this.applyPrintExecutionResults(syntheticResults, {
-          context,
-          isRetry,
-          isPreviousRecovery,
-          preparationIssues: prepIssues,
-          previouslySucceededJobNames,
-        });
-      },
-    });
+    this.hubSubscriptions.add(
+      this.ticketPrint.printHtmlJobsDetailed(jobs).subscribe({
+        next: (results) => {
+          if (!this.isSameAuthContext(authContextKey)) return;
+          if (isRetry) {
+            this.reprintingActive = false;
+          }
+          this.applyPrintExecutionResults(results, {
+            context,
+            isRetry,
+            isPreviousRecovery,
+            preparationIssues: prepIssues,
+            previouslySucceededJobNames,
+          });
+        },
+        error: (err) => {
+          if (!this.isSameAuthContext(authContextKey)) return;
+          if (isRetry) {
+            this.reprintingActive = false;
+          }
+          const classification = classifyPrintError(err);
+          const syntheticResults: PrintJobExecutionResult[] = jobs.map((job) => ({
+            job,
+            success: false,
+            outcome: classification.outcome,
+            error: err,
+            errorCode: classification.code,
+            phase: classification.phase,
+            submittedToPrinter: classification.submittedToPrinter,
+            outcomeUncertain: classification.outcomeUncertain,
+          }));
+          this.applyPrintExecutionResults(syntheticResults, {
+            context,
+            isRetry,
+            isPreviousRecovery,
+            preparationIssues: prepIssues,
+            previouslySucceededJobNames,
+          });
+        },
+      }),
+    );
   }
 
   private applyPrintExecutionResults(
@@ -3947,12 +3487,8 @@ export class TicketComponent implements OnInit, OnDestroy {
         if (!this.previousUnresolvedPrintRecovery) {
           this.clearPrintRecoveryState();
         }
-        this.toast.success(
-          isRetry ? this.t('printing_sent') : this.t('issuance_state_completed'),
-        );
-      } else if (
-        this.previousUnresolvedPrintRecovery?.context.contextId === context.contextId
-      ) {
+        this.toast.success(isRetry ? this.t('printing_sent') : this.t('issuance_state_completed'));
+      } else if (this.previousUnresolvedPrintRecovery?.context.contextId === context.contextId) {
         this.previousUnresolvedPrintRecovery = null;
         if (!this.activePrintRecovery) {
           this.clearPrintRecoveryState();
@@ -3985,7 +3521,10 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     const pendingKinds = Array.from(new Set(retryJobs.map((j) => this.inferJobKind(j))));
-    if (preparationIssues.includes('missing_qr_printer') || preparationIssues.includes('invalid_qr_data')) {
+    if (
+      preparationIssues.includes('missing_qr_printer') ||
+      preparationIssues.includes('invalid_qr_data')
+    ) {
       if (!pendingKinds.includes('qr')) pendingKinds.push('qr');
     }
     if (preparationIssues.includes('missing_receipt_printer')) {
@@ -4027,330 +3566,13 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
-  private printCollectSummaryReceipt(summary: CollectDailyTicketsResponse): void {
-    const job = this.ticketPrint.buildEntryCollectSummaryJob({
-      summary,
-      receiptPrinterName: this.gateConnectionInfo?.receiptPrinterName,
-      printReceiptEnabled: this.printReceiptEnabled,
-      gateNumber: this.getCollectionGateNumber(),
-      gateTypeLabel: this.getCollectionGateTypeLabel(),
-    });
-
-    if (!job) {
-      this.toast.warn(this.t('collect_receipt_printer_missing'));
-      return;
-    }
-
-    this.ticketPrint.printHtmlJobs([job]).subscribe({
-      next: () => this.toast.success(this.t('printing_sent')),
-      error: (err) => {
-        console.error('[printCollectSummaryReceipt] Print failed', err);
-        this.toast.error(this.t('printing_failed'));
-      },
-    });
-  }
-
-  getCollectionGateNumber(): string | number {
-    return this.gatePeripheral?.gateNumber ?? this.auth.getGateData()?.gateNumber ?? '---';
-  }
-
-  getCollectionGateTypeLabel(): string {
-    const gateType = this.gatePeripheral?.gateType ?? this.auth.getGateData()?.gateType ?? null;
-    const numericGateType = Number(gateType);
-
-    if (numericGateType === GateType.Exit) return this.t('gate_type_exit');
-    if (numericGateType === GateType.Entrance) return this.t('gate_type_entry');
-
-    return '---';
-  }
-
-  private resetIssuedTicketOutput(): void {
-    this.currentIssuedQr = null;
-    this.currentIssuedQrType = null;
-    this.lastIssuedTicketId = null;
-    this.lastIssuedTicketInfo = null;
-    this.lastIssuedPrice = null;
-    this.lastIssuedCreatedAt = null;
-    this.lastIssuedVehicleNumber = null;
-    this._cashierCollected = false;
-    this.collectingCashierCash = false;
-  }
-
-  qrDataUrl(text: string): string {
-    return `data:text/plain,${encodeURIComponent(text)}`;
-  }
-
-  // =======================
-  // Supervisor daily collect
-  // =======================
-  collectDailyForGate(): void {
-    if (this.useFinanceV2Settlement || this.showFinanceV2SettlementModal) {
-      this.openFinanceV2SettlementModal();
-      return;
-    }
-    if (this.collectLoading) return;
-
-    this.collectLoading = true;
-    this.collectSummary = null;
-
-    this.ticketsSvc
-      .collectEnterTickets()
-      .pipe(
-        finalize(() => {
-          this.collectLoading = false;
-          this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: (res) => {
-          this.collectSummary = res;
-          this.toast.success(this.t('admit_done'));
-          this.printCollectSummaryReceipt(res);
-          this.loadEntryTicketsForCurrentMode();
-        },
-        error: (err) => {
-          this.handleBackendError('collectDailyForGate error', err);
-          this.collectSummary = null;
-        },
-      });
-  }
-
-  submitSupervisorCollect(): void {
-    const user = this.supervisorUsername.trim();
-    const pwd = this.supervisorPassword;
-    const gateId = this.auth.getGateId();
-    const gateData = this.auth.getGateData();
-    const gateType = GateType.Entrance;
-    const gateNumber = gateData?.gateNumber ?? null;
-
-    if (!user || !pwd) {
-      this.supervisorCollectError = this.t('enter_supervisor_creds');
-      return;
-    }
-
-    if (!gateId) {
-      this.supervisorCollectError = this.t('choose_gate');
-      return;
-    }
-
-    if (!gateNumber || Number(gateNumber) <= 0) {
-      this.supervisorCollectError = this.t('choose_gate');
-      return;
-    }
-
-    this.supervisorCollectError = null;
-    this.supervisorCollectLoading = true;
-    this.collectSummary = null;
-    this.supervisorCollectToken = null;
-
-    this.ticketsSvc
-      .startEntryCollectAsSupervisor({
-        userName: user,
-        password: pwd,
-        gateId,
-        gateType,
-        gateNumber,
-      })
-      .subscribe({
-        next: (session) => {
-          this.supervisorCollectToken = session.token;
-          this.collectSummary = session.summary;
-          if (!session.summary.totalTicketsCollected) {
-            this.toast.warn(this.t('no_uncollected_tickets'));
-          }
-        },
-        error: (err) => {
-          if (err?.status === 403) {
-            const msg = this.t('incorrect_credentials');
-            this.supervisorCollectError = msg;
-            this.toast.error(msg);
-          } else {
-            this.handleBackendError('submitSupervisorCollect error', err);
-            this.supervisorCollectError = this.errorExtractor.extractErrorMessage(
-              err,
-              this.t('supervisor_login_failed'),
-            );
-          }
-          this.supervisorCollectLoading = false;
-        },
-        complete: () => {
-          this.supervisorCollectLoading = false;
-        },
-      });
-  }
-
-  confirmSupervisorCollection(): void {
-    if (this.useFinanceV2Settlement || this.showFinanceV2SettlementModal) return;
-    if (!this.supervisorCollectToken || this.supervisorCollectLoading) return;
-
-    this.supervisorCollectError = null;
-    this.supervisorCollectLoading = true;
-
-    this.ticketsSvc
-      .collectEnterTicketsWithSupervisorToken(this.supervisorCollectToken)
-      .pipe(
-        finalize(() => {
-          this.supervisorCollectLoading = false;
-          this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: (res) => {
-          this.collectSummary = res;
-          this.toast.success(this.t('admit_done'));
-          this.printCollectSummaryReceipt(res);
-          this.loadEntryTicketsForCurrentMode();
-        },
-        error: (err) => {
-          this.handleBackendError('collectEnterTicketsWithSupervisorToken error', err);
-          this.supervisorCollectError = this.errorExtractor.extractErrorMessage(
-            err,
-            this.t('supervisor_login_failed'),
-          );
-        },
-      });
-  }
-
-  onCollectClick(): void {
-    if (this.loading || this.collectLoading || this.supervisorCollectLoading) return;
-
-    if (this.useFinanceV2Settlement) {
-      this.openFinanceV2SettlementModal();
-      return;
-    }
-
-    if (this.isSupervisor) {
-      this.loadUncollectedEnterTicketsForCollect(() => this.collectDailyForGate());
-      return;
-    }
-
-    this.openSupervisorCollectModal();
-  }
-
-  openFinanceV2SettlementModal(): void {
-    this.showSupervisorCollectModal = false;
-    this.showFinanceV2SettlementModal = true;
-    this.cdr.markForCheck();
-  }
-
-  closeFinanceV2SettlementModal(): void {
-    this.showFinanceV2SettlementModal = false;
-    this.cdr.markForCheck();
+  private refreshBalance(): void {
+    this.balance?.refresh();
   }
 
   onFinanceV2SettlementConfirmed(_receipt: ParkingSettlementReceipt): void {
+    this.refreshBalance();
     this.loadEntryTicketsForCurrentMode();
-  }
-
-  openSupervisorCollectModal(): void {
-    this.supervisorUsername = '';
-    this.supervisorPassword = '';
-    this.supervisorCollectError = null;
-    this.collectSummary = null;
-    this.supervisorCollectToken = null;
-    this.showSupervisorCollectModal = true;
-  }
-
-  closeSupervisorCollectModal(): void {
-    if (this.supervisorCollectLoading) return;
-
-    this.showSupervisorCollectModal = false;
-    this.supervisorUsername = '';
-    this.supervisorPassword = '';
-    this.supervisorCollectError = null;
-    this.collectSummary = null;
-    this.supervisorCollectToken = null;
-  }
-
-  finishSupervisorCollect(): void {
-    if (this.supervisorCollectLoading) return;
-    this.closeSupervisorCollectModal();
-  }
-
-  // =======================
-  // Scan / admit
-  // =======================
-  selectAll(el: HTMLInputElement): void {
-    setTimeout(() => el.select(), 0);
-  }
-
-  onScanEnter(): void {
-    const code = this.scanBuffer?.trim();
-    if (!code) return;
-    this.fetchTicketByQr(code);
-  }
-
-  fetchTicketByQr(code: string): void {
-    this.scanning = true;
-    this.scannedTicket = null;
-
-    // جاهز لو حبيت تفعل Endpoint بعدين
-    // this.ticketsSvc.getTicketByQr(code).subscribe({
-    //   next: (t) => (this.scannedTicket = t),
-    //   error: (err) => {
-    //     this.handleBackendError('getTicketByQr error', err);
-    //   },
-    //   complete: () => {
-    //     this.scanning = false;
-    //   },
-    // });
-  }
-
-  collect(t: TicketDetailsDto): void {
-    this.collecting = true;
-
-    this.ticketsSvc.collect(t.id).subscribe({
-      next: () => {
-        this.toast.success(this.t('admit_done'));
-        this.loadEntryTicketsForCurrentMode();
-      },
-      error: (err) => {
-        this.handleBackendError('collect error', err);
-      },
-      complete: () => {
-        this.collecting = false;
-      },
-    });
-  }
-
-  // =======================
-  // Collect from table
-  // =======================
-  collectTicketFromTable(_ticketId: string): void {
-    // Finance V2: Never mark a ticket as cashier-collected locally without server-confirmed payment evidence.
-    this.toast.warn(this.t('payment_server_evidence_required'));
-    this.loadEntryTicketsForCurrentMode();
-  }
-
-  // =======================
-  // Card summary
-  // =======================
-  loadCardSummary(cardNumber?: string): void {
-    const cn = (cardNumber ?? this.cardNumber)?.trim().toUpperCase();
-    if (!cn) {
-      this.toast.warn(this.t('enter_card_first'));
-      return;
-    }
-
-    this.loadingCardSummary = true;
-
-    this.ticketsSvc.getCardSummary(cn).subscribe({
-      next: (summary) => {
-        if (!summary) {
-          this.cardSummary = null;
-          this.toast.warn(this.t('no_card_summary'));
-        } else {
-          this.cardSummary = summary;
-        }
-      },
-      error: (err) => {
-        this.handleBackendError('getCardSummary error', err);
-        this.cardSummary = null;
-      },
-      complete: () => {
-        this.loadingCardSummary = false;
-      },
-    });
   }
 
   clearCardSummary(event?: Event): void {
@@ -4363,7 +3585,6 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     this.cardSummary = null;
     this.cardNumber = '';
-    this.scanBuffer = '';
     this.cardMembershipStatus = 'idle';
     this.lastCheckedCardNumber = '';
   }
@@ -4376,13 +3597,14 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.readingCard.set(true);
 
     try {
+      const context = this.currentAuthContextKey();
       const uid = await this.nfc.readUID();
+      if (!this.isSameAuthContext(context)) return;
       const normalized = String(uid).trim().toUpperCase();
 
       this.cardNumber = normalized;
       this.checkCardMembershipAndCreate(normalized);
     } catch (err: any) {
-      console.error(err);
       // ده Error محلي (NFC) مش من الباك
       this.toast.error(err?.message || this.t('nfc_read_error'));
     } finally {
@@ -4390,32 +3612,8 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
   }
 
-  private resetTicketPreview(): void {
-    this.lastIssuedTicketId = null;
-    this.lastIssuedTicketInfo = null;
-    this.lastIssuedPrice = null;
-    this.lastIssuedCreatedAt = null;
-    this._cashierCollected = false;
-    this.collectingCashierCash = false;
-  }
-
-  // =======================
-  // Cashier collect confirmation
-  // =======================
-  confirmCashier(): void {
-    this.confirmCashierCollection();
-  }
-
-  confirmCashierCollection(): void {
-    // Finance V2: Remove local-only payment confirmation; payment status comes exclusively from authoritative backend evidence.
-    this.toast.warn(this.t('payment_server_evidence_required'));
-    this.loadEntryTicketsForCurrentMode();
-  }
-
-  // =======================
-  // Real-time search handlers
-  // =======================
   onSearchTickets(query: string): void {
+    this.search?.unsubscribe();
     if (!query?.trim()) {
       this.searchResults = [];
       return;
@@ -4423,86 +3621,24 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     this.searchingTickets = true;
 
-    this.ticketsSvc.searchTickets(query).subscribe({
-      next: (results) => {
-        this.searchResults = results;
-      },
-      error: (err) => {
-        this.handleBackendError('searchTickets error', err);
-      },
-      complete: () => {
-        this.searchingTickets = false;
-      },
-    });
+    this.search = this.ticketsSvc
+      .searchTickets(query)
+      .pipe(finalize(() => (this.searchingTickets = false)))
+      .subscribe({
+        next: (results) => {
+          this.searchResults = results;
+        },
+        error: (err) => {
+          this.toast.fromProblem(err);
+        },
+      });
   }
 
   onTicketSelected(ticket: TicketDto): void {
     this.searchResults = [];
 
-    const identifier = ticket.ticketNumber || String(ticket.id);
-    const summaryText = ticket.info ? ` - ${ticket.info}` : '';
-
-    this.lastIssuedTicketId = ticket.id ?? null;
-    this.lastIssuedTicketInfo = ticket.info ?? null;
-    this.lastIssuedPrice = ticket.price ?? null;
-    this.lastIssuedCreatedAt = ticket.time ?? null;
-    this.lastIssuedVehicleNumber = ticket.plate ?? null;
-    this._cashierCollected = ticket.isCollectedByCashier ?? false;
-
-    this.currentIssuedQr = null;
-    this.currentIssuedQrType = null;
-
-    // Show Details Modal
     this.selectedTicketForModal = ticket;
     this.showTicketDetailsModal = true;
-
-    if (this._cashierCollected) {
-      this.toast.warn(
-        this.i18n.current === 'ar'
-          ? `التذكرة ${identifier} تم تحصيلها مسبقًا${summaryText}`
-          : `Ticket ${identifier} was already collected${summaryText}`,
-      );
-    } else {
-      this.toast.success(
-        this.i18n.current === 'ar'
-          ? `تم اختيار التذكرة: ${identifier}${summaryText}`
-          : `Selected ticket: ${identifier}${summaryText}`,
-      );
-    }
-  }
-
-  private markTicketAsCashierCollected(ticketId: string | number): void {
-    const idStr = String(ticketId);
-
-    this.tickets = this.tickets.map((t) =>
-      String(t.id) === idStr ? { ...t, isCollectedByCashier: true } : t,
-    );
-
-    this.applyFilters();
-  }
-
-  gates(): string[] {
-    return Array.from(new Set(this.tickets.map((t) => t.gate))).sort();
-  }
-
-  applyFilters(): void {
-    const q = this.q.trim().toLowerCase();
-
-    this.filtered = this.tickets.filter((t) => {
-      const info = t.info?.toLowerCase() ?? '';
-      const ticketNumber = String(t.ticketNumber ?? '').toLowerCase();
-
-      const okQ =
-        !q ||
-        t.plate.toLowerCase().includes(q) ||
-        String(t.id).toLowerCase().includes(q) ||
-        ticketNumber.includes(q) ||
-        info.includes(q);
-
-      const okA = !this.action || t.action === this.action;
-      const okG = !this.gate || t.gate === this.gate;
-      return okQ && okA && okG;
-    });
   }
 
   closeTicketDetailsModal(): void {
@@ -4557,80 +3693,31 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.modalPrinting = true;
     this.cdr.markForCheck();
 
-    this.ticketPrint.printHtmlJobs(jobs).subscribe({
-      next: () => {
-        this.modalPrinting = false;
-        this.toast.success(this.t('printing_sent'));
-        this.cdr.markForCheck();
-      },
-      error: (err) => {
-        console.error('[printSelectedModalTicket] Print jobs failed', err);
-        this.modalPrinting = false;
-        this.toast.error(this.t('printing_failed'));
-        this.cdr.markForCheck();
-      },
-    });
-  }
-
-  private loadEntryTicketsForCurrentMode(ticketNumber: string = ''): void {
-    if (this.isSupervisor) {
-      this.loadUncollectedEnterTickets();
-      return;
-    }
-
-    this.loadTicketsForEntry(ticketNumber);
-  }
-
-  private loadUncollectedEnterTicketsForCollect(afterLoad: () => void): void {
-    this.loadUncollectedEnterTickets((count) => {
-      if (count <= 0) {
-        this.toast.warn(this.t('no_uncollected_tickets'));
-        return;
-      }
-
-      afterLoad();
-    });
-  }
-
-  private loadUncollectedEnterTickets(afterLoad?: (count: number) => void): void {
-    this.loading = true;
-
-    this.ticketsSvc
-      .getUncollectedEnterTickets()
-      .pipe(
-        finalize(() => {
-          this.loading = false;
+    this.hubSubscriptions.add(
+      this.ticketPrint.printHtmlJobs(jobs).subscribe({
+        next: () => {
+          this.modalPrinting = false;
+          this.toast.success(this.t('printing_sent'));
           this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: (res) => {
-          this.totalPriceToday = res.totalPrice ?? 0;
-
-          this.tickets = (res.items ?? []).sort(
-            (a: TicketDto, b: TicketDto) => new Date(b.time).getTime() - new Date(a.time).getTime(),
-          );
-
-          this.applyFilters();
-          afterLoad?.(res.totalTicketsCount ?? this.tickets.length);
         },
         error: (err) => {
-          this.handleBackendError('loadUncollectedEnterTickets error', err);
-          this.tickets = [];
-          this.totalPriceToday = 0;
-          this.applyFilters();
+          this.modalPrinting = false;
+          this.toast.error(this.t('printing_failed'));
+          this.cdr.markForCheck();
         },
-      });
+      }),
+    );
   }
 
-  private loadTicketsForEntry(ticketNumber: string = ''): void {
+  private loadEntryTicketsForCurrentMode(): void {
+    this.ticketList?.unsubscribe();
     this.loading = true;
-
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
-
-    this.ticketsSvc
-      .getTicketsForEntry(startOfDay.toISOString(), ticketNumber)
+    const list = this.isSupervisor
+      ? this.ticketsSvc.getUncollectedEnterTickets()
+      : this.ticketsSvc.getTicketsForEntry(startOfDay.toISOString(), '');
+    this.ticketList = list
       .pipe(
         finalize(() => {
           this.loading = false;
@@ -4639,19 +3726,13 @@ export class TicketComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (res) => {
-          this.totalPriceToday = res.totalPrice ?? 0;
-
-          this.tickets = (res.items ?? []).sort(
-            (a: TicketDto, b: TicketDto) => new Date(b.time).getTime() - new Date(a.time).getTime(),
+          this.tickets = [...(res.items ?? [])].sort(
+            (a, b) => new Date(b.time).getTime() - new Date(a.time).getTime(),
           );
-
-          // Finance V2: Always rely on server-returned payment flags; never overwrite with local state
-          this.applyFilters();
         },
         error: (err) => {
-          this.handleBackendError('loadTicketsForEntry error', err);
           this.tickets = [];
-          this.applyFilters();
+          this.toast.fromProblem(err);
         },
       });
   }

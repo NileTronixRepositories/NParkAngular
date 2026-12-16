@@ -115,100 +115,25 @@
             }}</strong>
           </div>
 
-          <span class="badge bg-success" *ngIf="lastOpenGateResponse && !openGateError">
-            <i class="fa-solid fa-circle-check me-1"></i>{{ t('open_gate_success') }}
-          </span>
-          <span class="badge bg-danger" *ngIf="openGateError">{{ openGateError }}</span>
-          <span class="spinner-border spinner-border-sm" *ngIf="openGateLoading"></span>
-          <button
-            type="button"
-            class="btn btn-outline-dark btn-xs"
-            *ngIf="openGateError"
-            (click)="retryOpenGate()"
-            [disabled]="openGateLoading"
-          >
-            <i class="fa-solid fa-rotate-right"></i>
-          </button>
+          <span *ngIf="openGateError" class="text-danger small" role="alert">{{
+            openGateError
+          }}</span>
+          <span *ngIf="openGateLoading" class="spinner-border spinner-border-sm"></span>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Supervisor Collection Summary Strip (Supervisor Only) -->
-  <div class="supervisor-collection-bar mb-3 fade-in-down" *ngIf="isSupervisor">
-    <div class="supervisor-bar-metrics">
-      <div class="supervisor-kpi-card supervisor-kpi-card--emerald">
-        <div class="supervisor-kpi-icon supervisor-kpi-icon--emerald">
-          <i class="fa-solid fa-coins"></i>
-        </div>
-        <div class="supervisor-kpi-content">
-          <span class="supervisor-kpi-label">{{ t('total_fees_today') }}</span>
-          <strong class="supervisor-kpi-value mono">
-            {{ totalPriceToday | number: '1.0-2' }}
-            <span class="supervisor-kpi-unit">{{ t('currency') }}</span>
-          </strong>
-        </div>
-      </div>
+  <app-gate-balance (settle)="showFinanceV2SettlementModal = true" />
 
-      <div class="supervisor-kpi-card supervisor-kpi-card--navy">
-        <div class="supervisor-kpi-icon supervisor-kpi-icon--navy">
-          <i class="fa-solid fa-ticket"></i>
-        </div>
-        <div class="supervisor-kpi-content">
-          <span class="supervisor-kpi-label">{{ t('ticket_number') }}</span>
-          <strong class="supervisor-kpi-value mono">{{ filtered.length }}</strong>
-        </div>
-      </div>
-
-      <div
-        class="supervisor-kpi-card supervisor-kpi-card--slate"
-        *ngIf="gatePeripheral?.gateNumber as gateNumber"
-      >
-        <div class="supervisor-kpi-icon supervisor-kpi-icon--slate">
-          <i class="fa-solid fa-door-open"></i>
-        </div>
-        <div class="supervisor-kpi-content">
-          <span class="supervisor-kpi-label">{{ t('gate_number') }}</span>
-          <strong class="supervisor-kpi-value mono">{{ gateNumber }}</strong>
-        </div>
-      </div>
-    </div>
-
-    <div class="supervisor-bar-action">
-      <button
-        class="btn collect-today-btn supervisor-collect-cta"
-        type="button"
-        (click)="onCollectClick()"
-        [disabled]="loading || collectLoading || supervisorCollectLoading"
-      >
-        <span
-          *ngIf="!loading && !collectLoading && !supervisorCollectLoading"
-          class="d-inline-flex align-items-center justify-content-center gap-2"
-        >
-          <i class="fa-solid fa-sack-dollar"></i>
-          <span>{{ t('collectAllToday') }}</span>
-        </span>
-        <span
-          *ngIf="loading || collectLoading || supervisorCollectLoading"
-          class="spinner-border spinner-border-sm"
-        ></span>
-      </button>
-    </div>
-  </div>
-
-  <!-- Entry workspace grid -->
-  <div
-    class="row g-2 g-lg-3 mb-3 entry-workspace"
-    [class.supervisor-entry-workspace]="isSupervisor"
-  >
+  <div class="entry-workspace mb-3" [class.supervisor-entry-workspace]="isSupervisor">
     <!-- Block 1: Gate Devices -->
-    <div class="col-12 col-lg-3 entry-devices-panel" *ngIf="!isSupervisor">
+    <div class="entry-devices-panel" *ngIf="!isSupervisor">
       <app-gate-devices-block-component
         [t]="t"
         [gatePeripheral]="gatePeripheral"
         [scannedFile]="scannedFile"
         [uploadedVehicleImages]="uploadedVehicleImages"
-        [selectedPreviewUrl]="scannedFile?.url ?? null"
         [manualLprPlate]="manualLprPlate"
         [adding]="entrySubmissionBlocked"
         [cameraSnapshotLoading]="snapshotLoading"
@@ -217,19 +142,18 @@
         [focusRequest]="lprFocusRequest"
         (manualLprPlateChange)="onManualLprPlateChange($event)"
         (manualLprPlateBlur)="onManualLprPlateBlur()"
-        (createTicketClicked)="createTicket()"
+        [issueOnPlateAction]="isExitCollectionMode"
+        (plateAction)="onPlateAction()"
         (vehicleImagesSelected)="onVehicleImagesSelected($event)"
         (cameraSnapshotClick)="retrySnapshot()"
         (removeVehicleImage)="removeVehicleImage($event)"
-        (vehicleImagePreviewSelected)="selectVehicleImagePreview($event)"
       ></app-gate-devices-block-component>
     </div>
 
     <!-- Block 2: Issue Ticket -->
-    <div class="col-12 col-lg-6 entry-issue-panel" *ngIf="!isSupervisor">
+    <div class="entry-issue-panel" *ngIf="!isSupervisor">
       <app-issue-ticket-block-component
         [t]="t"
-        [isRTL]="i18n.isRTL()"
         [cardNumber]="cardNumber"
         [cardSummary]="cardSummary"
         [adding]="entrySubmissionBlocked"
@@ -245,7 +169,6 @@
         [operationalConfigStatus]="operationalConfigStatus"
         [operationalConfigError]="operationalConfigError"
         [operationalConfigErrorKind]="operationalConfigErrorKind"
-        [entrancePaymentConfirmed]="entrancePaymentConfirmed"
         [hasVehicleImages]="hasVehicleImages"
         [currentIssuedQr]="currentIssuedQr"
         [currentIssuedQrType]="currentIssuedQrType"
@@ -254,8 +177,6 @@
         [lastIssuedVehicleNumber]="lastIssuedVehicleNumber"
         [lastIssuedPrice]="lastIssuedPrice"
         [lastIssuedCreatedAt]="lastIssuedCreatedAt"
-        [lastIssuedCollected]="lastIssuedCollected"
-        [cashierConfirming]="cashierConfirming"
         [activeEntryRequest]="activeEntryRequest"
         [entryRequestRetrying]="entryRequestRetrying"
         [transportReplayAvailable]="transportReplayAvailable"
@@ -274,17 +195,14 @@
         [automaticEntryRetrying]="automaticEntryRetrying"
         [automaticEntryFailureMessage]="automaticEntryFailureMessage"
         (createTicketClicked)="createTicket()"
-        (confirmCashierClicked)="confirmCashier()"
         (clearCardSummaryClicked)="clearCardSummary($event)"
         (selectedPricingSchemaIdChange)="onPricingSchemaSelected($event)"
-        (entrancePaymentConfirmedChange)="onEntrancePaymentConfirmedChange($event)"
         (retryOperationalConfigClicked)="retryOperationalConfiguration()"
         (reauthenticateOperationalConfigClicked)="reauthenticateOperationalConfiguration()"
         (retryPricingSchemasClicked)="retryPricingSchemasLoad()"
         (retryEntryRequestClicked)="retryActiveEntryRequest()"
         (refreshEntryRequestClicked)="refreshActiveEntryRequest()"
         (retryTransportSubmitClicked)="retryTransportSubmit()"
-        (confirmUnresolvedSubmissionClicked)="confirmUnresolvedSubmissionVerified()"
         (retryRecoveryClicked)="recoverPersistedEntryRequest()"
         (reopenUnresolvedPaidClicked)="reopenUnresolvedEntryRequest()"
         (reprintIssuedTicketClicked)="reprintIssuedTicket()"
@@ -297,173 +215,13 @@
       ></app-issue-ticket-block-component>
     </div>
 
-    <!-- Block 3: Tickets Table + Collect Summary -->
-    <div
-      class="col-12"
-      [class.col-lg-3]="!isSupervisor"
-      [class.supervisor-ticket-panel]="isSupervisor"
-      [class.supervisor-split-layout]="isSupervisor && !!collectSummary"
-      [class.entry-tickets-panel]="!isSupervisor"
-    >
-      <app-tickets-table-block-component
-        [t]="t"
-        [isRTL]="i18n.isRTL()"
-        [tickets]="filtered"
-        [totalPriceToday]="totalPriceToday"
-        [loading]="loading"
-        [collectingTicketId]="collectingTicketId"
-        (collectTicket)="collectTicketFromTable($event)"
-        (ticketSelected)="onTicketSelected($event)"
-      ></app-tickets-table-block-component>
-
-      <div
-        class="d-flex flex-column gap-2 collect-action-area"
-        [class.mt-2]="!isSupervisor"
-        [class.supervisor-receipt-slot]="isSupervisor && collectSummary"
-        *ngIf="!isSupervisor || collectSummary"
-      >
-        <button
-          *ngIf="!isSupervisor"
-          class="btn collect-today-btn"
-          type="button"
-          (click)="onCollectClick()"
-          [disabled]="loading || collectLoading || supervisorCollectLoading"
-        >
-          <span
-            *ngIf="!loading && !collectLoading && !supervisorCollectLoading"
-            class="d-inline-flex align-items-center justify-content-center gap-2"
-          >
-            <i class="fa-solid fa-sack-dollar"></i>
-            <span>{{ t('collectAllToday') }}</span>
-          </span>
-          <span
-            *ngIf="loading || collectLoading || supervisorCollectLoading"
-            class="spinner-border spinner-border-sm"
-          ></span>
-        </button>
-
-        <div *ngIf="collectSummary" class="collect-receipt shadow-soft fade-in-down">
-          <div class="collect-receipt-header">
-            <div class="d-flex align-items-center gap-3 min-w-0">
-              <span class="collect-receipt-icon">
-                <i class="fa-solid fa-circle-check"></i>
-              </span>
-              <div class="min-w-0">
-                <h6 class="mb-0 fw-bold text-truncate collect-receipt-title">
-                  {{ t('collect_summary') }}
-                </h6>
-                <div class="collect-receipt-meta">
-                  <span class="receipt-meta-chip" *ngIf="collectSummary.gateName">
-                    <i class="fa-solid fa-door-open"></i>
-                    <span>{{ t('gate') }}: {{ collectSummary.gateName }}</span>
-                  </span>
-                  <span class="receipt-meta-chip">
-                    <i class="fa-solid fa-hashtag"></i>
-                    <span>{{ t('gate_number') }}: {{ getCollectionGateNumber() }}</span>
-                  </span>
-                  <span class="receipt-meta-chip">
-                    <i class="fa-solid fa-right-to-bracket"></i>
-                    <span>{{ t('gate_type') }}: {{ getCollectionGateTypeLabel() }}</span>
-                  </span>
-                  <span class="receipt-meta-chip" *ngIf="collectSummary.date">
-                    <i class="fa-regular fa-calendar"></i>
-                    <span dir="ltr">{{ collectSummary.date | date: 'mediumDate' }}</span>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              class="btn btn-sm collect-receipt-close"
-              (click)="collectSummary = null"
-              aria-label="Close collection receipt"
-            >
-              <i class="fa-solid fa-xmark"></i>
-            </button>
-          </div>
-
-          <div class="collect-receipt-body">
-            <div class="collect-receipt-stats">
-              <div class="collect-receipt-stat collect-receipt-stat-total">
-                <div class="receipt-stat-icon receipt-stat-icon--emerald">
-                  <i class="fa-solid fa-sack-dollar"></i>
-                </div>
-                <div class="receipt-stat-text">
-                  <span>{{ t('total_collected_amount') }}</span>
-                  <strong class="mono">
-                    {{ collectSummary.totalPriceCollected | number: '1.0-2' }}
-                    <small>{{ t('currency') }}</small>
-                  </strong>
-                </div>
-              </div>
-
-              <div class="collect-receipt-stat">
-                <div class="receipt-stat-icon receipt-stat-icon--navy">
-                  <i class="fa-solid fa-ticket"></i>
-                </div>
-                <div class="receipt-stat-text">
-                  <span>{{ t('total_collected_tickets') }}</span>
-                  <strong class="mono">{{ collectSummary.totalTicketsCollected }}</strong>
-                </div>
-              </div>
-
-              <div class="collect-receipt-stat" *ngIf="collectSummary.ticketCollectDetails.length">
-                <div class="receipt-stat-icon receipt-stat-icon--slate">
-                  <i class="fa-regular fa-clock"></i>
-                </div>
-                <div class="receipt-stat-text">
-                  <span>{{ t('last_collection_time') }}</span>
-                  <strong class="mono" dir="ltr">
-                    {{
-                      collectSummary.ticketCollectDetails[
-                        collectSummary.ticketCollectDetails.length - 1
-                      ]?.collectedAt | date: 'short'
-                    }}
-                  </strong>
-                </div>
-              </div>
-            </div>
-
-            <div
-              class="table-responsive collect-receipt-table"
-              *ngIf="collectSummary.ticketCollectDetails.length"
-            >
-              <table class="table table-sm align-middle mb-0">
-                <thead>
-                  <tr>
-                    <th class="col-receipt-ticket">{{ t('ticket_number') }}</th>
-                    <th class="col-collected-at">{{ t('collected_at') }}</th>
-                    <th class="col-fees text-end">{{ t('fees') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let d of collectSummary.ticketCollectDetails">
-                    <td class="col-receipt-ticket">
-                      <span class="receipt-ticket-code mono">
-                        <i class="fa-solid fa-ticket"></i>
-                        <span>{{ d.ticketNumber || '--' }}</span>
-                      </span>
-                    </td>
-                    <td class="col-collected-at">
-                      <span class="receipt-time-chip mono" dir="ltr">
-                        <i class="fa-regular fa-clock"></i>
-                        {{ d.collectedAt | date: 'short' }}
-                      </span>
-                    </td>
-                    <td class="col-fees text-end">
-                      <span class="receipt-fee-pill mono">
-                        {{ d.price | number: '1.0-2' }} {{ t('currency') }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <app-tickets-table-block-component
+      class="entry-tickets-panel"
+      [t]="t"
+      [tickets]="tickets"
+      [loading]="loading"
+      (ticketSelected)="onTicketSelected($event)"
+    />
   </div>
 
   <!-- Finance V2 Supervisor Parking Settlement Modal (WP J) -->
@@ -473,24 +231,8 @@
     [gateNumber]="gatePeripheral?.gateNumber ?? null"
     [gateType]="1"
     (settlementConfirmed)="onFinanceV2SettlementConfirmed($event)"
-    (closed)="closeFinanceV2SettlementModal()"
+    (closed)="showFinanceV2SettlementModal = false"
   ></app-supervisor-finance-v2-modal>
-
-  <!-- Legacy Supervisor Login Modal (disabled when Finance V2 is active) -->
-  <app-supervisor-modal-block-component
-    *ngIf="!useFinanceV2Settlement"
-    [show]="showSupervisorCollectModal"
-    [loading]="supervisorCollectLoading"
-    [error]="supervisorCollectError"
-    [summary]="collectSummary"
-    [gateNumber]="getCollectionGateNumber()"
-    [gateType]="1"
-    [(username)]="supervisorUsername"
-    [(password)]="supervisorPassword"
-    (submit)="submitSupervisorCollect()"
-    (collect)="confirmSupervisorCollection()"
-    (close)="finishSupervisorCollect()"
-  ></app-supervisor-modal-block-component>
 
   <!-- Ticket Details Modal (Fixed positioning) -->
   <app-ticket-details-modal-block-component

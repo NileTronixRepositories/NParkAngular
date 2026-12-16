@@ -408,3 +408,54 @@ export function isUncertainFinanceHttpOutcome(err: unknown): boolean {
   }
   return false;
 }
+
+export interface GateOutstandingBalance {
+  gateId: string;
+  currency: string;
+  totalOutstandingAmount: number;
+  totalPaymentCount: number;
+  settlementEligibleAmount: number;
+  reviewAmount: number;
+  employees: GateEmployeeBalance[];
+  transactions: GatePaymentPage;
+}
+
+export interface GateEmployeeBalance {
+  employeeUserId: string | null;
+  employeeName: string | null;
+  paymentCount: number;
+  outstandingAmount: number;
+  settlementEligibleAmount: number;
+  reviewAmount: number;
+}
+
+export interface GatePaymentPage {
+  pageNumber: number;
+  pageSize: number;
+  employeeUserId: string | null;
+  totalItems: number;
+  filteredOutstandingAmount: number;
+  data: GatePayment[];
+}
+
+export interface GatePayment {
+  sourceRecordId: string;
+  ticketId: string;
+  entryRequestId: string | null;
+  ticketNumber: string | null;
+  vehicleNumber: string | null;
+  cardNumber: string | null;
+  employeeUserId: string | null;
+  employeeName: string | null;
+  paymentGateId: string;
+  paymentConfirmedAtUtc: string | null;
+  businessDate: string | null;
+  legacyDate: boolean;
+  amount: number;
+  pricingMode: string | null;
+  source: 'PendingEntry' | 'Ticket' | 'Archive';
+  lifecycleStatus: string | null;
+  settled: boolean;
+  ambiguous: boolean;
+  settlementEligible: boolean;
+}

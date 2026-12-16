@@ -208,7 +208,7 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
           useValue: {
             isLoggedIn: () => true,
             getGateId: () => currentGateId,
-            get userName() {
+            get userId() {
               return currentUserName;
             },
             isSupervisor: false,
@@ -644,6 +644,9 @@ describe('Unified Ticket Issuance & Printing UX (UX-PRINT-001 .. UX-PRINT-024)',
     );
     expect(component.issuanceUiState).toBe('SubmittingPrint');
 
+    ticketsSvcSpy.getEntryRequest.and.returnValue(of(
+      makeEntryResponse({ entryRequestId: 'req-refresh', ticketId: 't-refresh', ticketInfo: 'T-REF-1' }),
+    ));
     // Simulate page refresh by destroying component and creating a fresh instance reading sessionStorage
     component.ngOnDestroy();
     const fixture2 = TestBed.createComponent(TicketComponent);

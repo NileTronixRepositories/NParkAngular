@@ -266,7 +266,7 @@ export function normalizeEntryRequestResponse(raw: any): EntryRequestResponse {
 
   const ticketIssued = isLegacyImmediateTicket
     ? true
-    : Boolean(src.ticketIssued ?? src.TicketIssued ?? (entryStatus === 'Issued' && !!ticketId));
+    : (src.ticketIssued ?? src.TicketIssued) === true;
 
   const rawConfirm = src.entryConfirmationStatus ?? src.EntryConfirmationStatus;
   let entryConfirmationStatus: EntryConfirmationStatus | null = null;
@@ -293,14 +293,14 @@ export function normalizeEntryRequestResponse(raw: any): EntryRequestResponse {
     isAutomatic: Boolean(src.isAutomatic ?? src.IsAutomatic),
     isSubscriber: Boolean(src.isSubscriber ?? src.IsSubscriber),
     ticketIssued,
-    paymentConfirmed: Boolean(src.paymentConfirmed ?? src.PaymentConfirmed ?? src.isCashierCollected ?? src.IsCashierCollected),
+    paymentConfirmed: (src.paymentConfirmed ?? src.PaymentConfirmed) === true,
     paidAmount:
       paidAmountRaw !== undefined && paidAmountRaw !== null && paidAmountRaw !== ''
         ? Number(paidAmountRaw)
         : priceRaw !== undefined && priceRaw !== null && priceRaw !== ''
           ? Number(priceRaw)
           : 0,
-    retryAllowed: Boolean(src.retryAllowed ?? src.RetryAllowed),
+    retryAllowed: (src.retryAllowed ?? src.RetryAllowed) === true,
     requiresReconciliation: Boolean(src.requiresReconciliation ?? src.RequiresReconciliation),
     reasonCode: src.reasonCode ?? src.ReasonCode ?? null,
     reasonMessage: src.reasonMessage ?? src.ReasonMessage ?? null,
@@ -341,7 +341,7 @@ export function isEntryRequestIssued(res: EntryRequestResponse | null | undefine
 }
 
 export function isEntryRequestInFlight(res: EntryRequestResponse | null | undefined): boolean {
-  if (!res || isEntryRequestIssued(res)) return false;
+  if (!res || isEntryRequestIssued(res) || isEntryRequestFailed(res)) return false;
   return (
     res.status === 'Pending' ||
     res.status === 'Published' ||
@@ -458,6 +458,20 @@ export interface ParkingCardSummaryDto {
   createdAt?: string;
   endDate?: string;
   price?: number;
+}
+
+export interface SubscriberSummary {
+  name: string;
+  cardNumber: string;
+  vehicleNumber: string;
+  endDate: string;
+}
+
+export interface VehicleMembershipLookupResponse {
+  isExist: boolean;
+  summary?: SubscriberSummary | null;
+  cardNumber?: string | null;
+  vehicleNumber?: string | null;
 }
 
 export interface MembershipCheckResponse {

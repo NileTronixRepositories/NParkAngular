@@ -15,6 +15,7 @@ import { AuthResponse } from '../Auth/auth-service';
 import {
   DEFAULT_FINANCE_PAGE_SIZE,
   EmployeeBalance,
+  GateOutstandingBalance,
   FinanceBreakdown,
   FinanceFilter,
   FinancePage,
@@ -122,6 +123,25 @@ export class FinanceService {
   }
 
   // ==================== READ ENDPOINTS ====================
+
+  getGateOutstandingBalance(
+    gateId: string, pageNumber = 1, employeeUserId?: string,
+  ): Observable<GateOutstandingBalance> {
+    let params = new HttpParams().set('gateId', gateId).set('pageNumber', pageNumber).set('pageSize', 25);
+    if (employeeUserId) params = params.set('employeeUserId', employeeUserId);
+    return this.requestGet<GateOutstandingBalance>(
+      `${this.financeBase}/gate-outstanding-balance`, params, { skipErrorToast: true },
+    ).pipe(map(balance => {
+      if (balance?.gateId?.toLowerCase() !== gateId.toLowerCase() ||
+          !Array.isArray(balance.employees) || !Array.isArray(balance.transactions?.data) ||
+          ![balance.totalOutstandingAmount, balance.totalPaymentCount, balance.reviewAmount,
+            balance.settlementEligibleAmount, balance.transactions.filteredOutstandingAmount,
+            balance.transactions.totalItems].every(Number.isFinite)) {
+        throw new Error('Invalid gate balance');
+      }
+      return balance;
+    }));
+  }
 
   getPayments(
     filter: FinancePaymentFilter = {},

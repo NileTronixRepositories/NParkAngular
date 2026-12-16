@@ -33,6 +33,16 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
     sessionStorage.clear();
   });
 
+  it('requests all dates, asserts the gate and rejects cross-gate balances', () => {
+    const error = jasmine.createSpy();
+    financeSvc.getGateOutstandingBalance('a', 2, 'cashier').subscribe({ error });
+    const req = httpMock.expectOne(r => r.url.endsWith('/Finance/gate-outstanding-balance'));
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.toString()).toBe('gateId=a&pageNumber=2&pageSize=25&employeeUserId=cashier');
+    req.flush({ gateId: 'b', totalOutstandingAmount: 100 });
+    expect(error).toHaveBeenCalled();
+  });
+
   it('calls GET /api/Finance/payments, /unsettled, and /employees with exact filter parameters and normalizes totals', () => {
     let paymentsPage: any = null;
     financeSvc

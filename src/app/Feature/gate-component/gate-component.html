@@ -1,4 +1,4 @@
-<div class="gate-stage" [attr.dir]="dir()">
+<div class="gate-stage" [attr.dir]="lang.dir()">
   <div class="gate-panel">
     <!-- Header -->
     <header class="gate-panel__header">
@@ -12,88 +12,60 @@
     </header>
 
     <div class="gate-panel__body">
-      <!-- Entry Gates Section -->
-      <section class="gate-group" *ngIf="entryGates.length > 0">
-        <div class="gate-group__header">
-          <span class="gate-group__badge gate-group__badge--entry">
-            <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
-            <span>{{ 'entryGates' | t }}</span>
-          </span>
-          <span class="gate-group__count" dir="ltr">{{ entryGates.length }}</span>
+      @if (message) {
+        <div class="alert alert-warning" role="alert">
+          {{ message }}
+          @if (existingGate; as gate) {
+            <button type="button" class="btn btn-outline-dark btn-sm" (click)="selectGate(gate)">
+              {{ gate.gateName }}
+            </button>
+          }
         </div>
-
-        <div class="gate-cards">
-          <button
-            type="button"
-            class="gate-card gate-card--entry"
-            *ngFor="let gate of entryGates"
-            [class.is-selected]="selectedGateId === gate.gateId && gateType === GateType.Entrance"
-            (click)="selectGate(gate.gateId, GateType.Entrance)"
-          >
-            <span class="gate-card__icon" aria-hidden="true">
-              <i class="fa-solid fa-door-open"></i>
-            </span>
-
-            <div class="gate-card__info">
-              <span class="gate-card__name">{{ gate.gateName }}</span>
-              <span class="gate-card__pill gate-card__pill--entry">
-                <i class="fa-solid fa-circle-dot" aria-hidden="true"></i>
-                {{ 'entry' | t }}
-              </span>
-            </div>
-
-            <span class="gate-card__arrow" aria-hidden="true">
+      }
+      @if (loading) {
+        <span class="spinner-border" role="status"></span>
+      }
+      @for (group of groups; track group.key) {
+        <section class="gate-group">
+          <div class="gate-group__header">
+            <span class="gate-group__badge gate-group__badge--{{ group.key }}">
               <i
-                class="fa-solid"
-                [ngClass]="lang.isRTL() ? 'fa-arrow-left' : 'fa-arrow-right'"
+                class="fa-solid fa-right-{{ group.key === 'entry' ? 'to' : 'from' }}-bracket"
+                aria-hidden="true"
               ></i>
+              {{ group.key + 'Gates' | t }}
             </span>
-          </button>
-        </div>
-      </section>
+            <span class="gate-group__count">{{ group.gates.length }}</span>
+          </div>
+          <div class="gate-cards">
+            @for (gate of group.gates; track gate.gateId) {
+              <button
+                type="button"
+                class="gate-card gate-card--{{ group.key }}"
+                [disabled]="!!selectedGateId"
+                [class.is-selected]="selectedGateId === gate.gateId"
+                (click)="selectGate(gate)"
+              >
+                <span class="gate-card__icon" aria-hidden="true">
+                  <i class="fa-solid fa-door-{{ group.key === 'entry' ? 'open' : 'closed' }}"></i>
+                </span>
+                <span class="gate-card__info">
+                  <span class="gate-card__name">{{ gate.gateName }}</span>
+                  <span class="gate-card__pill gate-card__pill--{{ group.key }}">
+                    <i class="fa-solid fa-circle-dot" aria-hidden="true"></i>
+                    {{ group.key | t }}
+                  </span>
+                </span>
+                <span class="gate-card__arrow" aria-hidden="true">
+                  <i class="fa-solid fa-arrow-{{ lang.isRTL() ? 'left' : 'right' }}"></i>
+                </span>
+              </button>
+            }
+          </div>
+        </section>
+      }
 
-      <!-- Exit Gates Section -->
-      <section class="gate-group" *ngIf="exitGates.length > 0">
-        <div class="gate-group__header">
-          <span class="gate-group__badge gate-group__badge--exit">
-            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
-            <span>{{ 'exitGates' | t }}</span>
-          </span>
-          <span class="gate-group__count" dir="ltr">{{ exitGates.length }}</span>
-        </div>
-
-        <div class="gate-cards">
-          <button
-            type="button"
-            class="gate-card gate-card--exit"
-            *ngFor="let gate of exitGates"
-            [class.is-selected]="selectedGateId === gate.gateId && gateType === GateType.Exit"
-            (click)="selectGate(gate.gateId, GateType.Exit)"
-          >
-            <span class="gate-card__icon" aria-hidden="true">
-              <i class="fa-solid fa-door-closed"></i>
-            </span>
-
-            <div class="gate-card__info">
-              <span class="gate-card__name">{{ gate.gateName }}</span>
-              <span class="gate-card__pill gate-card__pill--exit">
-                <i class="fa-solid fa-circle-dot" aria-hidden="true"></i>
-                {{ 'exit' | t }}
-              </span>
-            </div>
-
-            <span class="gate-card__arrow" aria-hidden="true">
-              <i
-                class="fa-solid"
-                [ngClass]="lang.isRTL() ? 'fa-arrow-left' : 'fa-arrow-right'"
-              ></i>
-            </span>
-          </button>
-        </div>
-      </section>
-
-      <!-- No Gates Empty State -->
-      <div class="gate-empty" *ngIf="entryGates.length === 0 && exitGates.length === 0">
+      <div class="gate-empty" *ngIf="!loading && !groups.length && !message">
         <span class="gate-empty__icon" aria-hidden="true">
           <i class="fa-solid fa-triangle-exclamation"></i>
         </span>

@@ -28,6 +28,29 @@ describe('MembershipCardService vehicle lookup', () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps an expired membership and only the four authorized display fields', () => {
+    const summary = { name: 'عميل', vehicleNumber: 'أ ب ج 123', cardNumber: '00079', endDate: '2020-01-30T23:59:59' };
+    service.isMembership('أ ب ج 123').subscribe(r => {
+      expect(r.summary).toEqual(summary);
+      expect(r.isExist).toBeTrue();
+    });
+    http.expectOne(r => r.url.endsWith('IsMemberShip')).flush({
+      isExist: true, summary: { ...summary, phone: 'unused', nationalId: 'unused' },
+    });
+  });
+
+  it('keeps ambiguous membership and rejects strings as boolean decisions', () => {
+    service.isMembership('ABC').subscribe(r => {
+      expect(r.isExist).toBeTrue();
+      expect(r.summary).toBeNull();
+    });
+    http.expectOne(r => r.url.endsWith('IsMemberShip')).flush({ isExist: true, summary: null });
+    const rejected = jasmine.createSpy();
+    service.isMembership('ABC').subscribe({ error: rejected });
+    http.expectOne(r => r.url.endsWith('IsMemberShip')).flush({ isExist: 'false' });
+    expect(rejected).toHaveBeenCalled();
+  });
+
   for (const plate of [
     'ABC123',
     'A B C 123',

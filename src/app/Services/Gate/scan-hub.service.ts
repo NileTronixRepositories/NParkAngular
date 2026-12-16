@@ -14,57 +14,103 @@ export type ScanFileMessage = {
 @Injectable({ providedIn: 'root' })
 export class ScanHubService {
   private conn?: signalR.HubConnection;
-
-  private scanSubject = new Subject<ScanFileMessage>();
+  private starting?: Promise<void>;
+  private joining?: Promise<void>;
+  private desired = '';
+  private joined = '';
+  readonly joinFailed$ = new Subject<void>();
+  private readonly scanSubject = new Subject<ScanFileMessage>();
   readonly scan$: Observable<ScanFileMessage> = this.scanSubject.asObservable();
 
-  async start(): Promise<void> {
-    if (this.conn?.state === signalR.HubConnectionState.Connected) return;
-
-    this.conn = new signalR.HubConnectionBuilder()
+  private buildConnection(): signalR.HubConnection {
+    return new signalR.HubConnectionBuilder()
       .withUrl(environment.scanHubUrl, {
         transport: signalR.HttpTransportType.WebSockets,
         withCredentials: false,
       })
       .withAutomaticReconnect()
       .build();
-
-    this.registerHandlers();
-
-    try {
-      await this.conn.start();
-      console.log('ScanHub: Connected');
-    } catch (err) {
-      console.error('ScanHub: Connection failed', err);
-      throw err;
-    }
   }
 
-  private registerHandlers(): void {
-    if (!this.conn) return;
-
-    this.conn.off('ScanFileReceived');
-
-    this.conn.on('ScanFileReceived', (msg: ScanFileMessage) => {
-      console.log('%c ScanHub: ScanFileReceived', 'color: #00ff00');
-      this.scanSubject.next(msg);
+  async start(): Promise<void> {
+    if (this.starting) return this.starting;
+    if (this.conn && this.conn.state !== signalR.HubConnectionState.Disconnected) return;
+    const conn = (this.conn = this.buildConnection());
+    conn.on('ScanFileReceived', (message: ScanFileMessage) => {
+      if (
+        conn === this.conn &&
+        this.desired &&
+        this.desired === this.joined &&
+        message?.stationId?.trim().toLowerCase() === this.joined.toLowerCase()
+      ) {
+        this.scanSubject.next(message);
+      }
     });
+    conn.onreconnecting(() => {
+      if (this.conn === conn) this.resetJoin();
+    });
+    conn.onreconnected(() => {
+      if (this.conn !== conn) return;
+      this.resetJoin();
+      return this.joinCurrent(conn);
+    });
+    conn.onclose(() => {
+      if (this.conn === conn && this.desired) {
+        this.resetJoin();
+        this.joinFailed$.next();
+      }
+    });
+    this.starting = conn.start().finally(() => {
+      if (conn === this.conn) this.starting = undefined;
+    });
+    return this.starting;
   }
 
   async joinStation(stationId: string): Promise<void> {
-    if (!this.conn || this.conn.state !== signalR.HubConnectionState.Connected) {
-      console.warn('ScanHub: Cannot join station, not connected');
-      return;
+    const station = stationId.trim();
+    if (!station) return this.stop();
+    if (this.desired && this.desired !== station) void this.stop().catch(() => undefined);
+    this.desired = station;
+    const ready = this.start();
+    const conn = this.conn;
+    try {
+      await ready;
+      if (conn && conn === this.conn) await this.joinCurrent(conn);
+    } catch {
+      if (conn === this.conn) this.joinFailed$.next();
     }
+  }
 
-    await this.conn.invoke('JoinStation', stationId);
-    console.log(`ScanHub: Joined station: ${stationId}`);
+  private async joinCurrent(conn: signalR.HubConnection): Promise<void> {
+    const station = this.desired;
+    if (!station || this.joined === station || conn.state !== signalR.HubConnectionState.Connected)
+      return;
+    if (this.joining) return this.joining;
+    const join = conn.invoke<void>('JoinStation', station);
+    this.joining = join.catch(() => undefined);
+    const pending = this.joining;
+    try {
+      await join;
+      if (this.joining === pending) this.joined = station;
+    } catch {
+      if (this.joining === pending) this.joinFailed$.next();
+    } finally {
+      if (this.joining === pending) this.joining = undefined;
+    }
+  }
+
+  private resetJoin(): void {
+    this.joined = '';
+    this.joining = undefined;
   }
 
   async stop(): Promise<void> {
-    if (this.conn) {
-      await this.conn.stop();
-      console.log('ScanHub: Stopped');
-    }
+    const conn = this.conn;
+    this.conn = undefined;
+    this.starting = undefined;
+    this.desired = '';
+    this.resetJoin();
+    conn?.off('ScanFileReceived');
+    await conn?.stop();
   }
 }

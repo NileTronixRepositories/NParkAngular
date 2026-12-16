@@ -15,7 +15,8 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs/operators';
+import { Subject, finalize, takeUntil } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GateType } from '../../../Domain/Auth/auth.models';
 import {
   ParkingSettlementReceipt,
@@ -39,6 +40,12 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   private readonly financeSvc = inject(FinanceService);
   private readonly auth = inject(AuthService);
   private readonly errorExtractor = inject(ErrorExtractorService);
+
+  private readonly closedSession = new Subject<void>();
+
+  constructor() {
+    this.auth.sessionChanged$?.pipe(takeUntilDestroyed()).subscribe(() => this.disposeTemporaryCredentials());
+  }
 
   @Input() show = false;
   @Input() gateId: string | number | null = null;
@@ -201,6 +208,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
         gateNumber: Number(this.gateNumber),
       })
       .pipe(
+        takeUntil(this.closedSession),
         finalize(() => {
           this.authenticating.set(false);
           // Promptly clear credentials from memory regardless of outcome
@@ -267,14 +275,19 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
     this.closed.emit();
   }
 
+  private focusTimer?: ReturnType<typeof setTimeout>;
+
   private scheduleAuthInputFocus(): void {
     if (this.isSettlementReady) return;
-    setTimeout(() => {
+    clearTimeout(this.focusTimer);
+    this.focusTimer = setTimeout(() => {
       this.supUserInput?.nativeElement?.focus();
     }, 60);
   }
 
   private disposeTemporaryCredentials(): void {
+    clearTimeout(this.focusTimer);
+    this.closedSession.next();
     this.username = '';
     this.password = '';
     this.showPassword = false;

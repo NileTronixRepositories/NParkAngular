@@ -131,15 +131,6 @@ export class SupervisorWorkspaceSelectionComponent {
   reauthenticateForOffice(): void {
     if (this.reauthLoading()) return;
     this.reauthLoading.set(true);
-    this.auth.logout().subscribe({
-      next: () => this.finishReauth(),
-      error: () => this.finishReauth(),
-    });
-  }
-
-  private finishReauth(): void {
-    this.reauthLoading.set(false);
-    this.auth.clearUserData();
-    this.router.navigate(['/login']);
+    this.auth.logout().subscribe();
   }
 }

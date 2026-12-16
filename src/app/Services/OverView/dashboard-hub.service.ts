@@ -47,8 +47,9 @@ export class DashboardHubService {
       .withAutomaticReconnect()
       .build();
 
+    const hub = this.hub;
     this.hub.on('TicketAdded', (data: any) => {
-      if (!data) return;
+      if (hub !== this.hub || !data) return;
       this.ticketAddedSubject.next({
         ticketId: data.ticketId ?? data.TicketId,
         entryRequestId: data.entryRequestId ?? data.EntryRequestId ?? null,
@@ -61,7 +62,7 @@ export class DashboardHubService {
     });
 
     this.hub.on('TicketExited', (data: any) => {
-      if (!data) return;
+      if (hub !== this.hub || !data) return;
       const rawPrice = data.price ?? data.Price;
       const rawHour = data.hour ?? data.Hour;
       this.ticketExitedSubject.next({
@@ -76,12 +77,12 @@ export class DashboardHubService {
     });
 
     this.hub.on('GateOperationStatusChanged', (data: any) => {
-      if (!data) return;
+      if (hub !== this.hub || !data) return;
       this.gateOperationStatusChangedSubject.next(normalizeGateOperationResponse(data));
     });
 
     this.hub.onreconnected(() => {
-      this.reconnectedSubject.next();
+      if (hub === this.hub) this.reconnectedSubject.next();
     });
   }
 
@@ -103,37 +104,23 @@ export class DashboardHubService {
       return;
     }
 
-    try {
-      await this.hub.start();
-      this.connectedToken = currentToken;
-    } catch (error) {
-      console.error('SignalR: failed to connect dashboard hub', error);
-      throw error;
-    }
+    const hub = this.hub;
+    await hub.start();
+    if (hub === this.hub) this.connectedToken = currentToken;
   }
 
   async reconnect(): Promise<void> {
+    const token = this.auth.token;
     await this.stop();
-    this.hub = undefined;
-    this.connectedToken = null;
+    if (!token || this.auth.token !== token) return;
     await this.start();
-    this.reconnectedSubject.next();
+    if (this.auth.token === token) this.reconnectedSubject.next();
   }
 
   async stop(): Promise<void> {
-    if (!this.hub) {
-      return;
-    }
-
-    if (
-      this.hub.state === signalR.HubConnectionState.Connected ||
-      this.hub.state === signalR.HubConnectionState.Connecting
-    ) {
-      try {
-        await this.hub.stop();
-      } catch (error) {
-        console.error('SignalR: failed to stop dashboard hub', error);
-      }
-    }
+    const hub = this.hub;
+    this.hub = undefined;
+    this.connectedToken = null;
+    await hub?.stop();
   }
 }

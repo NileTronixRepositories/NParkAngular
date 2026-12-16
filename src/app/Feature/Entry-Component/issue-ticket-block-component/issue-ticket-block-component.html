@@ -285,7 +285,7 @@
     </div>
 
     <div class="w-100" *ngIf="cardSummary">
-      <div class="subscriber-card p-3 border rounded-3 position-relative bg-white">
+      <div class="subscriber-card p-3 border rounded-3 position-relative">
         <button
           type="button"
           class="btn btn-danger btn-xs position-absolute top-0 end-0 m-2"
@@ -304,8 +304,12 @@
             <span class="x-small mono fw-bold">{{ cardSummary.cardNumber }}</span>
           </div>
           <div class="d-flex justify-content-between gap-2 x-small">
+            <span class="text-muted">{{ t('vehicle_number') }}</span>
+            <bdi>{{ cardSummary.vehicleNumber || '—' }}</bdi>
+          </div>
+          <div class="d-flex justify-content-between gap-2 x-small">
             <span class="text-muted">{{ t('expiryDate') }}</span>
-            <span class="mono fw-semibold">{{ cardSummary.endDate | date: 'dd/MM/yy' }}</span>
+            <span class="mono fw-semibold">{{ (cardSummary.endDate?.slice(0, 10) | date: 'dd/MM/yyyy') || '—' }}</span>
           </div>
         </div>
       </div>
@@ -333,16 +337,17 @@
           <button
             type="button"
             class="btn btn-outline-dark btn-sm x-small"
-            (click)="confirmUnresolvedSubmissionClicked.emit()"
+            *ngIf="!entryRecoveryError"
+            (click)="retryRecoveryClicked.emit()"
           >
-            {{ t('entry_submission_verify_clear') }}
+            {{ t('entry_recovery_retry_btn') }}
           </button>
         </div>
       </div>
     </div>
 
     <!-- Bug #3: Recovery Outage / Reopen Unresolved Paid Request -->
-    <div class="w-100" *ngIf="entryRecoveryError && !activeEntryRequest">
+    <div class="w-100" *ngIf="entryRecoveryError">
       <div class="p-2 border border-warning rounded-3 bg-light d-flex flex-column gap-2">
         <div class="x-small fw-semibold text-warning-emphasis">
           <i class="fa-solid fa-cloud-exclamation me-1"></i>{{ entryRecoveryError }}
@@ -417,7 +422,7 @@
           {{ entryFailureMessage }}
         </div>
 
-        <div *ngIf="isEntryFailed && entryReq.retryAllowed" class="x-small text-muted">
+        <div *ngIf="isEntryFailed && entryReq.retryAllowed && !submissionOutcomeUnknown" class="x-small text-muted">
           <i class="fa-solid fa-road me-1"></i>{{ t('entry_retry_lane_hint') }}
         </div>
 
@@ -432,7 +437,7 @@
           </button>
 
           <button
-            *ngIf="isEntryFailed && entryReq.retryAllowed"
+            *ngIf="isEntryFailed && entryReq.retryAllowed && !submissionOutcomeUnknown"
             type="button"
             class="btn btn-warning btn-sm x-small fw-bold flex-grow-1"
             [disabled]="entryRequestRetrying || submissionOutcomeUnknown"
