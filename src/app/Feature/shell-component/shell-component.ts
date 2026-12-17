@@ -74,29 +74,39 @@ export class ShellComponent implements OnDestroy {
 
   // Responsive viewport & sidebar state
   private viewportWidth = signal(typeof window !== 'undefined' ? window.innerWidth : 1440);
+  private sessionVersion = signal(0);
   isMobileViewport = computed(() => this.viewportWidth() < 992);
   sidebarCollapsed = signal(this.viewportWidth() < 1200);
   mobileSidebarOpen = signal(false);
   currentUrl = signal(this.router.url);
 
   effectiveSidebarCollapsed = computed(() => {
+    this.sessionVersion();
     // On mobile/tablet (< 992px), the drawer is always full-width when opened
     if (this.isMobileViewport()) return false;
-    if (!this.isAdmin) return true;
+    if (!this.canToggleDesktopSidebar) return true;
     return this.sidebarCollapsed();
   });
 
   gateOpen = false;
-  private sub?: Subscription;
+  private sub = new Subscription();
 
   constructor() {
-    this.sub = this.router.events.subscribe((event) => {
-      if (event instanceof NavigationEnd) {
-        this.currentUrl.set(event.urlAfterRedirects);
-        this.gateOpen = false;
-        this.mobileSidebarOpen.set(false);
-      }
-    });
+    this.sub.add(
+      this.router.events.subscribe((event) => {
+        if (event instanceof NavigationEnd) {
+          this.currentUrl.set(event.urlAfterRedirects);
+          this.gateOpen = false;
+          this.mobileSidebarOpen.set(false);
+        }
+      }),
+    );
+
+    this.sub.add(
+      this.auth.sessionChanged$.subscribe(() => {
+        this.sessionVersion.update((v) => v + 1);
+      }),
+    );
   }
 
   @HostListener('window:resize')
@@ -137,6 +147,10 @@ export class ShellComponent implements OnDestroy {
     return this.role === 'Supervisor';
   }
 
+  get canToggleDesktopSidebar(): boolean {
+    return this.isAdmin || this.isSupervisor;
+  }
+
   isEntryRoute(): boolean {
     return this.currentUrl().startsWith('/tickets/entry');
   }
@@ -158,7 +172,7 @@ export class ShellComponent implements OnDestroy {
       this.mobileSidebarOpen.update((v) => !v);
       return;
     }
-    if (!this.isAdmin) return;
+    if (!this.canToggleDesktopSidebar) return;
     this.sidebarCollapsed.update((v) => !v);
   }
 
@@ -171,6 +185,6 @@ export class ShellComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.sub?.unsubscribe();
+    this.sub.unsubscribe();
   }
 }

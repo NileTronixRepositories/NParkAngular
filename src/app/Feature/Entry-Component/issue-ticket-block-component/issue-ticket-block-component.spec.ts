@@ -75,4 +75,55 @@ describe('IssueTicketBlockComponent', () => {
     component.onPricingSchemaChange('leaf-vip');
     expect(emitted).toEqual(['leaf-vip']);
   });
+
+  it('renders prominent standalone entry error alert inside the issue card and emits dismiss', () => {
+    const errorText = 'المركبة داخل الجراج. أكمل خروجها أولاً قبل إصدار تذكرة أخرى.';
+    let dismissed = false;
+    component.clearEntryErrorClicked.subscribe(() => (dismissed = true));
+
+    fixture.componentRef.setInput('entryErrorMessage', errorText);
+    fixture.detectChanges();
+
+    const alertEl: HTMLElement | null = fixture.nativeElement.querySelector('.entry-error-banner');
+    expect(alertEl).not.toBeNull();
+    expect(alertEl?.textContent).toContain(errorText);
+
+    const closeBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector(
+      '.entry-error-banner__close',
+    );
+    expect(closeBtn).not.toBeNull();
+    closeBtn?.click();
+    expect(dismissed).toBeTrue();
+  });
+
+  it('suppresses standalone error alert when submissionOutcomeUnknown is already displayed', () => {
+    fixture.componentRef.setInput('entryErrorMessage', 'Unknown outcome');
+    fixture.componentRef.setInput('submissionOutcomeUnknown', true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.entry-error-banner')).toBeNull();
+  });
+
+  it('renders full subscriber name without absolute close-button overlap', () => {
+    let cleared = false;
+    component.clearCardSummaryClicked.subscribe(() => (cleared = true));
+
+    fixture.componentRef.setInput('cardSummary', {
+      name: 'محمود محمد أحمد عبد الرحمن',
+      cardNumber: '4f2c2a2b',
+      vehicleNumber: 'أ ط ى 4524',
+      endDate: '2026-12-23T00:00:00Z',
+    });
+    fixture.detectChanges();
+
+    const nameEl: HTMLElement | null = fixture.nativeElement.querySelector('.subscriber-card__name');
+    const closeBtn: HTMLButtonElement | null =
+      fixture.nativeElement.querySelector('.subscriber-close-btn');
+    expect(nameEl?.textContent?.trim()).toBe('محمود محمد أحمد عبد الرحمن');
+    expect(closeBtn).not.toBeNull();
+    expect(getComputedStyle(closeBtn!).position).toBe('static');
+
+    closeBtn?.click();
+    expect(cleared).toBeTrue();
+  });
 });

@@ -115,9 +115,6 @@
             }}</strong>
           </div>
 
-          <span *ngIf="openGateError" class="text-danger small" role="alert">{{
-            openGateError
-          }}</span>
           <span *ngIf="openGateLoading" class="spinner-border spinner-border-sm"></span>
         </div>
       </div>
@@ -187,6 +184,7 @@
         [reprintingActive]="reprintingActive"
         [previousUnresolvedPrintRecovery]="previousUnresolvedPrintRecovery"
         [entryFailureMessage]="entryFailureMessage"
+        [entryErrorMessage]="openGateError"
         [submissionOutcomeUnknown]="submissionGuardState === 'SubmissionOutcomeUnknown'"
         [entryStatusPanelDismissed]="entryStatusPanelDismissed"
         [hasHiddenUnresolvedPaidRequest]="hasHiddenUnresolvedPaidRequest"
@@ -209,6 +207,7 @@
         (retryPreviousUnresolvedPrintClicked)="retryPreviousUnresolvedPrint()"
         (dismissPreviousUnresolvedPrintClicked)="dismissPreviousUnresolvedPrint()"
         (clearEntryRequestClicked)="clearActiveEntryRequest()"
+        (clearEntryErrorClicked)="clearOpenGateError()"
         (retryAutomaticEntryClicked)="retryAutomaticEntryRequest()"
         (refreshAutomaticEntryClicked)="refreshAutomaticEntryRequest()"
         (dismissAutomaticEntryClicked)="dismissAutomaticEntryRequest()"

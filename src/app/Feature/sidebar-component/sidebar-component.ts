@@ -68,6 +68,9 @@ export class SidebarComponent implements OnDestroy {
       membershipCollection: 'تحصيل إيرادات الاشتراكات',
       parkingSettlement: 'تسوية مدفوعات المواقف',
       financeReconciliation: 'المراجعة والمطابقة المالية',
+      expandSidebar: 'توسيع القائمة',
+      collapseSidebar: 'طي القائمة',
+      closeMenu: 'إغلاق القائمة',
     },
     en: {
       overview: 'Overview',
@@ -97,6 +100,9 @@ export class SidebarComponent implements OnDestroy {
       membershipCollection: 'Membership Collection',
       parkingSettlement: 'Parking Settlement',
       financeReconciliation: 'Financial Reconciliation',
+      expandSidebar: 'Expand sidebar',
+      collapseSidebar: 'Collapse sidebar',
+      closeMenu: 'Close menu',
     },
   };
 
@@ -132,6 +138,10 @@ export class SidebarComponent implements OnDestroy {
 
   get isSupervisor(): boolean {
     return this.role === 'Supervisor';
+  }
+
+  get canToggleDesktop(): boolean {
+    return this.isAdmin || this.isSupervisor;
   }
 
   get canAccessMembershipSettlement(): boolean {

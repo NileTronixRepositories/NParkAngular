@@ -115,7 +115,7 @@
     box-shadow 140ms ease;
 }
 
-.pricing-tile:hover:not(:disabled) {
+.pricing-tile:hover:not(:disabled):not(.active) {
   border-color: #2563eb;
   background: #eff6ff;
   box-shadow: 0 2px 6px rgba(37, 99, 235, 0.1);
@@ -126,6 +126,13 @@
   background: #1d4ed8;
   color: #ffffff;
   box-shadow: 0 3px 10px rgba(29, 78, 216, 0.22);
+}
+
+.pricing-tile.active:hover:not(:disabled) {
+  border-color: #1e40af;
+  background: #1e40af;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.28);
 }
 
 .pricing-tile:focus-visible,
@@ -168,7 +175,7 @@
   transition: color 140ms ease;
 }
 
-.pricing-tile:hover:not(:disabled) .pricing-tile__check {
+.pricing-tile:hover:not(:disabled):not(.active) .pricing-tile__check {
   color: #2563eb;
 }
 
