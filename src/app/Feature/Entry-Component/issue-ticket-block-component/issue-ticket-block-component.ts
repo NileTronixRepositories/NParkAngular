@@ -69,6 +69,7 @@ export class IssueTicketBlockComponent {
   @Input() reprintingActive = false;
   @Input() previousUnresolvedPrintRecovery: PrintRecoveryRecord | null = null;
   @Input() entryFailureMessage: string | null = null;
+  @Input() entryErrorMessage: string | null = null;
 
   // Bug #2, #3, #5 inputs
   @Input() submissionOutcomeUnknown = false;
@@ -94,6 +95,7 @@ export class IssueTicketBlockComponent {
   @Output() retryPreviousUnresolvedPrintClicked = new EventEmitter<void>();
   @Output() dismissPreviousUnresolvedPrintClicked = new EventEmitter<void>();
   @Output() clearEntryRequestClicked = new EventEmitter<void>();
+  @Output() clearEntryErrorClicked = new EventEmitter<void>();
   @Output() retryAutomaticEntryClicked = new EventEmitter<void>();
   @Output() refreshAutomaticEntryClicked = new EventEmitter<void>();
   @Output() dismissAutomaticEntryClicked = new EventEmitter<void>();
@@ -119,6 +121,21 @@ export class IssueTicketBlockComponent {
 
   get showUnifiedIssuanceBanner(): boolean {
     return this.issuanceUiState !== 'Idle';
+  }
+
+  get showStandaloneEntryError(): boolean {
+    const message = this.entryErrorMessage?.trim();
+    if (!message) return false;
+    if (this.submissionOutcomeUnknown) return false;
+    if (
+      this.activeEntryRequest &&
+      !this.entryStatusPanelDismissed &&
+      this.isEntryFailed &&
+      this.entryFailureMessage === message
+    ) {
+      return false;
+    }
+    return true;
   }
 
   get unifiedIssuanceStatusMessage(): string {

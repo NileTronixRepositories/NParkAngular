@@ -135,6 +135,63 @@
   color: #b91c1c;
 }
 
+/* ===== Entry Rejection / Gate Error Banner ===== */
+.entry-error-banner {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.58rem 0.72rem;
+  border-radius: 9px;
+  border: 1px solid #fca5a5;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.entry-error-banner__content {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.48rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.entry-error-banner__icon {
+  color: #dc2626;
+  font-size: 0.92rem;
+  margin-top: 0.1rem;
+  flex-shrink: 0;
+}
+
+.entry-error-banner__text {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.entry-error-banner__close {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 0;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 0.72rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.entry-error-banner__close:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
+
 /* ===== Flat Pricing Section (No Nested Card) ===== */
 .pricing-section-panel {
   padding: 0;
@@ -397,10 +454,45 @@
 
 /* ===== Subscriber & Last Issued Cards ===== */
 .subscriber-card {
-  padding: 0.5rem 0.65rem;
+  padding: 0.55rem 0.68rem;
   border-radius: 8px;
   border: 1px solid #e2e8f0;
   background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.subscriber-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.42rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.subscriber-card__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.subscriber-card__label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #64748b;
+  line-height: 1.2;
+}
+
+.subscriber-card__name {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #10243b;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .subscriber-row {
@@ -413,20 +505,19 @@
 }
 
 .subscriber-close-btn {
-  position: absolute;
-  inset-block-start: 0.42rem;
-  inset-inline-end: 0.42rem;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 6px;
   border: 0;
   background: #fee2e2;
   color: #b91c1c;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .subscriber-close-btn:hover {

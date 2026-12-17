@@ -941,4 +941,50 @@ describe('Entry workflow reliability and recovery', () => {
     expect(ticketsSvcSpy.getTicketsForEntry).toHaveBeenCalled();
     expect(printSvcSpy.printHtmlJobsDetailed).not.toHaveBeenCalled();
   });
+
+  it('uses Arabic garage wording and clears stale already-inside error for next visitor or subscriber', () => {
+    const arMessage = (component as any).dict.ar.existing_exit_required as string;
+    expect(arMessage).toContain('داخل الجراج');
+    expect(arMessage).not.toContain('الموقف');
+
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+    ticketsSvcSpy.addTicketV2.and.returnValue(
+      throwError(() => ({
+        status: 409,
+        error: { errors: [{ code: 'Subscriber.AlreadyInsidePark' }] },
+      })),
+    );
+
+    // 1. Subscriber already inside sets openGateError and renders it inside issue card (not top strip)
+    detect('SUB-IN-1');
+    fixture.detectChanges();
+    expect(component.openGateError).toBe(component.t('existing_exit_required'));
+    expect(fixture.nativeElement.querySelector('.gate-info-grid [role="alert"]')).toBeNull();
+    const banner: HTMLElement | null = fixture.nativeElement.querySelector('.entry-error-banner');
+    expect(banner?.textContent).toContain(component.t('existing_exit_required'));
+
+    // 2. Next non-subscriber arrives (manual or LPR) -> stale error clears immediately
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: false }));
+    detect('VIS-NEW-2');
+    fixture.detectChanges();
+    expect(component.openGateError).toBeNull();
+    expect(fixture.nativeElement.querySelector('.entry-error-banner')).toBeNull();
+
+    // 3. Reject subscriber again, then another subscriber arrives via LPR -> error clears immediately
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+    detect('SUB-IN-1');
+    expect(component.openGateError).toBe(component.t('existing_exit_required'));
+
+    ticketsSvcSpy.isMembership.and.returnValue(new Subject());
+    detect('SUB-NEW-3');
+    expect(component.openGateError).toBeNull();
+
+    // 4. Reject subscriber again, then automatic ticket enters on same gate -> error clears
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+    detect('SUB-IN-1');
+    expect(component.openGateError).toBe(component.t('existing_exit_required'));
+
+    ticketAdded$.next({ ticketId: 'auto-t-9', gateId: 'gate-1', isAutomatic: false });
+    expect(component.openGateError).toBeNull();
+  });
 });

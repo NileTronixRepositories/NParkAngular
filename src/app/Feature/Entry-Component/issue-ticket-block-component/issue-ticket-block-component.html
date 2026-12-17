@@ -51,6 +51,24 @@
       </div>
     }
 
+    <!-- Entry Rejection / Gate Error Alert -->
+    <div class="w-100" *ngIf="showStandaloneEntryError" role="alert" aria-live="assertive">
+      <div class="entry-error-banner">
+        <div class="entry-error-banner__content">
+          <i class="fa-solid fa-circle-exclamation entry-error-banner__icon" aria-hidden="true"></i>
+          <span class="entry-error-banner__text">{{ entryErrorMessage }}</span>
+        </div>
+        <button
+          type="button"
+          class="entry-error-banner__close"
+          (click)="clearEntryErrorClicked.emit()"
+          [attr.aria-label]="t('close')"
+        >
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+
     <!-- FIN-021: Operational Pricing Configuration Loading State -->
     <div
       class="w-100"
@@ -309,21 +327,25 @@
 
     <!-- Subscriber Card Summary -->
     <div class="w-100" *ngIf="cardSummary">
-      <div class="subscriber-card position-relative">
-        <button
-          type="button"
-          class="subscriber-close-btn"
-          (click)="onClearCardSummary($event)"
-          [attr.aria-label]="t('close')"
-        >
-          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-        </button>
-
-        <div class="d-flex flex-column gap-2 pe-4">
-          <div class="subscriber-row">
-            <span class="x-small fw-bold text-navy">{{ t('customer_name') }}</span>
-            <span class="x-small fw-bold text-truncate text-end">{{ cardSummary.name }}</span>
+      <div class="subscriber-card">
+        <div class="subscriber-card__header">
+          <div class="subscriber-card__identity">
+            <span class="subscriber-card__label">{{ t('customer_name') }}</span>
+            <span class="subscriber-card__name" [title]="cardSummary.name || ''">
+              {{ cardSummary.name || '—' }}
+            </span>
           </div>
+          <button
+            type="button"
+            class="subscriber-close-btn"
+            (click)="onClearCardSummary($event)"
+            [attr.aria-label]="t('close')"
+          >
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <div class="d-flex flex-column gap-2">
           <div class="subscriber-row">
             <span class="x-small text-muted">{{ t('cardNumber') }}</span>
             <span class="x-small mono fw-bold text-navy">{{ cardSummary.cardNumber }}</span>
@@ -616,7 +638,8 @@
         !lastIssuedTicketId &&
         !lprVehicleNumber &&
         lprMembershipStatus === 'idle' &&
-        !shouldShowMissingLprVehicleHint
+        !shouldShowMissingLprVehicleHint &&
+        !showStandaloneEntryError
       "
     >
       <span class="empty-entry-hint-icon" aria-hidden="true">

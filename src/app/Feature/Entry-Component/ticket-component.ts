@@ -463,7 +463,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       close: 'إغلاق',
       check_plate: 'تحقق من الاشتراك',
       recovery_storage_failed: 'تعذر حفظ بيانات الاسترجاع. فعّل تخزين المتصفح قبل إصدار التذكرة.',
-      existing_exit_required: 'المركبة داخل الموقف. أكمل خروجها أولاً قبل إصدار تذكرة أخرى.',
+      existing_exit_required: 'المركبة داخل الجراج. أكمل خروجها أولاً قبل إصدار تذكرة أخرى.',
       existing_card_used: 'بطاقة الزائر مستخدمة. أكمل الخروج الحالي أولاً.',
       entry_reserved: 'طلب الدخول قيد التنفيذ. تحقق من الطلب الأصلي قبل إعادة المحاولة.',
       previous_payment:
@@ -1077,6 +1077,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.entryTour.cancelTour();
     this.hubSubscriptions.unsubscribe();
     this.lastSubmittedEntryPayload = null;
+    this.openGateError = null;
     this.gatePeripheral = null;
     this.gateConnectionInfo = null;
     void Promise.allSettled([this.lprSignalR.stop(), this.scanHub.stop()]);
@@ -1318,11 +1319,32 @@ export class TicketComponent implements OnInit, OnDestroy {
   private setEntryPlate(value: string): void {
     this.cancelLprMembershipCheck();
     this.clearCardSummary();
+    this.clearStaleOpenGateError();
     this.manualLprPlate = value;
     this.lprMembershipStatus = 'idle';
     this.lprMembershipCardNumber = null;
     this.selectedPricingSchemaId = '';
     this.showMissingLprVehicleHint = false;
+  }
+
+  clearOpenGateError(): void {
+    if (this.submissionGuardState === 'SubmissionOutcomeUnknown') return;
+    if (this.openGateError !== null) {
+      this.openGateError = null;
+      this.cdr.markForCheck();
+    }
+  }
+
+  private clearStaleOpenGateError(): void {
+    if (
+      this.submissionGuardState !== 'Idle' ||
+      this.hasUnresolvedEntry(this.activeEntryRequest)
+    ) {
+      return;
+    }
+    if (this.openGateError !== null) {
+      this.openGateError = null;
+    }
   }
 
   onManualLprPlateChange(value: string): void {
@@ -1399,6 +1421,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     )
       return;
     if (this.selectedPricingSchemaId !== selectedId) {
+      this.clearStaleOpenGateError();
       this.selectedPricingSchemaId = selectedId;
     }
   }
@@ -1487,6 +1510,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   onCardNumberInput(value: string): void {
+    this.clearStaleOpenGateError();
     const normalizedCard = this.normalizeCardNumber(value);
     this.cardNumber = normalizedCard;
 
@@ -1605,6 +1629,7 @@ export class TicketComponent implements OnInit, OnDestroy {
 
   private checkLprMembership(vehicleNumber: string, trigger: PlateLookupTrigger): void {
     this.cancelLprMembershipCheck();
+    this.clearStaleOpenGateError();
     if (!this.ensureGateConnectionReady()) {
       this.lprMembershipStatus = 'error';
       return;
@@ -2626,6 +2651,7 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     if (isEntryRequestIssued(res)) {
       this.stopAutomaticEntryPolling();
+      this.clearStaleOpenGateError();
       this.refreshBalance();
       this.loadEntryTicketsForCurrentMode();
       this.cdr.markForCheck();
@@ -3031,8 +3057,10 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (event.isAutomatic && event.entryRequestId) {
       this.inspectAutomaticEntryRequest(event.entryRequestId);
     }
+    this.clearStaleOpenGateError();
     // Refresh entry tickets list for automatic visitor entries (including null vehicle number)
     this.loadEntryTicketsForCurrentMode();
+    this.cdr.markForCheck();
   }
 
   private handleAddTicketFailure(err: any): void {
@@ -3065,6 +3093,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     this.toast.error(message);
+    this.cdr.markForCheck();
     if (err?.status !== 409) return;
     if (code === 'EntryPaidRequestPending') this.refreshBalance();
     if (code === 'EntryPaidRequestPending' || code === 'EntryResourceReserved') {
@@ -3587,6 +3616,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.cardNumber = '';
     this.cardMembershipStatus = 'idle';
     this.lastCheckedCardNumber = '';
+    this.clearStaleOpenGateError();
   }
 
   // =======================
@@ -3594,6 +3624,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   // =======================
   async readCard(): Promise<void> {
     if (this.readingCard()) return;
+    this.clearStaleOpenGateError();
     this.readingCard.set(true);
 
     try {

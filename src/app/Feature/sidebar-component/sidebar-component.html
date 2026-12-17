@@ -28,13 +28,19 @@
       <img src="/assets/image/niletronix-icon.png" alt="NPark" class="brand-emblem-collapsed" />
     </div>
 
-    <!-- Toggle Button (Admin on desktop, or close button on mobile drawer) -->
+    <!-- Toggle Button (Admin or Supervisor on desktop, or close button on mobile drawer) -->
     <button
-      *ngIf="isMobile || isAdmin"
+      *ngIf="isMobile || canToggleDesktop"
       type="button"
       class="sidebar-toggle"
       (click)="isMobile ? closeMobile.emit() : onToggle()"
-      [attr.aria-label]="isMobile ? 'Close menu' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+      [attr.aria-expanded]="isMobile ? mobileOpen : !collapsed"
+      [attr.aria-label]="
+        isMobile ? t('closeMenu') : collapsed ? t('expandSidebar') : t('collapseSidebar')
+      "
+      [attr.title]="
+        isMobile ? t('closeMenu') : collapsed ? t('expandSidebar') : t('collapseSidebar')
+      "
     >
       <i
         class="fa-solid"
