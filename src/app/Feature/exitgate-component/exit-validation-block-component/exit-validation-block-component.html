@@ -1,19 +1,19 @@
-<div class="card h-100 shadow-sm rounded-4">
+<div class="card h-100 validation-card">
   <div class="card-header">
-    <h6 class="mb-0 fw-bold d-flex align-items-center gap-2">
-      <span class="badge bg-primary-subtle text-primary">
+    <h6 class="mb-0 fw-bold d-flex align-items-center gap-2 validation-card-title">
+      <span class="card-header-icon">
         <i class="fa-solid fa-shield-halved"></i>
       </span>
       <span>{{ 'validation_result' | t }}</span>
     </h6>
   </div>
 
-  <div class="card-body p-2 d-flex flex-column gap-2">
+  <div class="card-body d-flex flex-column gap-2">
     <div class="validation-section">
       <div class="mb-2">
         <textarea
           #manualTextArea
-          class="form-control form-control-sm"
+          class="form-control form-control-sm validation-textarea"
           [attr.aria-label]="'scan_or_enter_exit_text_placeholder' | t"
           rows="2"
           maxlength="200"
@@ -26,13 +26,13 @@
           [placeholder]="'scan_or_enter_exit_text_placeholder' | t"
         ></textarea>
         <div class="d-flex align-items-center gap-2 mt-2">
-          <div class="flex-grow-1 rounded-3 p-2 bg-light small d-flex align-items-center gap-2">
+          <div class="flex-grow-1 validation-hint-bar d-flex align-items-center gap-2">
             <i class="fa-solid fa-bolt"></i>
             <span>{{ 'auto_validation_hint' | t }}</span>
           </div>
           <button
             type="button"
-            class="btn btn-dark btn-sm flex-shrink-0"
+            class="btn btn-np-navy btn-sm flex-shrink-0 d-inline-flex align-items-center gap-1"
             data-scanner-focus-stop="true"
             [disabled]="isTextSubmitDisabled || !manualText.trim()"
             (click)="onValidateText()"
@@ -50,11 +50,13 @@
       </div>
 
       <div
-        class="bg-light rounded-3 p-2 small d-flex align-items-center justify-content-between gap-2 mt-2"
+        class="validation-last-input d-flex align-items-center justify-content-between gap-2 mt-2"
         *ngIf="submittedText"
       >
         <span class="text-muted">{{ 'last_validation_input' | t }}</span>
-        <span dir="auto" class="font-monospace fw-bold text-truncate">{{ submittedText }}</span>
+        <span dir="auto" class="font-monospace fw-bold text-truncate text-navy">{{
+          submittedText
+        }}</span>
       </div>
     </div>
 
@@ -345,15 +347,15 @@
       <div *ngIf="basePaymentRecoveryError" class="x-small text-danger fw-semibold mt-1">
         <i class="fa-solid fa-circle-exclamation me-1"></i>{{ basePaymentRecoveryError }}
       </div>
-      <div class="d-flex flex-wrap gap-1 mt-2">
+      <div class="d-flex flex-wrap gap-2 mt-2">
         <button
           type="button"
-          class="btn btn-warning btn-sm flex-grow-1 fw-bold"
+          class="btn btn-warning btn-sm flex-grow-1 fw-bold d-inline-flex align-items-center justify-content-center gap-2"
           (click)="onVerifyBasePayment()"
           [disabled]="verifyingBasePayment"
         >
-          <span *ngIf="verifyingBasePayment" class="spinner-border spinner-border-sm me-1"></span>
-          <i *ngIf="!verifyingBasePayment" class="fa-solid fa-magnifying-glass-dollar me-1"></i>
+          <span *ngIf="verifyingBasePayment" class="spinner-border spinner-border-sm"></span>
+          <i *ngIf="!verifyingBasePayment" class="fa-solid fa-magnifying-glass-dollar"></i>
           <span>{{
             verifyingBasePayment ? ('verifying_payment' | t) : ('verify_payment_btn' | t)
           }}</span>
@@ -402,22 +404,24 @@
       <div class="x-small text-muted mt-1">
         {{ validationError || ('exit_submission_restored_uncertain' | t) }}
       </div>
-      <div class="d-flex flex-wrap gap-1 mt-2">
+      <div class="d-flex flex-wrap gap-2 mt-2">
         <button
           type="button"
-          class="btn btn-warning btn-sm flex-grow-1"
+          class="btn btn-warning btn-sm flex-grow-1 fw-bold d-inline-flex align-items-center justify-content-center gap-2"
           (click)="onReplayPendingExit()"
           [disabled]="openGateLoading || !gateConnectionReady"
         >
-          <i class="fa-solid fa-rotate-right me-1"></i>{{ 'replay_exit_request' | t }}
+          <i class="fa-solid fa-rotate-right op-dir-icon"></i>
+          <span>{{ 'replay_exit_request' | t }}</span>
         </button>
         <button
           type="button"
-          class="btn btn-outline-secondary btn-sm flex-grow-1"
+          class="btn btn-op-outline btn-sm flex-grow-1 d-inline-flex align-items-center justify-content-center gap-2"
           (click)="onCheckPendingExitStatus()"
           [disabled]="openGateLoading"
         >
-          <i class="fa-solid fa-rotate me-1"></i>{{ 'check_exit_status' | t }}
+          <i class="fa-solid fa-rotate"></i>
+          <span>{{ 'check_exit_status' | t }}</span>
         </button>
       </div>
     </div>
@@ -434,87 +438,108 @@
           <span>{{ 'exit_request_id_conflict' | t }}</span>
         </span>
       </div>
-      <div class="d-flex flex-wrap gap-1 mt-2">
+      <div class="d-flex flex-wrap gap-2 mt-2">
         <button
           type="button"
-          class="btn btn-outline-secondary btn-sm flex-grow-1"
+          class="btn btn-op-outline btn-sm flex-grow-1 d-inline-flex align-items-center justify-content-center gap-2"
           (click)="onCheckPendingExitStatus()"
           [disabled]="openGateLoading"
         >
-          <i class="fa-solid fa-rotate me-1"></i>{{ 'check_exit_status' | t }}
+          <i class="fa-solid fa-rotate"></i>
+          <span>{{ 'check_exit_status' | t }}</span>
         </button>
       </div>
     </div>
 
     <!-- Standalone Blocking GateOperation Recovery Box (visible even before scanning a ticket) -->
     <div
-      class="result-op-box"
+      class="op-card"
       *ngIf="activeOperation as op"
-      [class.result-op-box--completed]="op.status === 'Completed'"
-      [class.result-op-box--failed]="op.status === 'Failed' || op.status === 'TimedOut'"
-      [class.result-op-box--uncertain]="op.status === 'Unknown'"
+      [class.op-card--completed]="op.status === 'Completed'"
+      [class.op-card--failed]="op.status === 'Failed' || op.status === 'TimedOut'"
+      [class.op-card--uncertain]="op.status === 'Unknown'"
       data-scanner-focus-stop="true"
     >
-      <div class="d-flex align-items-center justify-content-between gap-2">
-        <span class="d-inline-flex align-items-center gap-2 fw-bold x-small">
-          <span
-            *ngIf="
-              op.status === 'Pending' || op.status === 'Published' || op.status === 'Acknowledged'
-            "
-            class="spinner-border spinner-border-sm"
-          ></span>
-          <i *ngIf="op.status === 'Completed'" class="fa-solid fa-circle-check text-success"></i>
-          <i *ngIf="op.status === 'Failed'" class="fa-solid fa-circle-xmark text-danger"></i>
-          <i *ngIf="op.status === 'TimedOut'" class="fa-regular fa-clock text-danger"></i>
-          <i *ngIf="op.status === 'Unknown'" class="fa-solid fa-circle-question text-warning"></i>
-          <span>{{ operationStatusLabelKey | t }}</span>
-        </span>
-        <span class="badge bg-light text-dark border font-monospace">{{
-          localizedOperationStatus
-        }}</span>
+      <div class="op-card-header">
+        <div class="op-card-status">
+          <span class="op-status-icon" aria-hidden="true">
+            <span
+              *ngIf="
+                op.status === 'Pending' || op.status === 'Published' || op.status === 'Acknowledged'
+              "
+              class="spinner-border spinner-border-sm"
+            ></span>
+            <i *ngIf="op.status === 'Completed'" class="fa-solid fa-circle-check"></i>
+            <i *ngIf="op.status === 'Failed'" class="fa-solid fa-circle-xmark"></i>
+            <i *ngIf="op.status === 'TimedOut'" class="fa-regular fa-clock"></i>
+            <i *ngIf="op.status === 'Unknown'" class="fa-solid fa-circle-question"></i>
+          </span>
+          <span class="op-card-title">{{ operationStatusLabelKey | t }}</span>
+        </div>
+        <span class="op-status-pill">{{ localizedOperationStatus }}</span>
       </div>
 
-      <div class="small text-break">
-        {{ 'v2Identity' | t }} <bdi>{{ op.ticketId }}</bdi><br /><bdi>{{ op.operationId }}</bdi> ·
-        {{ op.source }}
-      </div>
-      @if (op.status === 'Unknown' || op.status === 'TimedOut') {
-        <div class="text-danger">{{ 'v2Risk' | t }}</div>
-      }
-      <div class="x-small text-muted mt-1" *ngIf="op.reasonMessage && op.status !== 'Completed'">
-        {{ op.reasonMessage }}
-      </div>
+      <div class="op-card-body">
+        <div class="op-meta-box text-break">
+          <div class="op-meta-line">
+            <span class="op-meta-label">{{ 'v2Identity' | t }}</span>
+            <bdi class="font-monospace fw-bold op-meta-val">{{ op.ticketId }}</bdi>
+          </div>
+          <div class="op-meta-line">
+            <bdi class="font-monospace op-meta-sub">{{ op.operationId }}</bdi>
+            <span class="op-source-pill" *ngIf="op.source">{{ op.source }}</span>
+          </div>
+        </div>
 
-      <div class="d-flex flex-wrap gap-1 mt-2" *ngIf="op.status !== 'Completed'">
-        <button
-          *ngIf="!isTerminalFailedOperation"
-          type="button"
-          class="btn btn-outline-secondary btn-sm flex-grow-1"
-          (click)="onRefreshOperation()"
-          [disabled]="openGateLoading"
-        >
-          <i class="fa-solid fa-rotate me-1"></i>{{ 'refresh_operation' | t }}
-        </button>
+        @if (op.status === 'Unknown' || op.status === 'TimedOut') {
+          <div class="op-risk-banner">
+            <i class="fa-solid fa-triangle-exclamation flex-shrink-0" aria-hidden="true"></i>
+            <span>{{ 'v2Risk' | t }}</span>
+          </div>
+        }
 
-        <button
-          *ngIf="canRetryArchive"
-          type="button"
-          class="btn btn-success btn-sm flex-grow-1"
-          (click)="onRetryArchive()"
-          [disabled]="openGateLoading"
+        <div
+          class="op-reason-msg"
+          dir="auto"
+          *ngIf="op.reasonMessage && op.status !== 'Completed'"
         >
-          <i class="fa-solid fa-box-archive me-1"></i>{{ 'retry_archive_operation' | t }}
-        </button>
+          {{ op.reasonMessage }}
+        </div>
 
-        <button
-          *ngIf="canRetryNewExit"
-          type="button"
-          class="btn btn-primary btn-sm flex-grow-1"
-          (click)="onRetryOperation()"
-          [disabled]="openGateLoading || !gateConnectionReady"
-        >
-          <i class="fa-solid fa-arrow-rotate-right me-1"></i>{{ 'retry_operation' | t }}
-        </button>
+        <div class="op-actions" *ngIf="op.status !== 'Completed'">
+          <button
+            *ngIf="!isTerminalFailedOperation"
+            type="button"
+            class="btn btn-op-outline flex-grow-1"
+            (click)="onRefreshOperation()"
+            [disabled]="openGateLoading"
+          >
+            <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+            <span>{{ 'refresh_operation' | t }}</span>
+          </button>
+
+          <button
+            *ngIf="canRetryArchive"
+            type="button"
+            class="btn btn-op-emerald flex-grow-1"
+            (click)="onRetryArchive()"
+            [disabled]="openGateLoading"
+          >
+            <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
+            <span>{{ 'retry_archive_operation' | t }}</span>
+          </button>
+
+          <button
+            *ngIf="canRetryNewExit"
+            type="button"
+            class="btn btn-op-navy flex-grow-1"
+            (click)="onRetryOperation()"
+            [disabled]="openGateLoading || !gateConnectionReady"
+          >
+            <i class="fa-solid fa-arrow-rotate-right op-dir-icon" aria-hidden="true"></i>
+            <span>{{ 'retry_operation' | t }}</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

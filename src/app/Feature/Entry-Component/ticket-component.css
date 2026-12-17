@@ -286,6 +286,16 @@
 /* ==========================
    Workspace Grid
    ========================== */
+.entry-main-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.entry-main-stack.is-supervisor > app-gate-balance {
+  order: -1;
+}
+
 .entry-workspace {
   display: grid;
   grid-template-columns:

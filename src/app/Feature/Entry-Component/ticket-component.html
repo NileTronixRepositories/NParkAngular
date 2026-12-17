@@ -121,9 +121,8 @@
     </div>
   </div>
 
-  <app-gate-balance (settle)="showFinanceV2SettlementModal = true" />
-
-  <div class="entry-workspace mb-2" [class.supervisor-entry-workspace]="isSupervisor">
+  <div class="entry-main-stack" [class.is-supervisor]="isSupervisor">
+    <div class="entry-workspace mb-2" [class.supervisor-entry-workspace]="isSupervisor">
     <!-- Block 1: Gate Devices -->
     <div class="entry-devices-panel" *ngIf="!isSupervisor">
       <app-gate-devices-block-component
@@ -221,6 +220,9 @@
       [loading]="loading"
       (ticketSelected)="onTicketSelected($event)"
     />
+    </div>
+
+    <app-gate-balance (settle)="showFinanceV2SettlementModal = true" />
   </div>
 
   <!-- Finance V2 Supervisor Parking Settlement Modal (WP J) -->
