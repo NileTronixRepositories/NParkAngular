@@ -9,6 +9,10 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Subject, of } from 'rxjs';
 import { ExitgateComponent } from './exitgate-component';
+import { ExitValidationBlockComponent } from './exit-validation-block-component/exit-validation-block-component';
+import { EXITGATE_I18N } from './exitgate.i18n';
+import { I18N_DICT } from '../../Services/i18n/i18n.tokens';
+import { TicketDto } from '../../Domain/tickets/tickets.model';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { DashboardHubService } from '../../Services/OverView/dashboard-hub.service';
 import { LprSignalRService } from '../../Services/Gate/lpr-signalr.service';
@@ -505,5 +509,338 @@ describe('Exit V2 operational integration', () => {
     expect(page.pendingBasePaymentAttempt?.ticketId).toBe(ticketId);
     http.expectNone((r) => r.url.endsWith('/validate-exit-by-vehicle-number'));
     http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+  });
+
+  describe('Header search ticket selection and identity validation', () => {
+    const searchTicket = (overrides: Partial<TicketDto> = {}): TicketDto => ({
+      id: ticketId,
+      ticketNumber: 'TKT-1001',
+      plate: 'ABC 123',
+      cardNumber: 'CARD-1001',
+      action: 'IN',
+      time: '2026-12-17T08:00:00Z',
+      gate: gateId,
+      price: 20,
+      ...overrides,
+    });
+
+    it('loads eligible search-selected ticket details without auto-exiting and submits one ExitTicket on explicit confirmation', () => {
+      ready();
+      page.onTicketSelected(searchTicket());
+
+      const val = request('validate-exit-by-text');
+      expect(val.request.body).toEqual({ text: 'CARD-1001' });
+      val.flush({
+        ticketId,
+        inputText: 'CARD-1001',
+        matchType: 'CardNumber',
+        ticketNumber: 'TKT-1001',
+        cardNumber: 'CARD-1001',
+        vehicleNumber: 'ABC 123',
+        startDate: '2026-12-17T08:00:00Z',
+        endDate: null,
+        isValidForExit: true,
+        eligibility: {
+          isValidForExit: true,
+          reasonCode: '',
+          reasonMessage: '',
+          validExitDate: '2026-12-17',
+          requiresBasePayment: false,
+          requiresOvernightPenalty: false,
+          hasOutstandingSanctions: false,
+          basePrice: 20,
+          exceedPrice: 0,
+          totalPrice: 20,
+          paidAmount: 20,
+          outstandingAmount: 0,
+          requiredOvernightAmount: 0,
+          operationId: null,
+          existingOperationId: null,
+          failureReasons: [],
+        },
+      });
+
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+      expect(page.textValidationResult?.ticketId).toBe(ticketId);
+      expect(page.currentExitEligibility?.isValidForExit).toBeTrue();
+      expect(page.selectedValidationTicketId).toBe(ticketId);
+      expect(page.requiresExplicitExitConfirmation).toBeTrue();
+      expect(page.validationError).toBeNull();
+
+      page.onConfirmValidationExit(ticketId);
+      const exitReq = request('ExitTicket');
+      expect(exitReq.request.body.ticketId).toBe(ticketId);
+      exitReq.flush(operation(exitReq.request.body.requestId, 'Completed', '10', 'Human'));
+      expect(page.activeExitGateOperation?.status).toBe('Completed');
+    });
+
+    it('loads ineligible search-selected ticket details and blocks exit confirmation', () => {
+      ready();
+      page.onTicketSelected(searchTicket({ cardNumber: null, plate: 'XYZ 999' }));
+
+      const val = request('validate-exit-by-text');
+      expect(val.request.body).toEqual({ text: 'XYZ 999' });
+      val.flush({
+        ticketId,
+        inputText: 'XYZ 999',
+        matchType: 'VehicleNumber',
+        ticketNumber: 'TKT-1001',
+        cardNumber: null,
+        vehicleNumber: 'XYZ 999',
+        startDate: '2026-12-15T08:00:00Z',
+        endDate: null,
+        isValidForExit: false,
+        requiresOvernightPenalty: true,
+        reasonCode: 'OvernightPenaltyRequired',
+        validExitDate: '2026-12-15',
+      });
+
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+      expect(page.textValidationResult?.ticketId).toBe(ticketId);
+      expect(page.requiresExplicitExitConfirmation).toBeFalse();
+      expect(page.validationError).toBe(page.t('overnight_penalty_required'));
+
+      page.onConfirmValidationExit(ticketId);
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+    });
+
+    it('rejects mismatched selected and validated ticket identities and prevents exit execution', () => {
+      ready();
+      const otherTicketId = crypto.randomUUID();
+      page.onTicketSelected(searchTicket());
+
+      const val = request('validate-exit-by-text');
+      val.flush({
+        ticketId: otherTicketId,
+        inputText: 'CARD-1001',
+        matchType: 'CardNumber',
+        ticketNumber: 'TKT-9999',
+        cardNumber: 'CARD-1001',
+        vehicleNumber: 'OTHER 1',
+        startDate: '2026-12-17T09:00:00Z',
+        endDate: null,
+        isValidForExit: true,
+      });
+
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+      expect(page.textValidationResult).toBeNull();
+      expect(page.currentExitEligibility).toBeNull();
+      expect(page.selectedValidationTicketId).toBeNull();
+      expect(page.selectedTicketForExceed).toBeNull();
+      expect(page.requiresExplicitExitConfirmation).toBeFalse();
+      expect(page.validationError).toBe(page.t('ticket_identity_mismatch'));
+
+      page.onConfirmValidationExit(ticketId);
+      page.onConfirmValidationExit(otherTicketId);
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+    });
+
+    it('prevents exit authorization for archived and ambiguous search-selected tickets', () => {
+      ready();
+      page.onTicketSelected(searchTicket());
+      request('validate-exit-by-text').flush({
+        ticketId,
+        inputText: 'CARD-1001',
+        matchType: 'CardNumber',
+        ticketNumber: 'TKT-1001',
+        startDate: '2026-12-16T08:00:00Z',
+        endDate: '2026-12-16T11:00:00Z',
+        isValidForExit: false,
+        reasonCode: 'TicketArchived',
+      });
+
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+      expect(page.validationError).toBe(page.t('ticket_archived_msg'));
+      expect(page.requiresExplicitExitConfirmation).toBeFalse();
+      expect(page.selectedTicketForExceed).toBeNull();
+      page.onConfirmValidationExit(ticketId);
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+
+      page.onTicketSelected(searchTicket({ cardNumber: null, plate: 'DUP123' }));
+      request('validate-exit-by-text').flush({
+        ticketId: null,
+        inputText: 'DUP123',
+        matchType: null,
+        isValidForExit: false,
+        reasonCode: 'AmbiguousTicket',
+      });
+
+      http.expectNone((r) => r.url.endsWith('/validate-exit-by-text'));
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+      expect(page.validationError).toBe(page.t('ambiguous_ticket_msg'));
+      expect(page.requiresExplicitExitConfirmation).toBeFalse();
+      page.onConfirmValidationExit(ticketId);
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+    });
+
+    it('prevents duplicate ExitTicket submissions on repeated confirmation clicks', () => {
+      ready();
+      page.onTicketSelected(searchTicket());
+      request('validate-exit-by-text').flush({
+        ticketId,
+        inputText: 'CARD-1001',
+        matchType: 'CardNumber',
+        ticketNumber: 'TKT-1001',
+        cardNumber: 'CARD-1001',
+        isValidForExit: true,
+      });
+
+      page.onConfirmValidationExit(ticketId);
+      page.onConfirmValidationExit(ticketId);
+      page.onConfirmValidationExit(ticketId);
+
+      const exitReq = request('ExitTicket');
+      expect(exitReq.request.body.ticketId).toBe(ticketId);
+      exitReq.flush(operation(exitReq.request.body.requestId, 'Pending', '11', 'Human'), {
+        status: 202,
+        statusText: 'Accepted',
+      });
+      expect(page.activeExitGateOperation?.status).toBe('Pending');
+
+      page.onConfirmValidationExit(ticketId);
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+
+      events['gateOperationStatusChanged$'].next(
+        operation(exitReq.request.body.requestId, 'Completed', '11', 'Human'),
+      );
+      expect(page.activeExitGateOperation?.status).toBe('Completed');
+      page.onConfirmValidationExit(ticketId);
+      http.expectNone((r) => r.url.endsWith('/ExitTicket'));
+    });
+
+    it('preserves automatic exit for direct QR/card scanning and Frontend LPR workflows', () => {
+      ready('Frontend');
+
+      // Direct QR/card scan still auto-exits when eligible
+      page.onValidateExitByText('QR-AUTO-001');
+      request('validate-exit-by-text').flush({
+        ticketId,
+        inputText: 'QR-AUTO-001',
+        matchType: 'QrCode',
+        isValidForExit: true,
+      });
+      const scanExit = request('ExitTicket');
+      expect(scanExit.request.body.ticketId).toBe(ticketId);
+      expect(page.requiresExplicitExitConfirmation).toBeFalse();
+      scanExit.flush(operation(scanExit.request.body.requestId, 'Completed', '12', 'Human'));
+
+      // Frontend LPR capture still auto-exits when eligible
+      const lprTicketId = crypto.randomUUID();
+      const lprEvent = { ...capture('Frontend'), ticketId: lprTicketId };
+      events['vehicleDetected$'].next(lprEvent);
+      request('validate-exit-by-vehicle-number').flush({
+        ticketId: lprTicketId,
+        isValidForExit: true,
+      });
+      const lprExit = request('ExitTicket');
+      expect(lprExit.request.body.ticketId).toBe(lprTicketId);
+      lprExit.flush({
+        ...operation(lprExit.request.body.requestId, 'Completed', '13', 'Human'),
+        ticketId: lprTicketId,
+      });
+    });
+  });
+});
+
+describe('ExitValidationBlockComponent confirmation guards', () => {
+  const ticketA = crypto.randomUUID();
+  const ticketB = crypto.randomUUID();
+
+  let fixture: ComponentFixture<ExitValidationBlockComponent>;
+  let comp: ExitValidationBlockComponent;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [ExitValidationBlockComponent],
+      providers: [{ provide: I18N_DICT, useValue: EXITGATE_I18N }],
+    });
+    fixture = TestBed.createComponent(ExitValidationBlockComponent);
+    comp = fixture.componentInstance;
+    comp.gateConnectionReady = true;
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+  });
+
+  it('shows explicit confirmation action for matching eligible search-selected ticket and emits once when clicked', () => {
+    const confirmSpy = spyOn(comp.confirmExit, 'emit');
+    comp.expectedTicketId = ticketA;
+    comp.requiresExplicitConfirmation = true;
+    comp.textResult = {
+      ticketId: ticketA,
+      inputText: 'CARD-1',
+      matchType: 'CardNumber',
+      ticketNumber: 'T-1',
+      cardNumber: 'CARD-1',
+      vehicleNumber: 'ABC 123',
+      startDate: '2026-12-17T08:00:00Z',
+      endDate: null,
+      isValidForExit: true,
+    };
+    fixture.detectChanges();
+
+    expect(comp.canConfirmExit).toBeTrue();
+    const btn: HTMLButtonElement | null = fixture.nativeElement.querySelector(
+      '.result-exit-action-btn',
+    );
+    expect(btn).not.toBeNull();
+    btn!.click();
+    expect(confirmSpy).toHaveBeenCalledOnceWith(ticketA);
+  });
+
+  it('hides confirmation button and ignores confirm when identity mismatches or ticket is archived/ambiguous', () => {
+    const confirmSpy = spyOn(comp.confirmExit, 'emit');
+
+    // Mismatched ticket identity
+    comp.expectedTicketId = ticketA;
+    comp.requiresExplicitConfirmation = true;
+    comp.textResult = {
+      ticketId: ticketB,
+      inputText: 'CARD-1',
+      matchType: 'CardNumber',
+      ticketNumber: 'T-2',
+      cardNumber: 'CARD-1',
+      vehicleNumber: 'XYZ 9',
+      startDate: '2026-12-17T08:00:00Z',
+      endDate: null,
+      isValidForExit: true,
+    };
+    fixture.detectChanges();
+    expect(comp.hasIdentityMismatch).toBeTrue();
+    expect(comp.canConfirmExit).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.result-exit-action-btn')).toBeNull();
+    comp.onConfirm();
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    // Archived ticket
+    comp.textResult = {
+      ...comp.textResult,
+      ticketId: ticketA,
+      isValidForExit: false,
+      reasonCode: 'TicketArchived',
+      endDate: '2026-12-16T12:00:00Z',
+    };
+    fixture.detectChanges();
+    expect(comp.isArchivedOrAmbiguous).toBeTrue();
+    expect(comp.canConfirmExit).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.result-exit-action-btn')).toBeNull();
+    comp.onConfirm();
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    // Ambiguous ticket
+    comp.textResult = {
+      ...comp.textResult,
+      ticketId: null,
+      endDate: null,
+      isValidForExit: false,
+      reasonCode: 'AmbiguousTicket',
+    };
+    fixture.detectChanges();
+    expect(comp.isArchivedOrAmbiguous).toBeTrue();
+    expect(comp.canConfirmExit).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.result-exit-action-btn')).toBeNull();
+    comp.onConfirm();
+    expect(confirmSpy).not.toHaveBeenCalled();
   });
 });

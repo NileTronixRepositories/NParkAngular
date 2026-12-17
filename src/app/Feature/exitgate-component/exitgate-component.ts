@@ -94,6 +94,14 @@ import { PriceType } from '../../Domain/parking-config/parking-config.model';
 import { environment } from '../../Shared/environment/environment';
 
 type ExitToastLevel = 'success' | 'warn' | 'error' | 'info';
+type ExitValidationOrigin = 'scan' | 'search' | 'lpr';
+
+interface ExitValidationOptions {
+  autoExitIfEligible?: boolean;
+  expectedTicketId?: string | null;
+  requiresExplicitConfirmation?: boolean;
+  origin?: ExitValidationOrigin;
+}
 
 @Component({
   selector: 'app-exitgate-component',
@@ -206,6 +214,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.currentExitEligibility = null;
     this.salarySummary = null;
     this.boundQuoteContext = null;
+    this.selectedValidationTicketId = null;
+    this.requiresExplicitExitConfirmation = false;
   }
 
   // ====== Gate devices / state ======
@@ -296,9 +306,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   focusValidationTextNonce = 0;
   setValidationTextNonce = 0;
   validationTextValue = '';
+  selectedValidationTicketId: string | null = null;
+  requiresExplicitExitConfirmation = false;
   private pendingExitValidation: {
     text: string;
     source: 'validationText' | 'universal';
+    options?: ExitValidationOptions;
   } | null = null;
 
   private readonly subscriptions = new Subscription();
@@ -489,6 +502,9 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.pendingExitRequest = null;
     this.selectedTicketForExceed = null;
     this.textValidationResult = null;
+    this.selectedValidationTicketId = null;
+    this.requiresExplicitExitConfirmation = false;
+    this.pendingExitValidation = null;
     this.clearScannedFile();
   }
 
@@ -600,6 +616,11 @@ export class ExitgateComponent implements OnInit, OnDestroy {
           this.handleExitValidationResult(
             { ...result, inputText: event.vehicleNumberKey, matchType: 'VehicleNumber' },
             autoExitIfEligible && !!event.ticketId,
+            {
+              expectedTicketId: event.ticketId ?? null,
+              requiresExplicitConfirmation: false,
+              origin: 'lpr',
+            },
           );
         },
         error: () => {
@@ -1334,7 +1355,9 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   onTicketSelected(ticket: TicketDto): void {
-    const identifier = ticket.ticketNumber || String(ticket.id);
+    if (!ticket) return;
+    const selectedTicketId = String(ticket.id ?? '').trim();
+    const identifier = ticket.ticketNumber || selectedTicketId;
     const summaryText = ticket.info ? ` - ${ticket.info}` : '';
 
     if (ticket.isCollectedByCashier) {
@@ -1344,25 +1367,39 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.searchResults = [];
 
     if (!this.isSupervisor) {
-      const lookupRow: SearchTicketResponse = {
-        id: String(ticket.id),
-        startDate: ticket.time || '',
-        vehicleNumber: ticket.plate || null,
-        cardNumber: ticket.cardNumber ?? null,
-        uniqueCode: ticket.ticketNumber || String(ticket.id),
-        isSubscribe: false,
-        price: Number(ticket.price ?? 0),
-      };
-      this.onExceedTicketSelected(lookupRow);
+      if (!this.cashierReady || !selectedTicketId) {
+        return;
+      }
 
-      const validationKey = ticket.cardNumber?.trim() || ticket.plate?.trim() || '';
+      const validationKey =
+        ticket.cardNumber?.trim() || ticket.plate?.trim() || ticket.ticketNumber?.trim() || '';
       if (validationKey) {
-        this.onValidateExitByText(validationKey, 'validationText');
+        this.validateSelectedSearchTicket(selectedTicketId, validationKey);
+      } else {
+        const lookupRow: SearchTicketResponse = {
+          id: selectedTicketId,
+          startDate: ticket.time || '',
+          vehicleNumber: ticket.plate || null,
+          cardNumber: ticket.cardNumber ?? null,
+          uniqueCode: ticket.ticketNumber || selectedTicketId,
+          isSubscribe: false,
+          price: Number(ticket.price ?? 0),
+        };
+        this.onExceedTicketSelected(lookupRow);
       }
       return;
     }
 
     this.onExitTableTicketSelected(ticket);
+  }
+
+  private validateSelectedSearchTicket(selectedTicketId: string, validationKey: string): void {
+    this.onValidateExitByText(validationKey, 'validationText', {
+      autoExitIfEligible: false,
+      expectedTicketId: selectedTicketId,
+      requiresExplicitConfirmation: true,
+      origin: 'search',
+    });
   }
 
   onExitTableTicketSelected(ticket: TicketDto): void {
@@ -1389,13 +1426,27 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   onValidateExitByText(
     text: string,
     source: 'validationText' | 'universal' = 'validationText',
+    options?: ExitValidationOptions,
   ): void {
     if (!this.cashierReady) return;
     const trimmed = this.normalizeExitScanText(text);
+    const autoExitIfEligible = options?.autoExitIfEligible ?? true;
+    const expectedTicketId = options?.expectedTicketId?.trim() || null;
+    const requiresExplicitConfirmation = options?.requiresExplicitConfirmation ?? false;
+    const origin: ExitValidationOrigin = options?.origin ?? 'scan';
 
     if (this.isExitValidationBusy) {
       if (trimmed) {
-        this.pendingExitValidation = { text: trimmed, source };
+        this.pendingExitValidation = {
+          text: trimmed,
+          source,
+          options: {
+            autoExitIfEligible,
+            expectedTicketId,
+            requiresExplicitConfirmation,
+            origin,
+          },
+        };
         this.clearExitValidationInput(source);
       }
       return;
@@ -1407,32 +1458,109 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const authContext = this.getExitAuthContext();
     this.clearValidationFeedback();
     this.resetExceedState(false);
+    if (origin === 'search') {
+      this.selectedTicketForExceed = null;
+      this.selectedTicketValidExitDate = null;
+    }
     this.clearExitValidationInput(source);
     this.textValidationLoading = true;
     this.textValidationResult = null;
+    this.selectedValidationTicketId = expectedTicketId;
+    this.requiresExplicitExitConfirmation = requiresExplicitConfirmation;
 
     this.plateKey = null;
     this.lastValidatedInputText = trimmed;
     this.subscriptions.add(
-      this.validateExitByTextWithFallback(trimmed).subscribe({
+      this.validateExitByTextWithFallback(trimmed, origin !== 'search').subscribe({
         next: (res) => {
           this.textValidationLoading = false;
-          this.handleExitValidationResult(res, true);
+          if (!this.cashierReady || !this.isSameExitAuthContext(authContext)) return;
+
+          if (expectedTicketId) {
+            const returnedTicketId = res?.ticketId ? String(res.ticketId).trim() : null;
+            const mismatchedTicket =
+              (!!returnedTicketId && !this.sameId(returnedTicketId, expectedTicketId)) ||
+              (!returnedTicketId && res?.isValidForExit === true);
+
+            if (mismatchedTicket) {
+              this.rejectMismatchedSearchValidation();
+              return;
+            }
+          }
+
+          this.handleExitValidationResult(res, autoExitIfEligible, {
+            expectedTicketId,
+            requiresExplicitConfirmation,
+            origin,
+          });
         },
         error: (err) => {
+          this.textValidationLoading = false;
+          if (!this.isSameExitAuthContext(authContext)) return;
+          this.selectedValidationTicketId = null;
+          this.requiresExplicitExitConfirmation = false;
           this.validationError =
             err?.status === 422
               ? this.errorExtractor.extractErrorMessage(err, this.t('text_required'))
               : this.t('failed_to_validate');
           this.toast.fromProblem(err);
-          this.textValidationLoading = false;
           this.focusValidationTextNonce++;
           this.processPendingExitValidation();
         },
       }),
     );
+  }
+
+  private rejectMismatchedSearchValidation(): void {
+    this.clearValidationFeedback();
+    this.textValidationResult = null;
+    this.selectedTicketForExceed = null;
+    this.selectedTicketValidExitDate = null;
+    this.validationError = this.notify('error', 'ticket_identity_mismatch');
+    this.focusValidationTextNonce++;
+    this.processPendingExitValidation();
+  }
+
+  private isBlockedValidationResponse(
+    res: ValidateExitByTextResponse | ValidateExitByVehicleNumberResponse | null | undefined,
+  ): boolean {
+    if (!res) return true;
+    const codes = [
+      res.reasonCode,
+      res.eligibility?.reasonCode,
+      ...(res.failureReasons ?? []).map((f) => f.code),
+      ...(res.eligibility?.failureReasons ?? []).map((f) => f.code),
+    ]
+      .filter(Boolean)
+      .map((code) => String(code).trim());
+
+    return (
+      !!res.endDate ||
+      codes.includes('TicketArchived') ||
+      codes.includes('AmbiguousTicket') ||
+      codes.includes('TicketAlreadyExited')
+    );
+  }
+
+  private isEligibleForExitResponse(
+    res: ValidateExitByTextResponse | ValidateExitByVehicleNumberResponse | null | undefined,
+  ): boolean {
+    if (!res || res.isValidForExit !== true || !res.ticketId) return false;
+    if (this.isBlockedValidationResponse(res)) return false;
+    if (
+      res.requiresBasePayment ||
+      res.requiresOvernightPenalty ||
+      res.hasOutstandingSanctions ||
+      res.eligibility?.requiresBasePayment ||
+      res.eligibility?.requiresOvernightPenalty ||
+      res.eligibility?.hasOutstandingSanctions
+    ) {
+      return false;
+    }
+    return true;
   }
 
   private revalidateOriginal(
@@ -1458,7 +1586,11 @@ export class ExitgateComponent implements OnInit, OnDestroy {
             this.validationError = this.t('ticket_refresh_required');
             return;
           }
-          this.handleExitValidationResult(result, exit);
+          this.handleExitValidationResult(result, exit, {
+            expectedTicketId: ticketId,
+            requiresExplicitConfirmation: !exit,
+            origin: key ? 'lpr' : 'scan',
+          });
           this.processPendingExitValidation();
         },
         error: () => {
@@ -1472,10 +1604,17 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   private handleExitValidationResult(
     res: ValidateExitByTextResponse,
     autoExitIfEligible: boolean,
+    context?: {
+      expectedTicketId?: string | null;
+      requiresExplicitConfirmation?: boolean;
+      origin?: ExitValidationOrigin;
+    },
   ): void {
     if (!this.cashierReady) return;
     this.textValidationResult = res;
     this.currentExitEligibility = res.eligibility ?? null;
+    this.selectedValidationTicketId = context?.expectedTicketId ?? null;
+    this.requiresExplicitExitConfirmation = false;
     if (res.validExitDate && res.ticketId && validBusinessDate(res.validExitDate)) {
       this.selectedTicketValidExitDate = {
         ticketId: res.ticketId,
@@ -1501,23 +1640,22 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     }
 
     // 2) Eligible for exit → authorize ONE backend ExitTicket operation (no follow-up Gate/open!)
-    if (
-      res.isValidForExit === true &&
-      res.ticketId &&
-      !res.requiresBasePayment &&
-      !res.requiresOvernightPenalty &&
-      !res.hasOutstandingSanctions
-    ) {
+    if (this.isEligibleForExitResponse(res)) {
       this.validationError = null;
       this.validationAwaitingCollection = false;
       if (autoExitIfEligible) {
-        this.executeExitOperation(res.ticketId);
+        this.executeExitOperation(res.ticketId!);
       } else {
+        this.requiresExplicitExitConfirmation = !!context?.requiresExplicitConfirmation;
+        if (context?.origin === 'search' && res.ticketId && !res.endDate) {
+          this.syncValidatedTicketToSanctions(res, res.eligibility?.basePrice ?? 0);
+          this.refreshPendingSanctionForTicket(res.ticketId);
+        }
         const authContext = this.getExitAuthContext();
         const existingPending = this.gateOperationStore.getPendingExitRequest(
           authContext.userId,
           authContext.gateId,
-          res.ticketId,
+          res.ticketId!,
         );
         if (existingPending) {
           this.pendingExitRequest = existingPending;
@@ -1525,7 +1663,9 @@ export class ExitgateComponent implements OnInit, OnDestroy {
           this.validationMessage = null;
           this.validationOpenGateError = this.t('exit_submission_uncertain');
         } else {
-          this.validationMessage = this.t('allowed_for_exit');
+          this.validationMessage = this.requiresExplicitExitConfirmation
+            ? null
+            : this.t('allowed_for_exit');
         }
       }
       return;
@@ -1535,12 +1675,22 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.validationError = reason;
     this.validationMessage = null;
 
-    if (res.ticketId && !res.endDate)
+    if (res.ticketId && !this.isBlockedValidationResponse(res)) {
       this.syncValidatedTicketToSanctions(res, res.eligibility?.basePrice ?? 0);
+      this.refreshPendingSanctionForTicket(res.ticketId);
+    } else if (
+      this.isBlockedValidationResponse(res) &&
+      this.selectedTicketForExceed &&
+      (!res.ticketId || this.sameId(this.selectedTicketForExceed.id, res.ticketId))
+    ) {
+      this.selectedTicketForExceed = null;
+      this.selectedTicketValidExitDate = null;
+      this.resetExceedState(true);
+    }
 
     // BasePaymentRequired → fetch fresh base fee quotation and wait for cashier confirmation
     const requiresBase = !!(res.requiresBasePayment ?? res.eligibility?.requiresBasePayment);
-    if (requiresBase && res.ticketId) {
+    if (requiresBase && res.ticketId && !this.isBlockedValidationResponse(res)) {
       this.fetchBaseFeeQuotationForValidation(res.ticketId);
       return;
     }
@@ -1613,9 +1763,10 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       });
   }
 
-  private validateExitByTextWithFallback(text: string) {
+  private validateExitByTextWithFallback(text: string, allowCaseFallback = true) {
     return this.svc.validateExitByText({ text }).pipe(
       switchMap((res) => {
+        if (!allowCaseFallback) return of(res);
         const fallback = this.getQrCaseFallbackText(text, res);
         return fallback ? this.svc.validateExitByText({ text: fallback }) : of(res);
       }),
@@ -1623,7 +1774,14 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   private getQrCaseFallbackText(text: string, res: ValidateExitByTextResponse): string | null {
-    if (res.isValidForExit || res.ticketId) return null;
+    if (
+      res.isValidForExit ||
+      res.ticketId ||
+      res.reasonCode === 'AmbiguousTicket' ||
+      res.reasonCode === 'TicketArchived'
+    ) {
+      return null;
+    }
     if (!/^[A-Za-z0-9+/=_-]+$/.test(text) || !/[A-Za-z]/.test(text)) return null;
 
     const fallback = text.replace(/[A-Za-z]/g, (ch) =>
@@ -1649,7 +1807,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     const pending = this.pendingExitValidation;
     if (pending) {
       this.pendingExitValidation = null;
-      this.onValidateExitByText(pending.text, pending.source);
+      this.onValidateExitByText(pending.text, pending.source, pending.options);
     } else if (this.deferredCapture) {
       const event = this.deferredCapture;
       this.deferredCapture = undefined;
@@ -2525,13 +2683,42 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   onConfirmValidationExit(ticketId: string): void {
+    const normalizedTicketId = String(ticketId ?? '').trim();
+    if (!normalizedTicketId || !this.cashierReady) {
+      return;
+    }
+
+    if (
+      this.isExitValidationBusy ||
+      this.pendingExitRequest ||
+      this.pendingBasePaymentAttempt ||
+      this.pendingSanctionRecovery
+    ) {
+      return;
+    }
+
+    if (
+      this.activeExitGateOperation &&
+      this.sameId(this.activeExitGateOperation.ticketId, normalizedTicketId) &&
+      (isInFlightGateOperationStatus(this.activeExitGateOperation.status) ||
+        isCompletedExitOperation(this.activeExitGateOperation))
+    ) {
+      return;
+    }
+
     const res = this.textValidationResult;
-    if (!res || res.ticketId !== ticketId || !res.isValidForExit) {
+    if (
+      !res ||
+      !this.sameId(res.ticketId, normalizedTicketId) ||
+      (this.selectedValidationTicketId &&
+        !this.sameId(this.selectedValidationTicketId, normalizedTicketId)) ||
+      !this.isEligibleForExitResponse(res)
+    ) {
       this.notify('warn', 'not_valid_for_exit');
       return;
     }
 
-    this.executeExitOperation(ticketId);
+    this.executeExitOperation(res.ticketId!);
   }
 
   closeTicketDetailsModal(): void {

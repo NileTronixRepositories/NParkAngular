@@ -375,6 +375,8 @@
             [verifyingBasePayment]="verifyingBasePayment"
             [verifiedBasePaymentReceipt]="verifiedBasePaymentReceipt"
             [basePaymentRecoveryError]="basePaymentRecoveryError"
+            [expectedTicketId]="selectedValidationTicketId"
+            [requiresExplicitConfirmation]="requiresExplicitExitConfirmation"
             (validateText)="onValidateExitByText($event)"
             (confirmExit)="onConfirmValidationExit($event)"
             (collectAndExit)="onCollectAndExitValidatedTicket($event)"
