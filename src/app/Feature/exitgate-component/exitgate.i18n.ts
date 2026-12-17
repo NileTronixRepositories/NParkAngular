@@ -263,6 +263,8 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
     invalid_exit_gate_msg: 'بوابة الخروج غير صالحة لهذه العملية',
     overnight_config_missing_msg: 'إعدادات غرامة المبيت غير مهيأة في النظام',
     ticket_archived_msg: 'التذكرة مؤرشفة بالفعل',
+    ticket_identity_mismatch: 'التذكرة التي تم التحقق منها لا تطابق التذكرة المختارة. تم إيقاف عملية الخروج.',
+    confirm_search_ticket_exit_hint: 'تم التحقق من التذكرة المختارة. اضغط «تأكيد الخروج» لإتمام العملية.',
 
     // Errors
     exit_not_valid_msg: 'الخروج غير صالح لهذه التذكرة',
@@ -650,6 +652,8 @@ export const EXITGATE_I18N: I18nDict = <I18nDict>{
     invalid_exit_gate_msg: 'Exit gate is not valid for this operation',
     overnight_config_missing_msg: 'Overnight penalty configuration is missing',
     ticket_archived_msg: 'Ticket is already archived',
+    ticket_identity_mismatch: 'Validated ticket does not match the selected ticket. Exit was prevented.',
+    confirm_search_ticket_exit_hint: 'Selected ticket verified. Click Confirm Exit to authorize exit.',
 
     // Errors
     exit_not_valid_msg: 'Exit is not valid for this ticket',

@@ -259,15 +259,17 @@
           </span>
         </button>
 
+        <div
+          class="result-reason result-reason--valid"
+          *ngIf="canConfirmExit && requiresExplicitConfirmation"
+          role="status"
+        >
+          <i class="fa-solid fa-hand-pointer"></i>
+          <span>{{ 'confirm_search_ticket_exit_hint' | t }}</span>
+        </div>
+
         <button
-          *ngIf="
-            isValid &&
-            !awaitingCollection &&
-            !matchingOperation &&
-            !exitSubmissionUncertain &&
-            !exitRequestConflict &&
-            anyResult?.ticketId
-          "
+          *ngIf="canConfirmExit"
           type="button"
           class="btn result-exit-action-btn w-100"
           data-scanner-focus-stop="true"
@@ -316,7 +318,10 @@
           </ng-container>
           <ng-template #singleRejectionReason>
             <i class="fa-solid fa-circle-info"></i>
-            <span>{{ validationError || ('no_matching_ticket' | t) }}</span>
+            <span>{{
+              validationError ||
+                (hasIdentityMismatch ? ('ticket_identity_mismatch' | t) : ('no_matching_ticket' | t))
+            }}</span>
           </ng-template>
         </div>
       </div>

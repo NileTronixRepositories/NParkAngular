@@ -65,6 +65,8 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   @Input() verifyingBasePayment: boolean = false;
   @Input() verifiedBasePaymentReceipt: BasePaymentReceipt | null = null;
   @Input() basePaymentRecoveryError: string | null = null;
+  @Input() expectedTicketId: string | null = null;
+  @Input() requiresExplicitConfirmation: boolean = false;
 
   @Output() validateText = new EventEmitter<string>();
   @Output() confirmExit = new EventEmitter<string>();
@@ -200,8 +202,64 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
     return this.isTextDisabled || !this.manualText.trim();
   }
 
+  get hasIdentityMismatch(): boolean {
+    const expected = this.expectedTicketId?.trim();
+    if (!expected || !this.anyResult) return false;
+    const actual = this.anyResult.ticketId ? String(this.anyResult.ticketId).trim() : null;
+    if (actual) {
+      return actual.toLowerCase() !== expected.toLowerCase();
+    }
+    return this.anyResult.isValidForExit === true;
+  }
+
+  get isArchivedOrAmbiguous(): boolean {
+    const res = this.anyResult;
+    if (!res) return false;
+    const codes = [
+      res.reasonCode,
+      this.eligibility?.reasonCode,
+      ...this.failureReasons.map((f) => f.code),
+    ]
+      .filter(Boolean)
+      .map((code) => String(code).trim());
+
+    return (
+      !!res.endDate ||
+      codes.includes('TicketArchived') ||
+      codes.includes('AmbiguousTicket') ||
+      codes.includes('TicketAlreadyExited')
+    );
+  }
+
   get isValid(): boolean {
-    return this.anyResult?.isValidForExit ?? false;
+    const res = this.anyResult;
+    if (!res || res.isValidForExit !== true) return false;
+    if (this.hasIdentityMismatch || this.isArchivedOrAmbiguous) return false;
+    if (
+      res.requiresBasePayment ||
+      res.requiresOvernightPenalty ||
+      res.hasOutstandingSanctions ||
+      this.eligibility?.requiresBasePayment ||
+      this.eligibility?.requiresOvernightPenalty ||
+      this.eligibility?.hasOutstandingSanctions
+    ) {
+      return false;
+    }
+    if (this.expectedTicketId?.trim() && !res.ticketId) return false;
+    return true;
+  }
+
+  get canConfirmExit(): boolean {
+    return (
+      this.isValid &&
+      !this.awaitingCollection &&
+      !this.matchingOperation &&
+      !this.exitSubmissionUncertain &&
+      !this.exitRequestConflict &&
+      !this.pendingExitRequest &&
+      !this.pendingBasePaymentAttempt &&
+      !!this.anyResult?.ticketId
+    );
   }
 
   get isPendingCollectionState(): boolean {
@@ -381,9 +439,10 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
 
   onConfirm(): void {
     const ticketId = this.anyResult?.ticketId;
-    if (ticketId) {
-      this.confirmExit.emit(ticketId);
+    if (!ticketId || !this.canConfirmExit || this.openGateLoading || !this.gateConnectionReady) {
+      return;
     }
+    this.confirmExit.emit(ticketId);
   }
 
   onCollectAndExit(): void {
