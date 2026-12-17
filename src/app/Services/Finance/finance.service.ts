@@ -11,7 +11,7 @@ import { environment } from '../../Shared/environment/environment';
 import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import { LanguageService } from '../i18n/language-service';
 import { AuthResponse, GateType } from '../../Domain/Auth/auth.models';
-import { mergePermissions, readJwtClaims } from '../../Domain/Auth/jwt-claims';
+import { readJwtClaims } from '../../Domain/Auth/jwt-claims';
 import {
   DEFAULT_FINANCE_PAGE_SIZE,
   EmployeeBalance,
@@ -105,8 +105,9 @@ export class FinanceService {
             supervisorUserId: claims.userId,
             supervisorName: claims.userName || body.userName || null,
             gateId: String(claims.gateId),
-            role: res.roleName?.trim() || claims.role || '',
-            permissions: mergePermissions(res.permissions, claims.permissions),
+            role: claims.role || '',
+            expiresAt: claims.expiresAt,
+            permissions: claims.permissions,
           };
         }),
       );

@@ -2,7 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import {
   BasePaymentReceipt,
   BasePaymentRecoveryRecord,
-  MAX_SANCTION_IDEMPOTENCY_KEY_LENGTH,
+  MAX_SANCTION_IDEMPOTENCY_KEY_LENGTH, validBusinessDate, isPositiveMoney,
   PendingSanctionRecoveryRecord,
   PendingSettlementRecoveryRecord,
 } from '../../Domain/finance/finance.models';
@@ -177,6 +177,8 @@ export class FinanceRecoveryService {
       !idempotencyKey ||
       idempotencyKey.length > MAX_SANCTION_IDEMPOTENCY_KEY_LENGTH ||
       !Array.isArray(record.sanctionIds) ||
+      !validBusinessDate(record.expectedValidExitDate) || !isPositiveMoney(record.expectedAmount) ||
+      record.sanctionIds.some(id => !id?.trim()) || new Set(record.sanctionIds).size !== record.sanctionIds.length ||
       record.sanctionIds.length === 0
     ) {
       return false;
@@ -184,7 +186,7 @@ export class FinanceRecoveryService {
 
     const full: PendingSanctionRecoveryRecord = {
       ticketId,
-      sanctionIds: Array.from(new Set(record.sanctionIds.map((id) => String(id).trim()).filter(Boolean))),
+      sanctionIds: [...record.sanctionIds],
       expectedAmount: Number(record.expectedAmount.toFixed(2)),
       expectedValidExitDate: String(record.expectedValidExitDate ?? '').trim(),
       idempotencyKey,

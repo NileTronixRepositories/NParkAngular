@@ -148,7 +148,7 @@ export class ExitTourService {
           'هنا يظهر اتصال جهاز البوابة، كاميرا قراءة اللوحات، وطابعات QR والإيصال الخاصة ببوابة الخروج الحالية.',
         textEn:
           'Shows the connected PC, LPR camera, QR printer, and receipt printer for the current exit gate.',
-        attachTo: '.gate-flow-panel',
+        attachTo: '.gate-quick-strip',
         position: 'bottom',
       },
       {
@@ -186,13 +186,11 @@ export class ExitTourService {
       },
       {
         id: 'exit-list',
-        titleAr: 'تذاكر الخروج والتحصيل',
-        titleEn: 'Exit Tickets & Collection',
-        textAr:
-          'يعرض أحدث تذاكر الخروج وإجمالي رسوم اليوم، ومنه يبدأ تحصيل إيرادات اليوم بواسطة المشرف.',
-        textEn:
-          'Shows recent exit tickets and today’s total fees, where supervisors can start daily collection.',
-        attachTo: 'app-exit-tickets-table-block-component',
+        titleAr: 'التذاكر النشطة',
+        titleEn: 'Active tickets',
+        textAr: 'ابحث برقم السيارة أو البطاقة واعرض تفاصيل التذكرة دون تعديل.',
+        textEn: 'Search by plate or card and inspect a ticket without changing it.',
+        attachTo: 'app-active-tickets',
         position: 'left',
       },
     ];

@@ -90,7 +90,7 @@ export class FinancialCollectionCenterComponent implements OnInit {
         this.gateDirectory.set(map);
       });
 
-    if (this.gateId) {
+    if (this.gateId && this.auth.hasPermission('GetTickets')) {
       this.gateSvc
         .getGateConnectionInfo(this.gateId)
         .pipe(catchError(() => of(null)))

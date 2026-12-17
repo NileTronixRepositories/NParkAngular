@@ -1,3 +1,5 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { validConfirmationTime, isPositiveMoney } from '../../Domain/finance/finance.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpContext, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable, of, map, catchError, throwError } from 'rxjs';
@@ -10,7 +12,6 @@ import {
 
 import {
   TicketDto,
-  TicketDetailsDto,
   TicketEntryDto,
   TicketAction,
   TicketTableResponseDto,
@@ -64,16 +65,11 @@ export class TicketCoreService {
   // ========= Helpers =========
 
   private logError(operation: string, error: unknown): void {
-    console.error(`[TicketCoreService] ${operation} failed`, error);
+    if (error instanceof HttpErrorResponse) console.error('[TicketCoreService]', operation, error.status);
   }
 
   private endpoint(path: string): string {
     return `${this.ticketUrl}/${path}`;
-  }
-
-  private normalizeDateTime(value: unknown): string {
-    if (typeof value === 'string') return value;
-    return new Date(value as any).toISOString();
   }
 
   // ========= Scan Ticket (New Flow) =========
@@ -100,41 +96,6 @@ export class TicketCoreService {
       }),
     );
   }
-
-  // ========= Ticket by QR =========
-
-  //   getTicketByQr(code: string): Observable<TicketDetailsDto> {
-  //     const params = new HttpParams().set('code', code);
-
-  //     return this.http.get<any>(this.endpoint('GetByQr'), { params }).pipe(
-  //       map((res) => {
-  //         const dateTime =
-  //           res.dateTime ?? res.DateTime ?? res.start ?? res.Start ?? res.startDate ?? res.StartDate;
-
-  //         const endDate =
-  //           res.endDate ?? res.EndDate ?? res.end ?? res.End ?? res.finish ?? res.Finish;
-
-  //         const price = Number(res.price ?? res.Price ?? 0);
-  //         const exceedPrice = Number(res.exceedPrice ?? res.ExceedPrice ?? 0);
-  //         const total =
-  //           res.totalPrice ?? res.TotalPrice ?? Math.round((price + exceedPrice) * 100) / 100;
-
-  //         return {
-  //           id: res.id ?? res.Id,
-  //           plate: res.plate ?? res.Plate ?? '',
-  //           dateTime: this.normalizeDateTime(dateTime),
-  //           endDate: this.normalizeDateTime(endDate),
-  //           price,
-  //           exceedPrice,
-  //           totalPrice: Number(total),
-  //         } as TicketDetailsDto;
-  //       }),
-  //       catchError((err) => {
-  //         this.logError('GET /Ticket/GetByQr', err);
-  //         return throwError(() => err);
-  //       })
-  //     );
-  //   }
 
   // ========= Add / Exit / Collect =========
 
@@ -249,7 +210,10 @@ export class TicketCoreService {
     return this.http
       .post<void>(this.endpoint('CollectCashierV2'), body, { observe: 'response', context })
       .pipe(
-        map((res) => res.status === 204 || res.status === 200),
+        map((res) => {
+          if (res.status !== 204) throw new HttpErrorResponse({status: res.status});
+          return true;
+        }),
         catchError((err) => {
           this.logError('POST /Ticket/CollectCashierV2', err);
           return throwError(() => err);
@@ -281,20 +245,13 @@ export class TicketCoreService {
 
     return this.http.post<any>(this.endpoint('VerifyBasePayment'), body, { context }).pipe(
       map((res): BasePaymentReceipt => {
-        const rawSource = String(res?.source ?? res?.Source ?? '').trim().toLowerCase();
-        const rawMode = String(res?.pricingMode ?? res?.PricingMode ?? '').trim().toLowerCase();
-        return {
-          ticketId: String(res?.ticketId ?? res?.TicketId ?? ''),
-          status: 'Confirmed',
-          source: rawSource === 'archive' ? 'Archive' : 'Ticket',
-          amount: Number(res?.amount ?? res?.Amount ?? 0),
-          cashierId: String(res?.cashierId ?? res?.CashierId ?? ''),
-          gateId: String(res?.gateId ?? res?.GateId ?? ''),
-          paymentConfirmedAtUtc: String(
-            res?.paymentConfirmedAtUtc ?? res?.PaymentConfirmedAtUtc ?? '',
-          ),
-          pricingMode: rawMode === 'enter' || rawMode === 'entrance' ? 'Enter' : 'Exit',
-        };
+        if (res?.status !== 'Confirmed' || !['Ticket','Archive'].includes(res.source) ||
+            !['Enter','Exit'].includes(res.pricingMode) || !isPositiveMoney(res.amount) ||
+            !validConfirmationTime(res.paymentConfirmedAtUtc) || !res.cashierId || !res.gateId ||
+            res.ticketId?.toLowerCase() !== trimmedTicketId.toLowerCase() || res.amount !== expectedBasePrice) {
+          throw new HttpErrorResponse({status: 200});
+        }
+        return res;
       }),
       catchError((err) => {
         this.logError('POST /Ticket/VerifyBasePayment', err);
@@ -326,34 +283,6 @@ export class TicketCoreService {
           return throwError(() => err);
         }),
       );
-  }
-
-  private isSuccessResponse(res: any): boolean {
-    if (res == null || res === '') return true;
-    if (res === true) return true;
-
-    if (typeof res === 'string') {
-      return res.trim().toLowerCase() === 'success';
-    }
-
-    const raw =
-      res.success ??
-      res.Success ??
-      res.isSuccess ??
-      res.IsSuccess ??
-      res.succeeded ??
-      res.Succeeded ??
-      res.status ??
-      res.Status ??
-      res.result ??
-      res.Result ??
-      res.message ??
-      res.Message;
-
-    if (typeof raw === 'boolean') return raw;
-    if (typeof raw === 'string') return raw.trim().toLowerCase() === 'success';
-
-    return false;
   }
 
   // ========= Entry / Exit lists =========
@@ -877,7 +806,7 @@ export class TicketCoreService {
       cardNumber: res?.cardNumber ?? res?.CardNumber ?? null,
       startDate: res?.startDate ?? res?.StartDate ?? null,
       endDate: res?.endDate ?? res?.EndDate ?? null,
-      isValidForExit: !!(res?.isValidForExit ?? res?.IsValidForExit),
+      isValidForExit: (res?.isValidForExit ?? res?.IsValidForExit) === true,
       reasonCode: String(res?.reasonCode ?? res?.ReasonCode ?? eligibility?.reasonCode ?? ''),
       reasonMessage: String(
         res?.reasonMessage ?? res?.ReasonMessage ?? eligibility?.reasonMessage ?? '',

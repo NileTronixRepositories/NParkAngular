@@ -3,13 +3,7 @@ export type GateOperationType = 'Entry' | 'Exit' | 'Manual' | 'LockCardButton';
 export type GateOperationCompletionMode = 'Hardware' | 'Software';
 
 export type GateOperationStatus =
-  | 'Pending'
-  | 'Published'
-  | 'Acknowledged'
-  | 'Completed'
-  | 'Failed'
-  | 'TimedOut'
-  | 'Unknown';
+  'Pending' | 'Published' | 'Acknowledged' | 'Completed' | 'Failed' | 'TimedOut' | 'Unknown';
 
 export interface OpenGateRequest {
   controllerId: string;
@@ -30,6 +24,8 @@ export function generateGateRequestId(): string {
 }
 
 export interface GateOperationResponse {
+  source?: 'Lpr' | 'Human' | 'MqttQr' | null;
+  captureId?: string | null;
   operationId: string;
   entryRequestId?: string | null;
   ticketId: string | null;
@@ -86,6 +82,8 @@ export interface PersistedGateOperationRef {
 }
 
 export interface PendingExitRequest {
+  sessionId: string;
+  occupancyId: string | null;
   requestId: string;
   ticketId: string;
   gateId: string;
@@ -165,23 +163,31 @@ export function normalizeGateOperationCompletionMode(raw: unknown): GateOperatio
 }
 
 export function normalizeGateOperationStatus(raw: unknown): GateOperationStatus {
-  if (raw == null) return 'Unknown';
   const key = String(raw).trim().toLowerCase();
-  return OPERATION_STATUS_MAP[key] ?? 'Unknown';
+  if (!Object.hasOwn(OPERATION_STATUS_MAP, key)) throw new Error('Invalid operation status');
+  return OPERATION_STATUS_MAP[key];
 }
 
 export function normalizeGateOperationResponse(raw: any): GateOperationResponse {
   const commandIdRaw = raw?.commandId ?? raw?.CommandId ?? '';
+  const mode = raw?.completionMode ?? raw?.CompletionMode;
+  if (
+    normalizeGateOperationType(raw?.operationType ?? raw?.OperationType) === 'Exit' &&
+    !Object.hasOwn(COMPLETION_MODE_MAP, String(mode).toLowerCase())
+  )
+    throw new Error('Invalid completion mode');
   const ackCodeRaw = raw?.ackStatusCode ?? raw?.AckStatusCode;
 
   return {
-    operationId: String(raw?.operationId ?? raw?.OperationId ?? raw?.id ?? raw?.Id ?? ''),
+    operationId: String(raw?.operationId ?? raw?.OperationId ?? ''),
+    source: raw?.source ?? raw?.Source ?? null,
+    captureId: raw?.captureId ?? raw?.CaptureId ?? null,
     entryRequestId: raw?.entryRequestId ?? raw?.EntryRequestId ?? null,
     ticketId: raw?.ticketId ?? raw?.TicketId ?? null,
     gateId: String(raw?.gateId ?? raw?.GateId ?? ''),
 
     // Always preserve commandId as a decimal string (64-bit safe)
-    commandId: commandIdRaw == null ? '' : String(commandIdRaw),
+    commandId: typeof commandIdRaw === 'string' && /^\d+$/.test(commandIdRaw) ? commandIdRaw : '',
     controllerId: Number(raw?.controllerId ?? raw?.ControllerId ?? 0),
 
     operationType: normalizeGateOperationType(raw?.operationType ?? raw?.OperationType),
@@ -190,9 +196,9 @@ export function normalizeGateOperationResponse(raw: any): GateOperationResponse 
       raw?.completionMode ?? raw?.CompletionMode,
     ),
 
-    isAcknowledged: !!(raw?.isAcknowledged ?? raw?.IsAcknowledged),
-    ticketExited: !!(raw?.ticketExited ?? raw?.TicketExited),
-    archived: !!(raw?.archived ?? raw?.Archived),
+    isAcknowledged: (raw?.isAcknowledged ?? raw?.IsAcknowledged) === true,
+    ticketExited: (raw?.ticketExited ?? raw?.TicketExited) === true,
+    archived: (raw?.archived ?? raw?.Archived) === true,
 
     createdAtUtc: String(raw?.createdAtUtc ?? raw?.CreatedAtUtc ?? ''),
     publishedAtUtc: raw?.publishedAtUtc ?? raw?.PublishedAtUtc ?? null,
@@ -202,13 +208,16 @@ export function normalizeGateOperationResponse(raw: any): GateOperationResponse 
     ackStatusCode:
       ackCodeRaw === null || ackCodeRaw === undefined || ackCodeRaw === ''
         ? null
-        : Number(ackCodeRaw),
+        : typeof ackCodeRaw === 'number'
+          ? ackCodeRaw
+          : null,
 
-    retryAllowed: !!(raw?.retryAllowed ?? raw?.RetryAllowed),
-    requiresReconciliation: !!(raw?.requiresReconciliation ?? raw?.RequiresReconciliation),
+    retryAllowed: (raw?.retryAllowed ?? raw?.RetryAllowed) === true,
+    requiresReconciliation: (raw?.requiresReconciliation ?? raw?.RequiresReconciliation) === true,
     reasonCode: raw?.reasonCode ?? raw?.ReasonCode ?? null,
     reasonMessage: raw?.reasonMessage ?? raw?.ReasonMessage ?? null,
-    isAutomaticVisitorEntry: !!(raw?.isAutomaticVisitorEntry ?? raw?.IsAutomaticVisitorEntry),
+    isAutomaticVisitorEntry:
+      (raw?.isAutomaticVisitorEntry ?? raw?.IsAutomaticVisitorEntry) === true,
 
     topic: String(raw?.topic ?? raw?.Topic ?? ''),
     payload: String(raw?.payload ?? raw?.Payload ?? ''),
@@ -223,10 +232,7 @@ export function isSoftwareCompletionMode(
 
 export function isTerminalGateOperationStatus(status: GateOperationStatus): boolean {
   return (
-    status === 'Completed' ||
-    status === 'Failed' ||
-    status === 'TimedOut' ||
-    status === 'Unknown'
+    status === 'Completed' || status === 'Failed' || status === 'TimedOut' || status === 'Unknown'
   );
 }
 
@@ -252,7 +258,8 @@ export function isCompletedExitOperation(op: GateOperationResponse | null | unde
     op.operationType === 'Exit' &&
     op.status === 'Completed' &&
     op.ticketExited &&
-    op.archived
+    op.archived &&
+    (op.completionMode === 'Software' || (op.isAcknowledged && op.ackStatusCode === 0))
   );
 }
 
@@ -263,18 +270,61 @@ export function isCompletedEntryOperation(op: GateOperationResponse | null | und
 export function shouldAcceptIncomingOperationState(
   existing: GateOperationResponse | undefined,
   incoming: GateOperationResponse,
-  isAuthoritativeRest: boolean = false,
+  _isAuthoritativeRest: boolean = false,
 ): boolean {
   if (!existing) return true;
-  if (isAuthoritativeRest) return true;
-  if (existing.operationId !== incoming.operationId) return true;
-
-  const existingRank = STATUS_PROGRESSION_RANK[existing.status] ?? 0;
-  const incomingRank = STATUS_PROGRESSION_RANK[incoming.status] ?? 0;
-
-  if (existing.status === 'Completed' && incoming.status !== 'Completed') {
+  if (
+    existing.operationId !== incoming.operationId ||
+    existing.gateId !== incoming.gateId ||
+    existing.operationType !== incoming.operationType ||
+    existing.controllerId !== incoming.controllerId ||
+    existing.completionMode !== incoming.completionMode ||
+    existing.commandId !== incoming.commandId ||
+    existing.source !== incoming.source ||
+    existing.captureId !== incoming.captureId ||
+    existing.entryRequestId !== incoming.entryRequestId ||
+    (existing.ticketId !== incoming.ticketId &&
+      !(existing.operationType === 'Entry' && !existing.ticketId))
+  ) {
     return false;
   }
+  if (existing.status === incoming.status) {
+    return (
+      (existing.requiresReconciliation && !incoming.requiresReconciliation) ||
+      (existing.status === 'Acknowledged' && !existing.retryAllowed && incoming.retryAllowed)
+    );
+  }
+  if (isTerminalGateOperationStatus(existing.status)) return false;
+  if (existing.status === 'Acknowledged') return incoming.status === 'Completed';
+  return STATUS_PROGRESSION_RANK[incoming.status] > STATUS_PROGRESSION_RANK[existing.status];
+}
 
-  return incomingRank >= existingRank;
+export function validUuid(raw: unknown): raw is string {
+  return (
+    typeof raw === 'string' &&
+    /^(?!0{8}-0{4}-0{4}-0{4}-0{12}$)[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(raw)
+  );
+}
+
+export function validExitOperation(op: GateOperationResponse): boolean {
+  return (
+    op.operationType === 'Exit' &&
+    validUuid(op.operationId) &&
+    validUuid(op.ticketId) &&
+    !!op.gateId &&
+    /^\d+$/.test(op.commandId) &&
+    Number.isFinite(Date.parse(op.createdAtUtc)) &&
+    Object.hasOwn(STATUS_PROGRESSION_RANK, op.status) &&
+    (op.source == null || ['Human', 'MqttQr', 'Lpr'].includes(op.source)) &&
+    (op.source === 'Lpr'
+      ? op.captureId?.toLowerCase() === op.operationId.toLowerCase() &&
+        op.completionMode === 'Hardware'
+      : !op.captureId) &&
+    (op.status !== 'Completed' || isCompletedExitOperation(op))
+  );
+}
+
+export function newerOperation(a: GateOperationResponse, b: GateOperationResponse): boolean {
+  const delta = Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc);
+  return delta ? delta > 0 : BigInt(a.commandId || '0') > BigInt(b.commandId || '0');
 }

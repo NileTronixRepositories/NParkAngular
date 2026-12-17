@@ -1,3 +1,4 @@
+import { Configurationervices } from '../../Services/configuration/configurationervices';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -87,7 +88,7 @@ describe('Finance V2 Exit Customer Payments, Base Payment Recovery & Sanction In
             getGateConnectionInfo: () =>
               of({
                 gateId: activeGateId,
-                controlIp: '2',
+                controlIp: '2', gateType:2, lprAutomationMode:'Backend', enableExitGateMqtt:true,
                 hasQrPrinterName: false,
                 hasReceiptPrinterName: false,
                 onvifCameraSetting: null,
@@ -96,10 +97,12 @@ describe('Finance V2 Exit Customer Payments, Base Payment Recovery & Sanction In
           },
         },
         GatePeripheralFacade,
+        {provide: Configurationervices, useValue:{getOperationalConfiguration:()=>of({gateId:activeGateId,priceType:1})}},
         {
           provide: AuthService,
           useValue: {
-            token: 'cashier-jwt',
+            token: 'cashier-jwt', activeToken: () => 'cashier-jwt', sessionChanged$:new Subject(),
+            exitSession:()=>({userId:activeUserId,gateId:activeGateId,sessionId:'login',occupancyId:'grant',canRead:true}),
             isSupervisor: false,
             isLoggedIn: () => true,
             get userId() {
@@ -127,6 +130,7 @@ describe('Finance V2 Exit Customer Payments, Base Payment Recovery & Sanction In
           useValue: {
             start: () => Promise.resolve(),
             stop: () => Promise.resolve(),
+            state:()=> 'Connected', gateBalanceChanged$:new Subject(),activeTicketsChanged$:new Subject(),ticketAdded$:new Subject(),
             ticketExited$: new Subject().asObservable(),
             reconnected$: new Subject().asObservable(),
           },
@@ -146,6 +150,7 @@ describe('Finance V2 Exit Customer Payments, Base Payment Recovery & Sanction In
           useValue: {
             start: () => Promise.resolve(),
             stop: () => Promise.resolve(),
+            state:()=> 'Connected', exitProcessed$:new Subject(),reconnected$:new Subject(),
             vehicleDetected$: new Subject().asObservable(),
             mqttCaptureDetected$: new Subject().asObservable(),
           },
@@ -224,10 +229,11 @@ describe('Finance V2 Exit Customer Payments, Base Payment Recovery & Sanction In
     );
     ticketsSvcSpy.calculateTicketSalary.and.returnValue(of(component.salarySummary));
 
-    component.collectCashier();
+    ticketsSvcSpy.validateExitByText.and.returnValue(of({ticketId:'ticket-100',requiresBasePayment:true,isValidForExit:false} as any));
+    component.onValidateExitByText('QR100');
+    component.onCollectAndExitValidatedTicket('ticket-100');
 
     expect(ticketsSvcSpy.collectCashierV2).toHaveBeenCalledOnceWith('ticket-100', 30, true);
-    expect(component.cashierConfirming).toBeFalse();
     expect(component.basePaymentInFlight).toBeFalse();
     // Refreshed authoritative quote on BaseQuoteChanged
     expect(ticketsSvcSpy.calculateTicketSalary).toHaveBeenCalled();
@@ -253,6 +259,9 @@ describe('Finance V2 Exit Customer Payments, Base Payment Recovery & Sanction In
       isCollectByCashier: false,
     };
 
+    ticketsSvcSpy.calculateTicketSalary.and.returnValue(of(component.salarySummary));
+    ticketsSvcSpy.validateExitByText.and.returnValue(of({ticketId:'ticket-rec-1',requiresBasePayment:true,isValidForExit:false} as any));
+    component.onValidateExitByText('QR101');
     // Simulate lost HTTP response (status 0)
     ticketsSvcSpy.collectCashierV2.and.returnValue(throwError(() => ({ status: 0 })));
     component.onCollectAndExitValidatedTicket('ticket-rec-1');
@@ -340,6 +349,7 @@ describe('Finance V2 Exit Customer Payments, Base Payment Recovery & Sanction In
       existingOperationId: null,
       failureReasons: [],
     };
+    component.textValidationResult = {ticketId:'ticket-overnight-1',eligibility:component.currentExitEligibility} as any;
     component.selectedSanctionIds = ['s-1'];
 
     // Lost network response on first attempt
@@ -390,11 +400,80 @@ describe('Finance V2 Exit Customer Payments, Base Payment Recovery & Sanction In
     expect(component.isExceedRegistered).toBeTrue();
   });
 
-  it('opens Finance V2 settlement modal by default on onCollectClick without invoking legacy collect-all endpoints', () => {
-    expect(component.useFinanceV2Settlement).toBeTrue();
-    component.onCollectClick();
+  it('opens Finance V2 settlement modal from exit balance without invoking legacy collect-all endpoints', () => {
+    component.openFinanceV2SettlementModal();
     expect(component.showFinanceV2SettlementModal).toBeTrue();
     expect(ticketsSvcSpy.collectDailyTickets).not.toHaveBeenCalled();
     expect(exceedSvcSpy.collectExceedTransactions).not.toHaveBeenCalled();
+  });
+
+  for (const invalid of [{paymentStatus:undefined},{ticketExceedTransactionId:''},{gateId:'other'},
+    {userCollectId:'other'}, {exceedAmount:26}, {validExitDate:'2026-02-31'}, {sanctionIds:['s-2']},
+    {paymentConfirmedAtUtc:'yesterday'}]) {
+    it('retains exact sanction request without printing on malformed 200 '+JSON.stringify(invalid),()=>{
+      const print = spyOn(TestBed.inject(LocalPrintService),'printHtml');
+      component.selectedTicketForExceed = {id:'ticket'} as any;
+      component.textValidationResult = {ticketId:'ticket',validExitDate:'2026-12-15'} as any;
+      component.selectedSanctionIds=['s-1'];
+      exceedSvcSpy.create.and.returnValue(of({
+        ticketId:'ticket',paymentStatus:'Confirmed',ticketExceedTransactionId:'tx',gateId:activeGateId,
+        userCollectId:activeUserId,exceedAmount:25, validExitDate:'2026-12-16',sanctionIds:['s-1'],
+        paymentConfirmedAtUtc:'2026-12-16T07:00:00Z', ...invalid,
+      } as any));
+      component.submitExceedForValidatedTicket();
+      component.submitExceedForValidatedTicket();
+      expect(exceedSvcSpy.create).toHaveBeenCalledTimes(1);
+      expect(component.pendingSanctionRecovery?.status).toBe('OutcomeUnknown');
+      expect(component.isExceedRegistered).toBeFalse();
+      expect(print).not.toHaveBeenCalled();
+      expect(ticketsSvcSpy.addExitTicket).not.toHaveBeenCalled();
+    });
+  }
+
+  it('preserves confirmed sanction payment when printing fails without re-charging', () => {
+    const printSpy = spyOn(TestBed.inject(LocalPrintService), 'printHtml').and.returnValue(
+      throwError(() => new Error('Printer offline')),
+    );
+    component.gateConnectionInfo = {
+      ...(component.gateConnectionInfo as any),
+      hasReceiptPrinterName: true,
+      receiptPrinterName: 'Thermal-1',
+    };
+    component.selectedTicketForExceed = { id: 'ticket-print-1' } as any;
+    component.textValidationResult = {
+      ticketId: 'ticket-print-1',
+      validExitDate: '2026-12-15',
+    } as any;
+    component.selectedSanctionIds = ['s-1'];
+
+    exceedSvcSpy.create.and.returnValue(
+      of({
+        ticketExceedTransactionId: 'tx-print-fail-1',
+        ticketId: 'ticket-print-1',
+        exceedAmount: 25,
+        exceedPrice: 25,
+        ticketPrice: 20,
+        totalPriceAfterExceed: 45,
+        paidAmount: 45,
+        outstandingAmount: 0,
+        validExitDate: '2026-12-16',
+        gateId: activeGateId,
+        userCollectId: activeUserId,
+        superVisorCollectorId: null,
+        sanctionIds: ['s-1'],
+        paymentStatus: 'Confirmed',
+        paymentConfirmedAtUtc: '2026-12-16T07:00:00Z',
+        createdAt: '2026-12-16T09:00:00',
+        qrCode: null,
+        ticketInfo: 'T-1',
+      }),
+    );
+
+    component.submitExceedForValidatedTicket();
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    expect(exceedSvcSpy.create).toHaveBeenCalledTimes(1);
+    expect(component.isExceedRegistered).toBeTrue();
+    expect(component.pendingSanctionRecovery).toBeNull();
+    expect(component.ticketExceedTransaction?.ticketExceedTransactionId).toBe('tx-print-fail-1');
   });
 });

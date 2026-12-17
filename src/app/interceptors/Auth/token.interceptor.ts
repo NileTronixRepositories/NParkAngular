@@ -20,7 +20,9 @@ export const tokenInterceptor: HttpInterceptorFn = (req, next) => {
   const authReq = req.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
   const response = next(authReq).pipe(
     catchError((error) => {
-      if (error.status !== 401) return throwError(() => error);
+      const deniedGate = error.status === 403 && auth.role !== 'Admin' &&
+        /^(gate\/[^/]+\/connection-info|parkingconfiguration\/operational|ticket\/ticketsinsideparkv2|finance\/gate-outstanding-balance|gate\/operations(?:\/[^/]+)?)$/.test(path);
+      if (error.status !== 401 && !deniedGate) return throwError(() => error);
       auth.expireSession(token);
       return EMPTY;
     }),

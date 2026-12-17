@@ -77,6 +77,7 @@ describe('TicketComponent camera entry', () => {
     detect();
     http.expectNone((r) => r.url.endsWith('/ParkingMemberships/IsMemberShip'));
     http.expectOne((r) => r.url.endsWith('/Gate/gate-1/connection-info')).flush({
+      gateId: 'gate-1', gateType: 1,
       lprIp: '127.0.0.1',
       hasScanner: false,
     });
@@ -189,6 +190,7 @@ describe('TicketComponent camera entry', () => {
       { status: 503, statusText: 'Unavailable' });
     http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
     http.expectOne((r) => r.url.endsWith('/Gate/gate-1/connection-info')).flush({
+      gateId: 'gate-1', gateType: 1,
       lprIp: null,
       hasScanner: false,
     });

@@ -53,7 +53,6 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
   @Input() refreshNonce = 0;
   @Input() pendingSanctionRecovery: PendingSanctionRecoveryRecord | null = null;
   @Input() canExitSelectedTicket = false;
-  @Input() isSupervisor = false;
 
   @Output() ticketSelected = new EventEmitter<SearchTicketResponse>();
   @Output() toggleSanction = new EventEmitter<string>();
@@ -75,7 +74,10 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
   }
 
   get selectedSanctionsTotal(): number {
-    return this.selectedSanctions.reduce((total, sanction) => total + Number(sanction.amount || 0), 0);
+    return this.selectedSanctions.reduce(
+      (total, sanction) => total + Number(sanction.amount || 0),
+      0,
+    );
   }
 
   get disableRegisterExceed(): boolean {
@@ -88,27 +90,13 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
     );
   }
 
-  get showingDateLabel(): string | null {
-    return this.startDate ? `Showing tickets from ${this.startDate} until today` : null;
-  }
-
   get canExit(): boolean {
     return (
-      !this.isSupervisor &&
       !!this.selectedTicket &&
       this.isExceedRegistered &&
       this.canExitSelectedTicket &&
       !this.exitLoading
     );
-  }
-
-  isOverdueTicket(ticket: SearchTicketResponse): boolean {
-    if (!ticket?.startDate) return false;
-    const parsed = new Date(ticket.startDate);
-    if (Number.isNaN(parsed.getTime())) return false;
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    return parsed.getTime() < todayStart.getTime();
   }
 
   get summaryCreatedAt(): string | null {
@@ -246,13 +234,18 @@ export class ExitSanctionsBlockComponent implements OnInit, OnChanges, OnDestroy
   }
 
   private normalizeTicketReadText(value: string): string {
-    let text = String(value ?? '').replace(/[\r\n]+/g, '').trim();
+    let text = String(value ?? '')
+      .replace(/[\r\n]+/g, '')
+      .trim();
 
     if (text.startsWith('=')) {
       text = text.slice(1).trim();
     }
 
-    text = text.replace(/^[\s"'`“”«»]+/, '').replace(/[\s"'`“”«»]+$/, '').trim();
+    text = text
+      .replace(/^[\s"'`“”«»]+/, '')
+      .replace(/[\s"'`“”«»]+$/, '')
+      .trim();
 
     let changed = true;
     while (changed && text.length >= 2) {

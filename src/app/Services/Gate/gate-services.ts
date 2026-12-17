@@ -13,7 +13,12 @@ import {
 
 export type { GateOperationResponse, OpenGateRequest };
 
+export type LprAutomationMode = 'Backend' | 'Frontend';
+
 export interface GateConnectionInfo {
+  gateType?: 1 | 2;
+  lprAutomationMode?: LprAutomationMode;
+  enableExitGateMqtt?: boolean;
   gateId: string;
   pcIp?: string;
   lprIp?: string;
@@ -48,8 +53,15 @@ export class GateServices {
           const onvif =
             res?.onvifCameraSetting ?? res?.OnvifCameraSetting ?? res?.ONVIFCameraSetting ?? null;
 
+          const id = res?.gateId ?? res?.GateId;
+          if (typeof id !== 'string' || !id || id.toLowerCase() !== String(gateId).toLowerCase()) {
+            throw new Error('Invalid gate identity');
+          }
           return {
-            gateId: res?.gateId ?? res?.GateId ?? String(gateId),
+            gateId: id,
+            gateType: res.gateType ?? res.GateType,
+            lprAutomationMode: res.lprAutomationMode ?? res.LprAutomationMode,
+            enableExitGateMqtt: res.enableExitGateMqtt ?? res.EnableExitGateMqtt,
             pcIp: res?.pcIp ?? res?.PcIp ?? res?.PCIP,
             lprIp: res?.lprIp ?? res?.LprIp ?? res?.LPRIP,
             controlIp:

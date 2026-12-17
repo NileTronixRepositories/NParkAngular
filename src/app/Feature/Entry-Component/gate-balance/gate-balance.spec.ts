@@ -93,6 +93,13 @@ describe('Gate outstanding balance', () => {
     http.verify();
   });
 
+  it('preserves entrance totals when the server includes V2 category fields', () => {
+    request().flush({ ...summary, baseAmount: 5000, baseCount: 26, sanctionAmount: 0, sanctionCount: 0 });
+    fixture.detectChanges();
+    expect(panel.balance?.totalOutstandingAmount).toBe(5000);
+    expect(fixture.nativeElement.textContent).toContain('5,000.00');
+  });
+
   it('keeps server totals while filtering, shows previous dates, pending review and unknown owners', () => {
     request().flush(summary);
     fixture.detectChanges();

@@ -342,7 +342,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 70,
       transactionCount: 2,
-      items: [],
+      items: [rowA,rowB],
       unavailable: [],
       alreadySettled: [],
     };
@@ -375,7 +375,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 30,
       transactionCount: 1,
-      items: [],
+      items: [rowA],
       unavailable: [],
       alreadySettled: [],
     });
@@ -440,7 +440,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 55,
       transactionCount: 2,
-      items: [],
+      items: [rowA,rowB],
       unavailable: [],
       alreadySettled: [],
     });
@@ -555,7 +555,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 30,
       transactionCount: 1,
-      items: [],
+      items: [rowA],
       unavailable: [],
       alreadySettled: [],
     });
@@ -697,7 +697,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 20,
       transactionCount: 1,
-      items: [],
+      items: [row1],
       unavailable: [],
       alreadySettled: [],
     });
@@ -792,7 +792,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 130,
       transactionCount: 2,
-      items: [],
+      items: [row1,row2],
       unavailable: [],
       alreadySettled: [],
     });
@@ -875,7 +875,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 25,
       transactionCount: 1,
-      items: [],
+      items: [row1],
       unavailable: [],
       alreadySettled: [],
     });

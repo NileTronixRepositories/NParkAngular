@@ -82,6 +82,13 @@ export const authGuard: CanActivateFn = (route, state) => {
     return false;
   }
 
+  if (route.data?.['mode'] === 'exit') {
+    const session = auth.exitSession();
+    if (!session) return router.createUrlTree(['/gate-selection']);
+    if (!session.canRead) return router.createUrlTree(['/finance/settlement']);
+  }
+  if (route.data?.['mode'] === 'entry' && auth.hasGateScope() &&
+      auth.getGateData()?.gateType !== 1) return router.createUrlTree(['/gate-selection']);
   return true;
 };
 

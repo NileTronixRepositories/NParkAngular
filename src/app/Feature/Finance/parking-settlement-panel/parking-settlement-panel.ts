@@ -276,12 +276,46 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     );
   }
 
+  private matchesSelection(
+    record: ParkingSettlementPreview | ParkingSettlementReceipt,
+    employeeId: string | null,
+    items: FinancePaymentKey[],
+  ): boolean {
+    const keys = new Set(
+      items.map((item) => makePaymentItemKey(item.category, item.sourceRecordId)),
+    );
+    return (
+      !!employeeId &&
+      Array.isArray(record.items) &&
+      record.employeeUserId?.toLowerCase() === employeeId.toLowerCase() &&
+      record.gateId?.toLowerCase() === this.effectiveGateId().toLowerCase() &&
+      items.length > 0 &&
+      items.length <= MAX_PARKING_SETTLEMENT_ITEMS &&
+      record.transactionCount === items.length &&
+      record.items.length === items.length &&
+      record.items.every((item) =>
+        keys.delete(makePaymentItemKey(item.category, item.sourceRecordId)),
+      ) &&
+      isPositiveMoney(record.totalAmount) &&
+      sumMoneyAmounts(record.items.map((item) => item.amount)) === record.totalAmount
+    );
+  }
+
   get canConfirmPreview(): boolean {
     const preview = this.previewResult();
     return (
       !!preview &&
       preview.eligible &&
-      isPositiveMoney(preview.totalAmount) &&
+      !preview.unavailable.length &&
+      !preview.alreadySettled.length &&
+      this.matchesSelection(preview, this.selectedEmployeeId(), this.selectedKeysList()) &&
+      preview.items.every(
+        (item) =>
+          !item.ambiguous &&
+          !item.settled &&
+          item.gateId === preview.gateId &&
+          item.employeeUserId === preview.employeeUserId,
+      ) &&
       this.physicalHandoverConfirmed() &&
       !this.submittingSettlement() &&
       !this.pendingRecovery()
@@ -304,11 +338,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (
-      changes['supervisorToken'] ||
-      changes['supervisorUserId'] ||
-      changes['gateId']
-    ) {
+    if (changes['supervisorToken'] || changes['supervisorUserId'] || changes['gateId']) {
       if (
         !changes['supervisorToken']?.firstChange ||
         !changes['supervisorUserId']?.firstChange ||
@@ -678,9 +708,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
         this.toast.warn(this.t('maxSelectionWarning'));
         break;
       }
-      if (
-        !isPaymentSelectableForParkingSettlement(row, targetEmployee, targetGate || null)
-      ) {
+      if (!isPaymentSelectableForParkingSettlement(row, targetEmployee, targetGate || null)) {
         continue;
       }
       if (!targetEmployee) {
@@ -772,7 +800,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
             return;
           }
           this.previewResult.set(preview);
-          this.operationState.set(preview.eligible ? 'AwaitingConfirmation' : 'DefinitivelyRejected');
+          this.operationState.set(
+            preview.eligible ? 'AwaitingConfirmation' : 'DefinitivelyRejected',
+          );
         },
         error: (err) => {
           if (reqSeq !== this.previewRequestSeq || ctxVer !== this.activeContextVersion) {
@@ -802,7 +832,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     if (!this.canConfirmPreview || !preview) return;
 
     const supervisorUserId = this.effectiveSupervisorUserId();
-    const gateId = preview.gateId || this.effectiveGateId();
+    const gateId = this.effectiveGateId();
     const items = this.selectedKeysList();
 
     if (!supervisorUserId || !gateId || !items.length) {
@@ -863,45 +893,69 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
         }),
       )
       .subscribe({
-        next: (receipt) => {
-          this.recoverySvc.clearPendingSettlement(
-            { actorId: supervisorUserId, gateId },
-            payload.requestId,
-          );
-          if (ctxVer !== this.activeContextVersion) return;
-
-          this.pendingRecovery.set(null);
-          this.activeConfirmationRequestId = null;
-          this.showPreviewModal.set(false);
-          this.physicalHandoverConfirmed.set(false);
-          this.previewResult.set(null);
-          this.selectedKeysMap.set(new Map());
-          this.selectedEmployeeId.set(null);
-          this.selectedEmployeeGateId.set(null);
-          this.confirmedReceipt.set(receipt);
-          this.showReceiptModal.set(true);
-          this.operationState.set('Confirmed');
-          if (this.gateQuickMode) {
-            this.stepChanged.emit('receipt');
-          }
-
-          this.toast.success(this.t('receiptTitle'));
-          this.receiptConfirmed.emit(receipt);
-          this.autoPrintConfirmedReceipt(receipt);
-
-          // Refresh authoritative balances and history
-          this.loadEmployees();
-          if (!this.gateQuickMode) {
-            this.loadUnsettled();
-            if (this.canSubmitParkingSettlement) {
-              this.loadHistory();
-            }
-          }
-        },
+        next: (receipt) => this.acceptReceipt(receipt, payload, supervisorUserId, gateId, ctxVer),
         error: (err) => {
           this.handleSettlementConfirmationError(err, payload, supervisorUserId, gateId, ctxVer);
         },
       });
+  }
+
+  private acceptReceipt(
+    receipt: ParkingSettlementReceipt,
+    request: ParkingSettlementConfirmation,
+    supervisorUserId: string,
+    gateId: string,
+    ctxVer: number,
+  ): void {
+    if (ctxVer !== this.activeContextVersion) return;
+    if (
+      !receipt?.settlementId ||
+      !receipt.supervisorUserId ||
+      receipt.requestId !== request.requestId ||
+      receipt.supervisorUserId.toLowerCase() !== supervisorUserId.toLowerCase() ||
+      receipt.totalAmount !== request.expectedTotalAmount ||
+      !this.matchesSelection(receipt, request.employeeUserId, request.items)
+    ) {
+      this.handleSettlementConfirmationError(
+        { status: 200 },
+        request,
+        supervisorUserId,
+        gateId,
+        ctxVer,
+      );
+      return;
+    }
+    this.recoverySvc.clearPendingSettlement(
+      { actorId: supervisorUserId, gateId },
+      request.requestId,
+    );
+    this.pendingRecovery.set(null);
+    this.activeConfirmationRequestId = null;
+    this.showPreviewModal.set(false);
+    this.physicalHandoverConfirmed.set(false);
+    this.previewResult.set(null);
+    this.selectedKeysMap.set(new Map());
+    this.selectedEmployeeId.set(null);
+    this.selectedEmployeeGateId.set(null);
+    this.confirmedReceipt.set(receipt);
+    this.showReceiptModal.set(true);
+    this.operationState.set('Confirmed');
+    if (this.gateQuickMode) {
+      this.stepChanged.emit('receipt');
+    }
+
+    this.toast.success(this.t('receiptTitle'));
+    this.receiptConfirmed.emit(receipt);
+    this.autoPrintConfirmedReceipt(receipt);
+
+    // Refresh authoritative balances and history
+    this.loadEmployees();
+    if (!this.gateQuickMode) {
+      this.loadUnsettled();
+      if (this.canSubmitParkingSettlement) {
+        this.loadHistory();
+      }
+    }
   }
 
   private handleSettlementConfirmationError(
@@ -931,9 +985,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
       });
       if (ctxVer === this.activeContextVersion) {
         this.pendingRecovery.set(
-          this.recoverySvc.getPendingSettlementsForScope({ actorId: supervisorUserId, gateId }).find(
-            (r) => r.requestId === payload.requestId,
-          ) ?? null,
+          this.recoverySvc
+            .getPendingSettlementsForScope({ actorId: supervisorUserId, gateId })
+            .find((r) => r.requestId === payload.requestId) ?? null,
         );
         this.showPreviewModal.set(false);
         this.operationState.set('OutcomeUnknown');
@@ -959,9 +1013,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
       });
       if (ctxVer === this.activeContextVersion) {
         this.pendingRecovery.set(
-          this.recoverySvc.getPendingSettlementsForScope({ actorId: supervisorUserId, gateId }).find(
-            (r) => r.requestId === payload.requestId,
-          ) ?? null,
+          this.recoverySvc
+            .getPendingSettlementsForScope({ actorId: supervisorUserId, gateId })
+            .find((r) => r.requestId === payload.requestId) ?? null,
         );
         this.showPreviewModal.set(false);
         this.operationState.set('OutcomeUnknown');
@@ -1009,7 +1063,12 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
     const supervisorUserId = this.effectiveSupervisorUserId();
     const gateId = this.effectiveGateId();
-    if (!supervisorUserId || !gateId) {
+    if (
+      !supervisorUserId ||
+      !gateId ||
+      supervisorUserId.toLowerCase() !== pending.supervisorUserId.toLowerCase() ||
+      gateId.toLowerCase() !== pending.gateId.toLowerCase()
+    ) {
       this.reauthRequired.emit();
       return;
     }
@@ -1028,32 +1087,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
         }),
       )
       .subscribe({
-        next: (receipt) => {
-          this.recoverySvc.clearPendingSettlement(
-            { actorId: supervisorUserId, gateId },
-            pending.requestId,
-          );
-          if (ctxVer !== this.activeContextVersion) return;
-
-          this.pendingRecovery.set(null);
-          this.selectedKeysMap.set(new Map());
-          this.selectedEmployeeId.set(null);
-          this.selectedEmployeeGateId.set(null);
-          this.confirmedReceipt.set(receipt);
-          this.showReceiptModal.set(true);
-          this.operationState.set('Confirmed');
-          if (this.gateQuickMode) {
-            this.stepChanged.emit('receipt');
-          }
-          this.toast.success(this.t('receiptTitle'));
-          this.receiptConfirmed.emit(receipt);
-          this.autoPrintConfirmedReceipt(receipt);
-          this.loadEmployees();
-          if (!this.gateQuickMode) {
-            this.loadUnsettled();
-            this.loadHistory();
-          }
-        },
+        next: (receipt) => this.acceptReceipt(receipt, pending, supervisorUserId, gateId, ctxVer),
         error: (err) => {
           if (ctxVer !== this.activeContextVersion) return;
           const status = Number(err?.status ?? 0);
@@ -1128,7 +1162,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
   private autoPrintConfirmedReceipt(receipt: ParkingSettlementReceipt): void {
     if (!this.autoPrintReceipt) return;
-    const key = String(receipt.settlementId ?? '').trim().toLowerCase();
+    const key = String(receipt.settlementId ?? '')
+      .trim()
+      .toLowerCase();
     if (key && this.autoPrintedSettlementIds.has(key)) return;
     if (key) {
       this.autoPrintedSettlementIds.add(key);
