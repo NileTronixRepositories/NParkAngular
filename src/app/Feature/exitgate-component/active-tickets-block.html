@@ -1,0 +1,129 @@
+<section class="card p-3 shadow-sm" data-scanner-focus-stop="true" [attr.aria-busy]="loading()">
+  <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+    <h2 class="h6 fw-bold mb-0 me-auto">
+      {{ 'v2Tickets' | t }}
+      <span class="badge text-bg-primary">{{ result()?.totalItems ?? '—' }}</span>
+    </h2>
+    <label
+      ><span class="visually-hidden">{{ 'v2Search' | t }}</span>
+      <input
+        #query
+        class="form-control form-control-sm"
+        type="search"
+        maxlength="200"
+        [placeholder]="'v2Search' | t"
+        [value]="search"
+        (input)="filter(query.value)"
+      />
+    </label>
+    <button type="button" class="btn btn-link btn-sm" [disabled]="!search" (click)="filter('')">
+      {{ 'v2Clear' | t }}
+    </button>
+    <button
+      type="button"
+      class="btn btn-outline-secondary btn-sm"
+      (click)="reload()"
+      [disabled]="loading()"
+    >
+      {{ 'v2Refresh' | t }}
+    </button>
+  </div>
+  <div role="status">
+    @if (loading()) {
+      {{ 'v2Loading' | t }}
+    }
+    @if (failed()) {
+      <span class="text-danger">{{ (result() ? 'v2Stale' : 'v2Error') | t }}</span>
+    }
+  </div>
+  @if (result(); as data) {
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <thead>
+          <tr>
+            @for (
+              key of [
+                'v2Identity',
+                'v2Vehicle',
+                'v2Entry',
+                'startDate',
+                'v2Validity',
+                'v2Base',
+                'v2PaidSanctions',
+              ];
+              track key
+            ) {
+              <th scope="col">{{ key | t }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of data.data; track row.ticketId) {
+            <tr>
+              <td>
+                <button
+                  type="button"
+                  class="btn btn-link btn-sm p-0"
+                  [attr.aria-expanded]="selected === row.ticketId"
+                  (click)="selected = selected === row.ticketId ? null : row.ticketId"
+                >
+                  {{ row.ticketNumber }} · {{ 'v2Details' | t }}
+                </button>
+                <div>{{ (row.isSubscriber ? 'v2Member' : 'v2Visitor') | t }}</div>
+              </td>
+              <td>
+                <bdi>{{ row.vehicleNumber || '—' }}</bdi
+                ><br /><bdi>{{ row.cardNumber || '—' }}</bdi>
+              </td>
+              <td>{{ row.entryGateNumber }}</td>
+              <td dir="ltr">{{ row.startDate.replace('T', ' ') }}</td>
+              <td dir="ltr">{{ row.validExitDate }}</td>
+              <td>
+                {{
+                  row.basePriceCalculated ? (row.basePrice | number: '1.2-2') : ('v2Unknown' | t)
+                }}
+                <div>{{ 'v2' + row.basePaymentStatus | t }}</div>
+              </td>
+              <td>
+                {{ row.paidSanctionAmount | number: '1.2-2' }} /
+                {{ row.sanctionAmount | number: '1.2-2' }}
+              </td>
+            </tr>
+            @if (selected === row.ticketId) {
+              <tr>
+                <td colspan="7" class="table-light text-break">
+                  <app-active-ticket-details [ticket]="row" />
+                </td>
+              </tr>
+            }
+          } @empty {
+            <tr>
+              <td colspan="7">{{ 'v2Empty' | t }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (data.totalPages > 1) {
+      <nav class="d-flex align-items-center justify-content-end gap-2 mt-2">
+        <button
+          type="button"
+          class="btn btn-outline-secondary btn-sm"
+          [disabled]="loading() || !data.hasPreviousPage"
+          (click)="go(page - 1)"
+        >
+          {{ 'v2Previous' | t }}
+        </button>
+        <span dir="ltr">{{ data.currentPage }} / {{ data.totalPages }}</span>
+        <button
+          type="button"
+          class="btn btn-outline-secondary btn-sm"
+          [disabled]="loading() || !data.hasNextPage"
+          (click)="go(page + 1)"
+        >
+          {{ 'v2Next' | t }}
+        </button>
+      </nav>
+    }
+  }
+</section>

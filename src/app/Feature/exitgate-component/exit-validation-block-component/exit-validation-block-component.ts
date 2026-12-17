@@ -19,18 +19,18 @@ import {
   ExitEligibility,
   ExitEligibilityFailure,
   ValidateExitByTextResponse,
-  ValidateExitByVehicleNumberResponse,
 } from '../../../Domain/tickets/tickets.model';
 import {
   GateOperationResponse,
   PendingExitRequest,
+  isCompletedExitOperation,
 } from '../../../Domain/Gate/gate-operation.models';
 import {
   BasePaymentReceipt,
   BasePaymentRecoveryRecord,
 } from '../../../Domain/finance/finance.models';
 import { TranslatePipePipe } from '../../../Services/i18n/translate-pipe-pipe';
-import { I18N_DICT, I18nDict } from '../../../Services/i18n/i18n.tokens';
+import { I18N_DICT } from '../../../Services/i18n/i18n.tokens';
 import { LanguageService } from '../../../Services/i18n/language-service';
 
 @Component({
@@ -38,17 +38,13 @@ import { LanguageService } from '../../../Services/i18n/language-service';
   standalone: true,
   imports: [CommonModule, FormsModule, TranslatePipePipe],
   templateUrl: './exit-validation-block-component.html',
-  styleUrls: ['./exit-validation-block-component.css']
+  styleUrls: ['./exit-validation-block-component.css'],
 })
 export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, OnDestroy {
-  @Input() detectedVehicleNumber: string = '';
-  @Input() lprListening: boolean = false;
-  @Input() lprError: string | null = null;
   @Input() vehicleValidationLoading: boolean = false;
   @Input() textValidationLoading: boolean = false;
   @Input() openGateLoading: boolean = false;
   @Input() gateConnectionReady: boolean = false;
-  @Input() vehicleResult: ValidateExitByVehicleNumberResponse | null = null;
   @Input() textResult: ValidateExitByTextResponse | null = null;
   @Input() validationMessage: string | null = null;
   @Input() validationError: string | null = null;
@@ -65,12 +61,10 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   @Input() pendingExitRequest: PendingExitRequest | null = null;
   @Input() exitSubmissionUncertain: boolean = false;
   @Input() exitRequestConflict: boolean = false;
-  @Input() isSupervisor: boolean = false;
   @Input() pendingBasePaymentAttempt: BasePaymentRecoveryRecord | null = null;
   @Input() verifyingBasePayment: boolean = false;
   @Input() verifiedBasePaymentReceipt: BasePaymentReceipt | null = null;
   @Input() basePaymentRecoveryError: string | null = null;
-  @Input() reconcilingOperation: boolean = false;
 
   @Output() validateText = new EventEmitter<string>();
   @Output() confirmExit = new EventEmitter<string>();
@@ -79,7 +73,6 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   @Output() retryOperation = new EventEmitter<string>();
   @Output() retryArchive = new EventEmitter<string>();
   @Output() refreshOperation = new EventEmitter<string>();
-  @Output() reconcileOperation = new EventEmitter<{ operationId: string; evidence: string }>();
   @Output() replayPendingExit = new EventEmitter<void>();
   @Output() checkPendingExitStatus = new EventEmitter<void>();
 
@@ -88,20 +81,14 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   manualText = '';
   submittedText = '';
   textFieldError: string | null = null;
-  reconcileEvidence = '';
   private lastSubmittedText = '';
   private autoSubmitTimer?: ReturnType<typeof setTimeout>;
   private suppressScannerFocusUntil = 0;
   private readonly scannerFocusStopSelector = '[data-scanner-focus-stop="true"]';
   private readonly lang = inject(LanguageService);
   private readonly dict = inject(I18N_DICT);
-  private readonly localFallback: Record<string, string> = {
-    listening: 'Listening',
-    waiting_lpr_vehicle: 'Waiting for LPR vehicle...',
-  };
-
   t(key: string): string {
-    return this.lang.translate(this.dict as any, key, this.localFallback[key]);
+    return this.lang.translate(this.dict, key);
   }
 
   onValidateText(): void {
@@ -152,7 +139,7 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   }
 
   get anyResult(): any {
-    return this.vehicleResult || this.textResult;
+    return this.textResult;
   }
 
   get localizedMatchType(): string {
@@ -206,11 +193,11 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   }
 
   get isTextDisabled(): boolean {
-    return false;
+    return !this.gateConnectionReady || this.collectingAndExiting || this.verifyingBasePayment;
   }
 
   get isTextSubmitDisabled(): boolean {
-    return this.isTextDisabled || !this.gateConnectionReady || !this.manualText.trim();
+    return this.isTextDisabled || !this.manualText.trim();
   }
 
   get isValid(): boolean {
@@ -221,8 +208,16 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
     return !this.isValid && this.awaitingCollection;
   }
 
+  get matchingOperation(): boolean {
+    return (
+      !!this.activeOperation?.ticketId &&
+      !!this.anyResult?.ticketId &&
+      this.activeOperation.ticketId.toLowerCase() === String(this.anyResult.ticketId).toLowerCase()
+    );
+  }
+
   get isExitCompletedState(): boolean {
-    return this.activeOperation?.status === 'Completed';
+    return this.matchingOperation && isCompletedExitOperation(this.activeOperation);
   }
 
   get hasResult(): boolean {
@@ -315,12 +310,13 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
 
     switch (op.status) {
       case 'Pending':
+        return 'v2Pending';
       case 'Published':
         return isSoftware ? 'waiting_gate_confirmation' : 'waiting_gate_confirmation_hardware';
       case 'Acknowledged':
         return 'completing_ticket_archive';
       case 'Completed':
-        return 'exit_completed';
+        return isSoftware ? 'v2Logical' : 'exit_completed';
       case 'Failed':
         if (op.reasonCode === 'GateExitMqttDisabled') {
           return 'gate_exit_mqtt_disabled';
@@ -353,23 +349,10 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
     return !!op && op.status === 'Acknowledged' && !!op.retryAllowed;
   }
 
-  get canReconcileNonExecution(): boolean {
-    const op = this.activeOperation;
-    return !!op && this.isSupervisor && (op.status === 'TimedOut' || op.status === 'Unknown');
-  }
-
   onRetryArchive(): void {
     if (this.activeOperation?.operationId && !this.openGateLoading) {
       this.retryArchive.emit(this.activeOperation.operationId);
     }
-  }
-
-  onSubmitReconcile(): void {
-    const opId = this.activeOperation?.operationId;
-    const evidence = this.reconcileEvidence.trim();
-    if (!opId || !evidence || evidence.length > 500 || this.reconcilingOperation) return;
-    this.reconcileOperation.emit({ operationId: opId, evidence });
-    this.reconcileEvidence = '';
   }
 
   onRetryOperation(): void {
@@ -562,7 +545,9 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
   }
 
   private normalizeScanText(value: string): string {
-    let text = String(value ?? '').replace(/[\r\n]+/g, '').trim();
+    let text = String(value ?? '')
+      .replace(/[\r\n]+/g, '')
+      .trim();
 
     const lastExcelQuoteStart = text.lastIndexOf('="');
     if (lastExcelQuoteStart > 0 && lastExcelQuoteStart < text.length - 2) {
@@ -580,7 +565,10 @@ export class ExitValidationBlockComponent implements OnChanges, AfterViewInit, O
 
     text = text.replace(/["'\u201c\u201d\u00ab\u00bb]/g, '').trim();
 
-    text = text.replace(/^[\s"'“”«»]+/, '').replace(/[\s"'“”«»]+$/, '').trim();
+    text = text
+      .replace(/^[\s"'“”«»]+/, '')
+      .replace(/[\s"'“”«»]+$/, '')
+      .trim();
 
     let changed = true;
     while (changed && text.length >= 2) {

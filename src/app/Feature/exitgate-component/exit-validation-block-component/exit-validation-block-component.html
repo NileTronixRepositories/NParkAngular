@@ -1,19 +1,20 @@
-<div class="card h-100 shadow-soft glass">
+<div class="card h-100 shadow-sm rounded-4">
   <div class="card-header">
     <h6 class="mb-0 fw-bold d-flex align-items-center gap-2">
-      <span class="card-header-icon">
+      <span class="badge bg-primary-subtle text-primary">
         <i class="fa-solid fa-shield-halved"></i>
       </span>
       <span>{{ 'validation_result' | t }}</span>
     </h6>
   </div>
 
-  <div class="card-body d-flex flex-column gap-2">
+  <div class="card-body p-2 d-flex flex-column gap-2">
     <div class="validation-section">
       <div class="mb-2">
         <textarea
           #manualTextArea
-          class="form-control form-control-sm validation-input"
+          class="form-control form-control-sm"
+          [attr.aria-label]="'scan_or_enter_exit_text_placeholder' | t"
           rows="2"
           maxlength="200"
           [ngModel]="manualText"
@@ -24,14 +25,14 @@
           [attr.dir]="manualText.trim() ? 'auto' : null"
           [placeholder]="'scan_or_enter_exit_text_placeholder' | t"
         ></textarea>
-        <div class="validation-input-footer mt-2">
-          <div class="auto-validation-hint x-small d-flex align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2 mt-2">
+          <div class="flex-grow-1 rounded-3 p-2 bg-light small d-flex align-items-center gap-2">
             <i class="fa-solid fa-bolt"></i>
             <span>{{ 'auto_validation_hint' | t }}</span>
           </div>
           <button
             type="button"
-            class="btn btn-np-validate btn-sm flex-shrink-0"
+            class="btn btn-dark btn-sm flex-shrink-0"
             data-scanner-focus-stop="true"
             [disabled]="isTextSubmitDisabled || !manualText.trim()"
             (click)="onValidateText()"
@@ -40,38 +41,38 @@
             <span>{{ 'validate_now' | t }}</span>
           </button>
         </div>
-        <div class="invalid-feedback d-block x-small mt-1" *ngIf="textFieldError || (validationError && !hasResult)">
+        <div
+          class="invalid-feedback d-block x-small mt-1"
+          *ngIf="textFieldError || (validationError && !hasResult)"
+        >
           <i class="fa-solid fa-circle-exclamation me-1"></i>{{ textFieldError || validationError }}
         </div>
       </div>
 
       <div
-        class="last-submitted-text x-small d-flex align-items-center justify-content-between gap-2 mt-2"
+        class="bg-light rounded-3 p-2 small d-flex align-items-center justify-content-between gap-2 mt-2"
         *ngIf="submittedText"
       >
         <span class="text-muted">{{ 'last_validation_input' | t }}</span>
-        <span class="mono scanner-token fw-bold text-truncate">{{ submittedText }}</span>
+        <span dir="auto" class="font-monospace fw-bold text-truncate">{{ submittedText }}</span>
       </div>
     </div>
 
     <div
       *ngIf="validationMessage && !validationError && !activeOperation"
-      class="alert py-2 px-2 x-small mb-0 validation-message"
+      class="alert alert-info p-2 small mb-0"
     >
       <i class="fa-solid fa-circle-info me-1"></i>{{ validationMessage }}
     </div>
 
-    <div
-      *ngIf="isLoading"
-      class="validation-loading rounded-3 border p-2 text-center x-small text-muted"
-    >
+    <div *ngIf="isLoading" class="rounded-3 border p-2 text-center x-small text-muted">
       <span class="spinner-border spinner-border-sm me-2"></span>{{ 'searching' | t }}
     </div>
 
     <!-- Result Card -->
     <div
       *ngIf="hasResult"
-      class="result-card animate-fade-in"
+      class="result-card"
       [class.result-card--valid]="isValid"
       [class.result-card--pending]="isPendingCollectionState"
       [class.result-card--invalid]="!isValid && !isPendingCollectionState"
@@ -117,7 +118,9 @@
               <i class="fa-solid fa-ticket"></i>
               <span>{{ 'ticket_number' | t }}</span>
             </span>
-            <span class="result-meta-value mono" dir="ltr">{{ anyResult.ticketNumber }}</span>
+            <span class="result-meta-value font-monospace" dir="ltr">{{
+              anyResult.ticketNumber
+            }}</span>
           </div>
 
           <div class="result-meta-cell" *ngIf="anyResult.vehicleNumber">
@@ -137,7 +140,9 @@
               <i class="fa-regular fa-id-card"></i>
               <span>{{ 'card_number' | t }}</span>
             </span>
-            <span class="result-meta-value mono" dir="ltr">{{ anyResult.cardNumber }}</span>
+            <span class="result-meta-value font-monospace" dir="ltr">{{
+              anyResult.cardNumber
+            }}</span>
           </div>
 
           <div class="result-meta-cell result-meta-cell--full" *ngIf="anyResult.startDate">
@@ -145,7 +150,7 @@
               <i class="fa-regular fa-clock"></i>
               <span>{{ 'start_date' | t }}</span>
             </span>
-            <span class="result-meta-value mono" dir="ltr">
+            <span class="result-meta-value font-monospace" dir="ltr">
               {{ anyResult.startDate | date: 'dd/MM/yyyy - h:mm a' }}
             </span>
           </div>
@@ -155,7 +160,7 @@
               <i class="fa-solid fa-flag-checkered"></i>
               <span>{{ 'end' | t }}</span>
             </span>
-            <span class="result-meta-value mono" dir="ltr">
+            <span class="result-meta-value font-monospace" dir="ltr">
               {{ anyResult.endDate | date: 'dd/MM/yyyy - h:mm a' }}
             </span>
           </div>
@@ -165,34 +170,50 @@
               <i class="fa-regular fa-calendar-check"></i>
               <span>{{ 'valid_exit_date' | t }}</span>
             </span>
-            <span class="result-meta-value mono" dir="ltr">{{ validExitDateValue }}</span>
+            <span class="result-meta-value font-monospace" dir="ltr">{{ validExitDateValue }}</span>
           </div>
         </div>
 
         <!-- V2 Financial Breakdown (Base, Sanctions, Paid, Outstanding, Prospective Overnight) -->
-        <div
-          class="result-finance-box"
-          *ngIf="eligibility || salaryBreakdown"
-        >
+        <div class="result-finance-box" *ngIf="eligibility || salaryBreakdown">
           <div class="result-finance-row" *ngIf="baseFeeAmount !== null">
             <span>{{ 'base_fee' | t }}</span>
-            <strong class="mono" dir="ltr">{{ baseFeeAmount | number: '1.0-2' }} {{ 'egp' | t }}</strong>
+            <strong class="font-monospace" dir="ltr"
+              >{{ baseFeeAmount | number: '1.0-2' }} {{ 'egp' | t }}</strong
+            >
           </div>
           <div class="result-finance-row" *ngIf="exceedFeeAmount > 0">
             <span>{{ 'registered_sanctions' | t }}</span>
-            <strong class="mono" dir="ltr">{{ exceedFeeAmount | number: '1.0-2' }} {{ 'egp' | t }}</strong>
+            <strong class="font-monospace" dir="ltr"
+              >{{ exceedFeeAmount | number: '1.0-2' }} {{ 'egp' | t }}</strong
+            >
           </div>
           <div class="result-finance-row" *ngIf="paidAmountValue > 0">
-            <span>{{ isValid || isExitCompletedState ? ('paid_amount' | t) : ('previously_paid' | t) }}</span>
-            <strong class="mono text-success" dir="ltr">{{ paidAmountValue | number: '1.0-2' }} {{ 'egp' | t }}</strong>
+            <span>{{
+              isValid || isExitCompletedState ? ('paid_amount' | t) : ('previously_paid' | t)
+            }}</span>
+            <strong class="font-monospace text-success" dir="ltr"
+              >{{ paidAmountValue | number: '1.0-2' }} {{ 'egp' | t }}</strong
+            >
           </div>
-          <div class="result-finance-row result-finance-row--due" *ngIf="outstandingAmountValue > 0">
+          <div
+            class="result-finance-row result-finance-row--due"
+            *ngIf="outstandingAmountValue > 0"
+          >
             <span>{{ 'outstanding_balance' | t }}</span>
-            <strong class="mono" [class.text-amber]="isPendingCollectionState" [class.text-danger]="!isPendingCollectionState" dir="ltr">
+            <strong
+              class="font-monospace"
+              [class.text-amber]="isPendingCollectionState"
+              [class.text-danger]="!isPendingCollectionState"
+              dir="ltr"
+            >
               {{ outstandingAmountValue | number: '1.0-2' }} {{ 'egp' | t }}
             </strong>
           </div>
-          <div class="result-finance-row result-finance-row--overnight" *ngIf="requiresOvernightPenalty">
+          <div
+            class="result-finance-row result-finance-row--overnight"
+            *ngIf="requiresOvernightPenalty"
+          >
             <span>{{ 'required_overnight_penalty' | t }}</span>
             <strong class="text-danger x-small">{{ 'overnight_select_sanction_hint' | t }}</strong>
           </div>
@@ -227,160 +248,20 @@
             class="fa-solid fa-money-bill-wave"
           ></i>
           <span>{{ 'collect_and_open_gate' | t }}</span>
-          <span class="result-collect-amount mono" dir="ltr" *ngIf="baseFeeAmount !== null">
+          <span
+            class="result-collect-amount font-monospace"
+            dir="ltr"
+            *ngIf="baseFeeAmount !== null"
+          >
             {{ baseFeeAmount | number: '1.2-2' }} {{ 'egp' | t }}
           </span>
         </button>
 
-        <!-- Active GateOperation Status & Recovery Actions -->
-        <div
-          class="result-op-box"
-          *ngIf="activeOperation as op"
-          [class.result-op-box--completed]="op.status === 'Completed'"
-          [class.result-op-box--failed]="op.status === 'Failed' || op.status === 'TimedOut'"
-          [class.result-op-box--uncertain]="op.status === 'Unknown'"
-          data-scanner-focus-stop="true"
-        >
-          <div class="d-flex align-items-center justify-content-between gap-2">
-            <span class="d-inline-flex align-items-center gap-2 fw-bold x-small">
-              <span
-                *ngIf="op.status === 'Pending' || op.status === 'Published' || op.status === 'Acknowledged'"
-                class="spinner-border spinner-border-sm"
-              ></span>
-              <i *ngIf="op.status === 'Completed'" class="fa-solid fa-circle-check text-success"></i>
-              <i *ngIf="op.status === 'Failed'" class="fa-solid fa-circle-xmark text-danger"></i>
-              <i *ngIf="op.status === 'TimedOut'" class="fa-regular fa-clock text-danger"></i>
-              <i *ngIf="op.status === 'Unknown'" class="fa-solid fa-circle-question text-warning"></i>
-              <span>{{ operationStatusLabelKey | t }}</span>
-            </span>
-            <span class="badge bg-light text-dark border fw-bold">{{ localizedOperationStatus }}</span>
-          </div>
-
-          <div class="x-small text-muted mt-1" *ngIf="op.reasonMessage && op.status !== 'Completed'">
-            {{ op.reasonMessage }}
-          </div>
-
-          <div class="d-flex flex-wrap gap-1 mt-2" *ngIf="op.status !== 'Completed'">
-            <button
-              *ngIf="!isTerminalFailedOperation"
-              type="button"
-              class="btn btn-outline-secondary btn-sm flex-grow-1"
-              (click)="onRefreshOperation()"
-              [disabled]="openGateLoading"
-            >
-              <i class="fa-solid fa-rotate me-1"></i>{{ 'refresh_operation' | t }}
-            </button>
-
-            <button
-              *ngIf="canRetryArchive"
-              type="button"
-              class="btn btn-success btn-sm flex-grow-1"
-              (click)="onRetryArchive()"
-              [disabled]="openGateLoading"
-            >
-              <i class="fa-solid fa-box-archive me-1"></i>{{ 'retry_archive_operation' | t }}
-            </button>
-
-            <button
-              *ngIf="canRetryNewExit"
-              type="button"
-              class="btn btn-primary btn-sm flex-grow-1"
-              (click)="onRetryOperation()"
-              [disabled]="openGateLoading || !gateConnectionReady"
-            >
-              <i class="fa-solid fa-arrow-rotate-right me-1"></i>{{ 'retry_operation' | t }}
-            </button>
-          </div>
-
-          <div class="mt-2 pt-2 border-top" *ngIf="canReconcileNonExecution">
-            <div class="x-small fw-bold mb-1">{{ 'reconcile_non_execution' | t }}</div>
-            <div class="d-flex gap-1">
-              <input
-                type="text"
-                class="form-control form-control-sm"
-                maxlength="500"
-                [(ngModel)]="reconcileEvidence"
-                [placeholder]="'reconcile_evidence_placeholder' | t"
-                [disabled]="reconcilingOperation"
-              />
-              <button
-                type="button"
-                class="btn btn-outline-danger btn-sm flex-shrink-0"
-                (click)="onSubmitReconcile()"
-                [disabled]="reconcilingOperation || !reconcileEvidence.trim()"
-              >
-                <span *ngIf="reconcilingOperation" class="spinner-border spinner-border-sm"></span>
-                <span *ngIf="!reconcilingOperation">{{ 'confirm' | t }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Uncertain HTTP Exit Submission Recovery Box -->
-        <div
-          class="result-op-box result-op-box--uncertain"
-          *ngIf="!activeOperation && exitSubmissionUncertain && pendingExitRequest"
-          data-scanner-focus-stop="true"
-        >
-          <div class="d-flex align-items-center justify-content-between gap-2">
-            <span class="d-inline-flex align-items-center gap-2 fw-bold x-small">
-              <i class="fa-solid fa-triangle-exclamation text-warning"></i>
-              <span>{{ 'exit_submission_uncertain_title' | t }}</span>
-            </span>
-          </div>
-          <div class="x-small text-muted mt-1">
-            {{ validationError || ('exit_submission_uncertain' | t) }}
-          </div>
-          <div class="d-flex flex-wrap gap-1 mt-2">
-            <button
-              type="button"
-              class="btn btn-warning btn-sm flex-grow-1"
-              (click)="onReplayPendingExit()"
-              [disabled]="openGateLoading || !gateConnectionReady"
-            >
-              <i class="fa-solid fa-rotate-right me-1"></i>{{ 'replay_exit_request' | t }}
-            </button>
-            <button
-              type="button"
-              class="btn btn-outline-secondary btn-sm flex-grow-1"
-              (click)="onCheckPendingExitStatus()"
-              [disabled]="openGateLoading"
-            >
-              <i class="fa-solid fa-rotate me-1"></i>{{ 'check_exit_status' | t }}
-            </button>
-          </div>
-        </div>
-
-        <!-- GateRequestIdConflict Warning Box -->
-        <div
-          class="result-op-box result-op-box--failed"
-          *ngIf="!activeOperation && exitRequestConflict"
-          data-scanner-focus-stop="true"
-        >
-          <div class="d-flex align-items-center justify-content-between gap-2">
-            <span class="d-inline-flex align-items-center gap-2 fw-bold x-small text-danger">
-              <i class="fa-solid fa-circle-exclamation"></i>
-              <span>{{ 'exit_request_id_conflict' | t }}</span>
-            </span>
-          </div>
-          <div class="d-flex flex-wrap gap-1 mt-2">
-            <button
-              type="button"
-              class="btn btn-outline-secondary btn-sm flex-grow-1"
-              (click)="onCheckPendingExitStatus()"
-              [disabled]="openGateLoading"
-            >
-              <i class="fa-solid fa-rotate me-1"></i>{{ 'check_exit_status' | t }}
-            </button>
-          </div>
-        </div>
-
         <button
           *ngIf="
             isValid &&
-            !isSupervisor &&
             !awaitingCollection &&
-            !activeOperation &&
+            !matchingOperation &&
             !exitSubmissionUncertain &&
             !exitRequestConflict &&
             anyResult?.ticketId
@@ -405,9 +286,9 @@
           class="result-reason result-reason--valid"
           *ngIf="
             isValid &&
-            (isSupervisor || !anyResult?.ticketId) &&
+            !anyResult?.ticketId &&
             !awaitingCollection &&
-            !activeOperation &&
+            !matchingOperation &&
             !exitSubmissionUncertain &&
             !exitRequestConflict
           "
@@ -441,7 +322,7 @@
 
     <!-- Finance V2: Frozen Base Payment Recovery Box (survives reload, read-only VerifyBasePayment) -->
     <div
-      class="result-op-box result-op-box--uncertain animate-fade-in"
+      class="result-op-box result-op-box--uncertain"
       *ngIf="pendingBasePaymentAttempt as pendingBase"
       data-scanner-focus-stop="true"
       role="alert"
@@ -451,14 +332,14 @@
           <i class="fa-solid fa-shield-halved text-warning"></i>
           <span>{{ 'base_payment_recovery_title' | t }}</span>
         </span>
-        <span class="badge bg-warning text-dark mono" dir="ltr">
+        <span class="badge bg-warning text-dark font-monospace" dir="ltr">
           {{ pendingBase.expectedBasePrice | number: '1.2-2' }} {{ 'egp' | t }}
         </span>
       </div>
       <div class="x-small text-muted mt-1">
         {{ 'base_payment_recovery_hint' | t }}
       </div>
-      <div class="x-small mono text-muted mt-1" dir="ltr">
+      <div class="x-small font-monospace text-muted mt-1" dir="ltr">
         Ticket: {{ pendingBase.ticketId }}
       </div>
       <div *ngIf="basePaymentRecoveryError" class="x-small text-danger fw-semibold mt-1">
@@ -473,14 +354,16 @@
         >
           <span *ngIf="verifyingBasePayment" class="spinner-border spinner-border-sm me-1"></span>
           <i *ngIf="!verifyingBasePayment" class="fa-solid fa-magnifying-glass-dollar me-1"></i>
-          <span>{{ verifyingBasePayment ? ('verifying_payment' | t) : ('verify_payment_btn' | t) }}</span>
+          <span>{{
+            verifyingBasePayment ? ('verifying_payment' | t) : ('verify_payment_btn' | t)
+          }}</span>
         </button>
       </div>
     </div>
 
     <!-- Finance V2: Verified Base Payment Receipt Summary (does not open gate) -->
     <div
-      class="result-op-box result-op-box--completed animate-fade-in"
+      class="result-op-box result-op-box--completed"
       *ngIf="!pendingBasePaymentAttempt && verifiedBasePaymentReceipt as receipt"
       data-scanner-focus-stop="true"
       role="status"
@@ -490,11 +373,13 @@
           <i class="fa-solid fa-circle-check"></i>
           <span>{{ 'base_payment_verified_title' | t }}</span>
         </span>
-        <span class="badge bg-success mono" dir="ltr">{{ receipt.source }}</span>
+        <span class="badge bg-success font-monospace" dir="ltr">{{ receipt.source }}</span>
       </div>
       <div class="x-small d-flex justify-content-between mt-1">
         <span>{{ 'base_payment_verified_amount' | t }}</span>
-        <strong class="mono" dir="ltr">{{ receipt.amount | number: '1.2-2' }} {{ 'egp' | t }}</strong>
+        <strong class="font-monospace" dir="ltr"
+          >{{ receipt.amount | number: '1.2-2' }} {{ 'egp' | t }}</strong
+        >
       </div>
       <div class="x-small text-muted mt-1">
         {{ 'base_payment_no_exit_auth_note' | t }}
@@ -503,14 +388,15 @@
 
     <!-- Standalone Uncertain HTTP Exit Submission Recovery Box (visible after browser refresh) -->
     <div
-      class="result-op-box result-op-box--uncertain animate-fade-in"
-      *ngIf="!hasResult && !activeOperation && exitSubmissionUncertain && pendingExitRequest"
+      class="result-op-box result-op-box--uncertain"
+      *ngIf="exitSubmissionUncertain && pendingExitRequest"
       data-scanner-focus-stop="true"
     >
       <div class="d-flex align-items-center justify-content-between gap-2">
         <span class="d-inline-flex align-items-center gap-2 fw-bold x-small">
           <i class="fa-solid fa-triangle-exclamation text-warning"></i>
           <span>{{ 'exit_submission_uncertain_title' | t }}</span>
+          <bdi class="text-break">{{ pendingExitRequest.requestId }}</bdi>
         </span>
       </div>
       <div class="x-small text-muted mt-1">
@@ -538,8 +424,8 @@
 
     <!-- Standalone GateRequestIdConflict Warning Box -->
     <div
-      class="result-op-box result-op-box--failed animate-fade-in"
-      *ngIf="!hasResult && !activeOperation && exitRequestConflict"
+      class="result-op-box result-op-box--failed"
+      *ngIf="exitRequestConflict"
       data-scanner-focus-stop="true"
     >
       <div class="d-flex align-items-center justify-content-between gap-2">
@@ -562,8 +448,8 @@
 
     <!-- Standalone Blocking GateOperation Recovery Box (visible even before scanning a ticket) -->
     <div
-      class="result-op-box animate-fade-in"
-      *ngIf="!hasResult && activeOperation as op"
+      class="result-op-box"
+      *ngIf="activeOperation as op"
       [class.result-op-box--completed]="op.status === 'Completed'"
       [class.result-op-box--failed]="op.status === 'Failed' || op.status === 'TimedOut'"
       [class.result-op-box--uncertain]="op.status === 'Unknown'"
@@ -572,7 +458,9 @@
       <div class="d-flex align-items-center justify-content-between gap-2">
         <span class="d-inline-flex align-items-center gap-2 fw-bold x-small">
           <span
-            *ngIf="op.status === 'Pending' || op.status === 'Published' || op.status === 'Acknowledged'"
+            *ngIf="
+              op.status === 'Pending' || op.status === 'Published' || op.status === 'Acknowledged'
+            "
             class="spinner-border spinner-border-sm"
           ></span>
           <i *ngIf="op.status === 'Completed'" class="fa-solid fa-circle-check text-success"></i>
@@ -581,9 +469,18 @@
           <i *ngIf="op.status === 'Unknown'" class="fa-solid fa-circle-question text-warning"></i>
           <span>{{ operationStatusLabelKey | t }}</span>
         </span>
-        <span class="badge bg-light text-dark border mono">{{ op.status }}</span>
+        <span class="badge bg-light text-dark border font-monospace">{{
+          localizedOperationStatus
+        }}</span>
       </div>
 
+      <div class="small text-break">
+        {{ 'v2Identity' | t }} <bdi>{{ op.ticketId }}</bdi><br /><bdi>{{ op.operationId }}</bdi> ·
+        {{ op.source }}
+      </div>
+      @if (op.status === 'Unknown' || op.status === 'TimedOut') {
+        <div class="text-danger">{{ 'v2Risk' | t }}</div>
+      }
       <div class="x-small text-muted mt-1" *ngIf="op.reasonMessage && op.status !== 'Completed'">
         {{ op.reasonMessage }}
       </div>
@@ -618,29 +515,6 @@
         >
           <i class="fa-solid fa-arrow-rotate-right me-1"></i>{{ 'retry_operation' | t }}
         </button>
-      </div>
-
-      <div class="mt-2 pt-2 border-top" *ngIf="canReconcileNonExecution">
-        <div class="x-small fw-bold mb-1">{{ 'reconcile_non_execution' | t }}</div>
-        <div class="d-flex gap-1">
-          <input
-            type="text"
-            class="form-control form-control-sm"
-            maxlength="500"
-            [(ngModel)]="reconcileEvidence"
-            [placeholder]="'reconcile_evidence_placeholder' | t"
-            [disabled]="reconcilingOperation"
-          />
-          <button
-            type="button"
-            class="btn btn-outline-danger btn-sm flex-shrink-0"
-            (click)="onSubmitReconcile()"
-            [disabled]="reconcilingOperation || !reconcileEvidence.trim()"
-          >
-            <span *ngIf="reconcilingOperation" class="spinner-border spinner-border-sm"></span>
-            <span *ngIf="!reconcilingOperation">{{ 'confirm' | t }}</span>
-          </button>
-        </div>
       </div>
     </div>
   </div>

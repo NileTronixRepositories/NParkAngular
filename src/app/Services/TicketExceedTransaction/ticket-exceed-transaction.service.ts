@@ -128,7 +128,7 @@ export class TicketExceedTransactionService {
   }
 
   private normalizeResponse(res: any): CreateTicketExceedTransactionResponse {
-    const exceedAmount = Number(res?.exceedAmount ?? res?.ExceedAmount ?? 0);
+    const exceedAmount = res?.exceedAmount ?? res?.ExceedAmount;
     return {
       ticketExceedTransactionId:
         res?.ticketExceedTransactionId ?? res?.TicketExceedTransactionId ?? '',
@@ -144,7 +144,7 @@ export class TicketExceedTransactionService {
       userCollectId: res?.userCollectId ?? res?.UserCollectId ?? '',
       superVisorCollectorId: res?.superVisorCollectorId ?? res?.SuperVisorCollectorId ?? null,
       sanctionIds: res?.sanctionIds ?? res?.SanctionIds ?? [],
-      paymentStatus: String(res?.paymentStatus ?? res?.PaymentStatus ?? 'Confirmed'),
+      paymentStatus: res?.paymentStatus ?? res?.PaymentStatus,
       paymentConfirmedAtUtc: res?.paymentConfirmedAtUtc ?? res?.PaymentConfirmedAtUtc ?? null,
       createdAt: res?.createdAt ?? res?.CreatedAt ?? '',
       qrCode: res?.qrCode ?? res?.QrCode ?? res?.qrCodeBase64 ?? res?.QrCodeBase64 ?? null,

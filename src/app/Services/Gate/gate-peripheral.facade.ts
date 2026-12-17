@@ -9,6 +9,19 @@ export interface GatePrinterOptions {
   printReceiptEnabled: boolean;
 }
 
+export interface ExitOperationalConfiguration extends GateConnectionInfo {
+  gateType: 2;
+  lprAutomationMode: 'Backend' | 'Frontend';
+  enableExitGateMqtt: boolean;
+}
+
+export function isExitConfiguration(info: GateConnectionInfo, gateId: string): info is ExitOperationalConfiguration {
+  return info?.gateId?.toLowerCase() === gateId.toLowerCase() && info.gateType === 2 &&
+    typeof info.enableExitGateMqtt === 'boolean' &&
+    (info.lprAutomationMode === 'Frontend' ||
+      (info.lprAutomationMode === 'Backend' && info.enableExitGateMqtt));
+}
+
 @Injectable({
   providedIn: 'root',
 })

@@ -513,6 +513,23 @@ export class AuthService {
     return readJwtClaims(this.token)?.gateId ?? null;
   }
 
+  exitSession() {
+    const claims = readJwtClaims(this.activeToken());
+    if (!claims?.gateId || !claims.userId || !claims.sessionId ||
+        this.getGateData()?.gateType !== GateType.Exit || claims.role !== this.role) return null;
+    const supervisor = claims.role === 'Supervisor';
+    if (!supervisor && (claims.role !== 'ExitCashier' || !claims.occupancyId)) return null;
+    const hasClaimPermission = (permission: string) =>
+      claims.permissions.some((p) => p.toLowerCase() === permission.toLowerCase());
+    const canRead = hasClaimPermission('GetTickets');
+    const canSettle = supervisor && hasClaimPermission('CollectTickets');
+    if (!canRead && !canSettle) return null;
+    return {
+      userId: claims.userId, gateId: String(claims.gateId), sessionId: claims.sessionId,
+      occupancyId: claims.occupancyId, supervisor, canRead, canSettle,
+    };
+  }
+
   hasGateScope(): boolean {
     const gateId = this.getGateId();
     return gateId !== null && gateId !== undefined && String(gateId).trim() !== '';

@@ -1,4 +1,5 @@
-import { TestBed } from '@angular/core/testing';
+import { AuthService } from '../Auth/auth-service';
+import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { GateOperationService } from './gate-operation.service';
@@ -43,16 +44,24 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
   });
 
   it('recovers by client UUID without POST and preserves the decimal command and separate ACK', () => {
-    ticketCoreSvc.getEntryRequestByClientRequestId('client').subscribe(res => {
+    ticketCoreSvc.getEntryRequestByClientRequestId('client').subscribe((res) => {
       expect(res.commandId).toBe('9007199254740993');
       expect(res.ticketIssued).toBeFalse();
       expect(res.paymentConfirmed).toBeTrue();
     });
-    const read = httpMock.expectOne(r => r.url.endsWith('/EntryRequests/by-client-request/client'));
+    const read = httpMock.expectOne((r) =>
+      r.url.endsWith('/EntryRequests/by-client-request/client'),
+    );
     expect(read.request.method).toBe('GET');
     expect(read.request.body).toBeNull();
-    read.flush({ status: 'Acknowledged', commandId: '9007199254740993', paymentConfirmed: true,
-      ticketIssued: false, entryRequestId: 'entry', entryStatus: 'Acknowledged' });
+    read.flush({
+      status: 'Acknowledged',
+      commandId: '9007199254740993',
+      paymentConfirmed: true,
+      ticketIssued: false,
+      entryRequestId: 'entry',
+      entryStatus: 'Acknowledged',
+    });
   });
 
   it('preserves 64-bit commandId as string and normalizes all operation fields', () => {
@@ -63,8 +72,10 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
       commandId: '9007199254740993123',
       controllerId: 2,
       operationType: 'Exit',
+      completionMode: 'Hardware',
       status: 'Completed',
       isAcknowledged: true,
+      ackStatusCode: 0,
       ticketExited: true,
       archived: true,
       retryAllowed: false,
@@ -81,17 +92,19 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
       operationId: 'op-1',
       status: 'Completed',
       operationType: 'Exit',
+      completionMode: 'Hardware',
       archived: true,
     });
     const stalePublished = normalizeGateOperationResponse({
       operationId: 'op-1',
       status: 'Published',
       operationType: 'Exit',
+      completionMode: 'Hardware',
       archived: false,
     });
 
     expect(shouldAcceptIncomingOperationState(completed, stalePublished, false)).toBeFalse();
-    expect(shouldAcceptIncomingOperationState(completed, stalePublished, true)).toBeTrue();
+    expect(shouldAcceptIncomingOperationState(completed, stalePublished, true)).toBeFalse();
   });
 
   it('handles HTTP 202 Pending and HTTP 200 Failed on POST /api/Ticket/ExitTicket with requestId', () => {
@@ -112,6 +125,7 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
         commandId: '43',
         controllerId: 2,
         operationType: 'Exit',
+        completionMode: 'Hardware',
         status: 'Pending',
         isAcknowledged: false,
         ticketExited: false,
@@ -139,6 +153,7 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
         commandId: '44',
         controllerId: 2,
         operationType: 'Exit',
+        completionMode: 'Hardware',
         status: 'Failed',
         isAcknowledged: false,
         ticketExited: false,
@@ -205,7 +220,12 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
 
   it('calls POST /api/Gate/open with Entry operationType, TicketId, and requestId', () => {
     gateOpSvc
-      .openGate({ controllerId: '1', operationType: 'Entry', ticketId: 't-1', requestId: 'req-open-1' })
+      .openGate({
+        controllerId: '1',
+        operationType: 'Entry',
+        ticketId: 't-1',
+        requestId: 'req-open-1',
+      })
       .subscribe();
 
     const req = httpMock.expectOne(`${environment.baseUrl}/Gate/open`);
@@ -265,7 +285,7 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     expect(isCompletedExitOperation(op)).toBeTrue();
   });
 
-  it('supports PascalCase CompletionMode and defaults missing/invalid completionMode to Hardware (T18)', () => {
+  it('supports PascalCase CompletionMode and rejects invalid exit completion modes (T18)', () => {
     const pascalSoftware = normalizeGateOperationResponse({
       OperationId: 'op-pascal',
       OperationType: 'Exit',
@@ -276,17 +296,16 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     });
     expect(pascalSoftware.completionMode).toBe('Software');
 
-    const legacyWithoutMode = normalizeGateOperationResponse({
-      operationId: 'op-legacy',
-      operationType: 'Exit',
-      status: 'Completed',
-      isAcknowledged: false,
-      ticketExited: true,
-      archived: true,
-    });
-    expect(legacyWithoutMode.completionMode).toBe('Hardware');
-    expect(isSoftwareCompletionMode(legacyWithoutMode)).toBeFalse();
-
+    expect(() =>
+      normalizeGateOperationResponse({ operationType: 'Exit', status: 'Completed' }),
+    ).toThrow();
+    expect(() =>
+      normalizeGateOperationResponse({
+        operationType: 'Exit',
+        status: 'Invalid',
+        completionMode: 'Hardware',
+      }),
+    ).toThrow();
     expect(normalizeGateOperationCompletionMode(undefined)).toBe('Hardware');
     expect(normalizeGateOperationCompletionMode(null)).toBe('Hardware');
     expect(normalizeGateOperationCompletionMode('UnexpectedMode')).toBe('Hardware');
@@ -323,19 +342,26 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     expect(isUncertainGateOutcome('Unknown')).toBeTrue();
 
     const store = TestBed.inject(GateOperationStoreService);
+    spyOn(TestBed.inject(AuthService), 'getGateId').and.returnValue('gate-exit-1');
     const stopSpy = spyOn(store, 'stopPolling').and.callThrough();
     const unknownOp = normalizeGateOperationResponse({
-      operationId: 'op-unknown',
+      operationId: 'aaaaaaaa-0000-0000-0000-000000000001',
+      gateId: 'gate-exit-1',
+      ticketId: 'aaaaaaaa-0000-0000-0000-000000000003',
+      commandId: '20',
+      createdAtUtc: '2026-12-17T00:00:00Z',
       operationType: 'Exit',
       status: 'Unknown',
       completionMode: 'Hardware',
     });
     store.upsertOperation(unknownOp, true);
-    expect(stopSpy).toHaveBeenCalledWith('op-unknown');
+    expect(stopSpy).toHaveBeenCalledWith('aaaaaaaa-0000-0000-0000-000000000001');
 
     // Starting polling on an already-terminal operation must not schedule HTTP calls
-    store.startPolling('op-unknown', 10, 3);
-    httpMock.expectNone(`${environment.baseUrl}/Gate/operations/op-unknown`);
+    store.startPolling('aaaaaaaa-0000-0000-0000-000000000001', 10, 3);
+    httpMock.expectNone(
+      `${environment.baseUrl}/Gate/operations/aaaaaaaa-0000-0000-0000-000000000001`,
+    );
   });
 
   it('handles HTTP 200 Completed Software exit on POST /api/Ticket/ExitTicket (T01)', () => {
@@ -399,11 +425,19 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     const req1: PendingExitRequest = {
       requestId: '11111111-1111-4111-8111-111111111111',
       ticketId: 'ticket-1',
+      sessionId: 'session-1',
+      occupancyId: 'grant-1',
       gateId: 'gate-1',
       userId: 'cashier-1',
       createdAtUtc: '2026-12-14T10:00:00Z',
     };
+    const grant = { ...req1, supervisor: false, canRead: true, canSettle: false };
+    const session = spyOn(TestBed.inject(AuthService), 'exitSession').and.returnValue(grant);
     store.savePendingExitRequest(req1);
+    session.and.returnValue({ ...grant, occupancyId: 'replacement' });
+    expect(store.getPendingExitRequestsForContext('cashier-1', 'gate-1')).toEqual([]);
+    expect(() => store.savePendingExitRequest(req1)).toThrow();
+    session.and.returnValue(grant);
 
     expect(store.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-1')).toEqual(req1);
     expect(store.getPendingExitRequest('cashier-2', 'gate-1', 'ticket-1')).toBeNull();
@@ -414,7 +448,7 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     expect(store.getPendingExitRequestsForContext('cashier-2', 'gate-1')).toEqual([]);
     expect(store.getPendingExitRequestsForContext('cashier-1', 'gate-2')).toEqual([]);
 
-    store.clearPendingExitRequest('cashier-1', 'gate-1', 'ticket-1');
+    store.clearPendingExitRequest('cashier-1', 'gate-1', 'ticket-1', req1.requestId);
     expect(store.getPendingExitRequest('cashier-1', 'gate-1', 'ticket-1')).toBeNull();
     expect(sessionStorage.getItem('npark_pending_exit_request_v1')).toBeNull();
   });
@@ -440,6 +474,9 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     const exitOp = normalizeGateOperationResponse({
       operationId: 'op-exit-num',
       operationType: 2,
+      completionMode: 'Hardware',
+      isAcknowledged: true,
+      ackStatusCode: 0,
       status: 4,
       ticketExited: true,
       archived: true,
@@ -454,11 +491,17 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     localStorage.clear();
     const exp = Math.floor(Date.now() / 1000) + 3600;
     const gate1Token =
-      'test.' + btoa(JSON.stringify({ userId: 'exit-cashier-1', gateId: 'gate-exit-1', exp })) + '.sig';
+      'test.' +
+      btoa(JSON.stringify({ userId: 'exit-cashier-1', gateId: 'gate-exit-1', exp })) +
+      '.sig';
     sessionStorage.setItem('auth_token', gate1Token);
     sessionStorage.setItem(
       'auth_user',
-      JSON.stringify({ role: 'ExitCashier', gateId: 'gate-exit-1', gateDevicePeripheral: { gateType: 2, gateNumber: 1 } }),
+      JSON.stringify({
+        role: 'ExitCashier',
+        gateId: 'gate-exit-1',
+        gateDevicePeripheral: { gateType: 2, gateNumber: 1 },
+      }),
     );
 
     const store = TestBed.inject(GateOperationStoreService);
@@ -469,13 +512,17 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
       ticketId: 't-other',
       gateId: 'gate-exit-2',
       operationType: 'Exit',
+      completionMode: 'Hardware',
       status: 'Published',
     });
     const ownGateOp = normalizeGateOperationResponse({
-      operationId: 'op-own-gate',
-      ticketId: 't-own',
+      operationId: 'aaaaaaaa-0000-0000-0000-000000000002',
+      ticketId: 'aaaaaaaa-0000-0000-0000-000000000003',
       gateId: 'gate-exit-1',
+      commandId: '21',
+      createdAtUtc: '2026-12-17T00:00:00Z',
       operationType: 'Exit',
+      completionMode: 'Hardware',
       status: 'Published',
     });
 
@@ -483,13 +530,52 @@ describe('Financial Integrity V2 & GateOperation Integration', () => {
     expect(store.getById('op-other-gate')).toBeUndefined();
 
     hub.gateOperationStatusChangedSubject.next(ownGateOp);
-    expect(store.getById('op-own-gate')?.gateId).toBe('gate-exit-1');
+    expect(store.getById('aaaaaaaa-0000-0000-0000-000000000002')?.gateId).toBe('gate-exit-1');
     expect(localStorage.getItem('npark_active_gate_operations_v2')).toBeNull();
     expect(
       sessionStorage.getItem('npark_active_gate_operations_v2:gate-exit-1:exit-cashier-1'),
-    ).toContain('op-own-gate');
+    ).toContain('aaaaaaaa-0000-0000-0000-000000000002');
 
     sessionStorage.clear();
     localStorage.clear();
   });
+
+  it('preserves last known status on poll cap exhaustion and discards stale-token poll replies', fakeAsync(() => {
+    let activeToken: string | null = 'token-1';
+    const auth = TestBed.inject(AuthService);
+    spyOn(auth, 'activeToken').and.callFake(() => activeToken);
+    spyOn(auth, 'hasGateScope').and.returnValue(true);
+    spyOn(auth, 'getGateId').and.returnValue('gate-exit-1');
+
+    const store = TestBed.inject(GateOperationStoreService);
+    const opId = 'aaaaaaaa-0000-0000-0000-000000000010';
+    const ticketId = 'aaaaaaaa-0000-0000-0000-000000000011';
+    const baseOp = {
+      operationId: opId,
+      ticketId,
+      gateId: 'gate-exit-1',
+      commandId: '99',
+      controllerId: 2,
+      operationType: 'Exit',
+      completionMode: 'Hardware',
+      status: 'Published',
+      createdAtUtc: '2026-12-17T00:00:00Z',
+    };
+    store.upsertOperation(normalizeGateOperationResponse(baseOp), true);
+
+    store.startPolling(opId, 100, 2);
+    tick(100);
+    const p1 = httpMock.expectOne(`${environment.baseUrl}/Gate/operations/${opId}`);
+    p1.flush(baseOp);
+
+    tick(100);
+    const p2 = httpMock.expectOne(`${environment.baseUrl}/Gate/operations/${opId}`);
+    activeToken = 'token-2';
+    p2.flush({ ...baseOp, status: 'Failed' });
+
+    // Stale token response was ignored and poll exhaustion kept last known Published status
+    tick(300);
+    httpMock.expectNone(`${environment.baseUrl}/Gate/operations/${opId}`);
+    expect(store.getById(opId)?.status).toBe('Published');
+  }));
 });

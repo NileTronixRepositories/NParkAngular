@@ -1,6 +1,7 @@
 export interface JwtClaims {
   userId: string | null;
   userName: string | null;
+  occupancyId: string | null;
   sessionId: string | null;
   gateId: string | number | null;
   role: string | null;
@@ -53,6 +54,7 @@ export function readJwtClaims(token: string | null): JwtClaims | null {
           data['name'] ??
           data['Name'],
       ),
+      occupancyId: claim(data['occupancyId']),
       sessionId: claim(data['sessionId']),
       gateId: typeof gate === 'number' ? gate : claim(gate),
       role: claim(

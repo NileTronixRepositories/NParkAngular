@@ -163,7 +163,10 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
     return this.auth.isSupervisor && this.auth.hasPermission('SettleMemberships');
   }
 
+  private expiryTimer?: ReturnType<typeof setTimeout>;
+
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['gateId'] && !changes['gateId'].firstChange) this.disposeTemporaryCredentials();
     if (changes['show']) {
       if (!this.show) {
         this.disposeTemporaryCredentials();
@@ -235,7 +238,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
           }
 
           const activeGate = String(this.gateId ?? this.auth.getGateId() ?? '').trim();
-          if (activeGate && session.gateId.toLowerCase() !== activeGate.toLowerCase()) {
+          if (!activeGate || session.gateId.toLowerCase() !== activeGate.toLowerCase()) {
             this.authError.set(
               this.isRTL()
                 ? 'جلسة المشرف لا تطابق البوابة الحالية.'
@@ -246,6 +249,11 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
 
           this.username = '';
           this.panelStep.set('review');
+          if (!session.expiresAt || session.expiresAt <= Date.now()) {
+            this.disposeTemporaryCredentials();
+            return;
+          }
+          this.expiryTimer = setTimeout(() => this.disposeTemporaryCredentials(), session.expiresAt - Date.now());
           this.tempSupervisor.set(session);
         },
         error: (err) => {
@@ -289,6 +297,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   }
 
   private disposeTemporaryCredentials(): void {
+    clearTimeout(this.expiryTimer);
     clearTimeout(this.focusTimer);
     this.closedSession.next();
     this.username = '';

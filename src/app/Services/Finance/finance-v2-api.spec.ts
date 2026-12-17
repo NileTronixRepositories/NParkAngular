@@ -371,4 +371,16 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
     expect(receipt.status).toBe('Confirmed');
     expect(receipt.amount).toBe(30);
   });
+
+  it('requires 204 and rejects incomplete confirmation evidence',()=>{
+    const failure = jasmine.createSpy('unconfirmed');
+    ticketsSvc.collectCashierV2('target',25).subscribe({error:failure});
+    httpMock.expectOne(r=>r.url.endsWith('/CollectCashierV2')).flush({});
+    ticketsSvc.verifyBasePayment('target',25).subscribe({error:failure});
+    httpMock.expectOne(r=>r.url.endsWith('/VerifyBasePayment')).flush({
+      ticketId:'target',amount:25,source:'Ticket',cashierId:'user',gateId:'gate',pricingMode:'Exit',
+      paymentConfirmedAtUtc:'2026-12-15T07:00:00Z',
+    });
+    expect(failure).toHaveBeenCalledTimes(2);
+  });
 });

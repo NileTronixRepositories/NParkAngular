@@ -1,15 +1,13 @@
+import { ActiveTicketsBlockComponent } from './active-tickets-block';
+import { ExitGateBalanceComponent } from './exit-gate-balance';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, Inject, OnInit, OnDestroy, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
 
 import {
   TicketDto,
-  TicketAction,
-  TicketDetailsDto,
-  CollectDailyTicketsResponse,
   CalculateSalaryResponse,
-  ScanTicketResponse,
   ValidateExitByVehicleNumberResponse,
   ValidateExitByTextResponse,
   SearchTicketResponse,
@@ -17,16 +15,16 @@ import {
 } from '../../Domain/tickets/tickets.model';
 import {
   GateOperationResponse,
+  newerOperation,
+  shouldAcceptIncomingOperationState,
+  validExitOperation,
+  validUuid,
+  normalizeGateOperationResponse,
   PendingExitRequest,
   generateGateRequestId,
   isCompletedExitOperation,
-  isFailedGateOperationStatus,
   isInFlightGateOperationStatus,
-  isSoftwareCompletionMode,
   isTerminalGateOperationStatus,
-  isUncertainGateOutcome,
-  isUncertainHttpOutcome,
-  isUnresolvedGateOperationStatus,
 } from '../../Domain/Gate/gate-operation.models';
 import { GateOperationService } from '../../Services/Gate/gate-operation.service';
 import { GateOperationStoreService } from '../../Services/Gate/gate-operation-store.service';
@@ -37,49 +35,39 @@ import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 import { EXITGATE_I18N } from './exitgate.i18n';
 import {
   GateConnectionInfo,
+  LprAutomationMode,
   GateServices,
-  OpenGateResponse,
 } from '../../Services/Gate/gate-services';
-import { GatePeripheralFacade } from '../../Services/Gate/gate-peripheral.facade';
+import {
+  GatePeripheralFacade,
+  isExitConfiguration,
+} from '../../Services/Gate/gate-peripheral.facade';
 import { AuthService } from '../../Services/Auth/auth-service';
-import { GateType, GateDevicePeripheral, GateDto } from '../../Domain/Auth/auth.models';
+import { GateDevicePeripheral } from '../../Domain/Auth/auth.models';
 import { LocalHealthService } from '../../Services/Gate/local-health.service';
 import { ToastServices } from '../../Services/Toster/toast-services';
-import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
 
 import { ExitGateDevicesBlockComponent } from './exit-gate-devices-block-component/exit-gate-devices-block-component';
 import { ExitSanctionsBlockComponent } from './exit-sanctions-block-component/exit-sanctions-block-component';
-import { ExitTicketsTableBlockComponent } from './exit-tickets-table-block-component/exit-tickets-table-block-component';
 import { ExitValidationBlockComponent } from './exit-validation-block-component/exit-validation-block-component';
 import { SearchBlockComponent } from '../Shared/search-block-component/search-block-component';
 import { ExitTourService } from '../../Services/Exit/exit-tour.service';
 
 import { DashboardHubService } from '../../Services/OverView/dashboard-hub.service';
-import { TicketExitedNotification } from '../../Domain/OverView/dashboard-notifications.model';
 import { ScanHubService, ScanFileMessage } from '../../Services/Gate/scan-hub.service';
 import { ScannerAttachmentService } from '../../Services/Gate/scanner-attachment.service';
 import {
   LprSignalRService,
-  LprVehicleDetectedEvent,
+  LprCaptureEvent,
   MqttCaptureDetectedEvent,
 } from '../../Services/Gate/lpr-signalr.service';
 import { SanctionService } from '../../Services/Sanction/sanction.service';
 import { SanctionDto } from '../../Domain/Sanction/sanction.models';
 import { TicketExceedTransactionService } from '../../Services/TicketExceedTransaction/ticket-exceed-transaction.service';
-import {
-  CollectExceedTransactionsResponse,
-  CreateTicketExceedTransactionResponse,
-} from '../../Domain/TicketExceedTransaction/ticket-exceed-transaction.models';
-import {
-  ExitGateSettlementResult,
-  SettlementPartOutcome,
-  buildExitGateSettlementResult,
-  isNoneToCollectError,
-} from '../../Domain/tickets/exit-settlement.models';
-import { forkJoin, Observable, of, Subscription, timer } from 'rxjs';
+import { CreateTicketExceedTransactionResponse } from '../../Domain/TicketExceedTransaction/ticket-exceed-transaction.models';
+import { Subject, merge, auditTime, buffer, forkJoin, of, Subscription, timer } from 'rxjs';
 import { catchError, finalize, map, switchMap } from 'rxjs/operators';
 import { FinanceRecoveryService } from '../../Services/Finance/finance-recovery.service';
-import { FinanceService } from '../../Services/Finance/finance.service';
 import {
   BasePaymentReceipt,
   BasePaymentRecoveryRecord,
@@ -89,9 +77,10 @@ import {
   isUncertainFinanceHttpOutcome,
   isValidNonNegativeMoney,
   moneyEquals,
+  validBusinessDate,
+  validConfirmationTime,
   sumMoneyAmounts,
 } from '../../Domain/finance/finance.models';
-import { SupervisorModalBlockComponent } from '../Shared/supervisor-modal-block-component/supervisor-modal-block-component';
 import { SupervisorFinanceV2ModalComponent } from '../Finance/supervisor-finance-v2-modal/supervisor-finance-v2-modal';
 import { ParkingSettlementReceipt } from '../../Domain/finance/finance.models';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
@@ -105,19 +94,18 @@ import { PriceType } from '../../Domain/parking-config/parking-config.model';
 import { environment } from '../../Shared/environment/environment';
 
 type ExitToastLevel = 'success' | 'warn' | 'error' | 'info';
-type ExitFeedbackTarget = 'validation' | 'openGate' | 'supervisor';
 
 @Component({
   selector: 'app-exitgate-component',
   standalone: true,
   imports: [
     CommonModule,
+    ActiveTicketsBlockComponent,
+    ExitGateBalanceComponent,
     FormsModule,
     ExitGateDevicesBlockComponent,
     ExitSanctionsBlockComponent,
-    ExitTicketsTableBlockComponent,
     SearchBlockComponent,
-    SupervisorModalBlockComponent,
     SupervisorFinanceV2ModalComponent,
     TicketDetailsModalBlockComponent,
     TranslatePipePipe,
@@ -139,15 +127,13 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   private readonly gatePeripheralFacade = inject(GatePeripheralFacade);
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastServices);
-  private readonly nfc = inject(NfcReaderService);
   private readonly exitTour = inject(ExitTourService);
-  private readonly router = inject(Router);
 
   // NEW: SignalR Hub
-  private readonly dashboardHub = inject(DashboardHubService);
+  readonly dashboardHub = inject(DashboardHubService);
   private readonly scanHub = inject(ScanHubService);
   private readonly scannerAttachment = inject(ScannerAttachmentService);
-  private readonly lprSignalR = inject(LprSignalRService);
+  readonly lprSignalR = inject(LprSignalRService);
   private readonly sanctionSvc = inject(SanctionService);
   private readonly ticketExceedTransactionSvc = inject(TicketExceedTransactionService);
   private readonly localPrint = inject(LocalPrintService);
@@ -157,7 +143,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   private readonly gateOperationSvc = inject(GateOperationService);
   private readonly gateOperationStore = inject(GateOperationStoreService);
   private readonly financeRecovery = inject(FinanceRecoveryService);
-  private readonly hubSubscriptions = new Subscription();
   private readonly localHealth = inject(LocalHealthService);
 
   startTour(): void {
@@ -175,60 +160,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   ) {}
 
   t(key: string, params?: any[]): string {
-    const fallback: Record<'ar' | 'en', Record<string, string>> = {
-      ar: {
-        helpTour: 'شرح الواجهة',
-        gate_info: 'بيانات اتصال البوابة',
-        print_qr: 'QR',
-        print_receipt: 'الإيصال',
-        take_snapshot: 'التقاط صورة',
-        snapshot_failed: 'تعذر تحميل لقطة الكاميرا.',
-        scanner_ready: 'كاميرا الرؤية الأمامية',
-        vehicle_images: 'صور المركبة',
-        vehicle_images_attached: 'تم إرفاق صور المركبة',
-        vehicle_images_optional: 'صور المركبة اختيارية.',
-        ready_to_scan: 'جاهز للمسح',
-        scan_instruction: 'امسح QR أو الكارت أو أدخل رقم السيارة للتحقق والخروج.',
-        ticketNumber: 'رقم التذكرة',
-        startDate: 'تاريخ البداية',
-        scan_render_failed: 'تعذر عرض الملف الممسوح.',
-        supervisor_credentials_required:
-          'يرجى إدخال اسم المستخدم وكلمة المرور للسوبرفايزر',
-        no_ticket_for_exit: 'لا توجد تذكرة مرتبطة بهذا الكود لإتمام الخروج.',
-        collect_ticket_missing: 'لا يمكن تحصيل المبلغ: لا يوجد رقم تذكرة متاح.',
-        nfc_read_failed:
-          'تعذر قراءة الكارت. تأكد من توصيل وتشغيل قارئ الـ NFC.',
-        select_gate_first: 'يرجى اختيار بوابة أولاً',
-      },
-      en: {
-        helpTour: 'Help Tour',
-        gate_info: 'Gate connection info',
-        print_qr: 'QR',
-        print_receipt: 'Receipt',
-        take_snapshot: 'Take snapshot',
-        snapshot_failed: 'Failed to load camera snapshot.',
-        scanner_ready: 'Front View Cam',
-        vehicle_images: 'Vehicle images',
-        vehicle_images_attached: 'Vehicle images attached',
-        vehicle_images_optional: 'Vehicle images are optional.',
-        ready_to_scan: 'Ready to scan',
-        scan_instruction: 'Scan QR, card, or enter the vehicle number to validate exit.',
-        ticketNumber: 'Ticket Number',
-        startDate: 'Start Date',
-        scan_render_failed: 'Error rendering scan.',
-        supervisor_credentials_required: 'Please enter supervisor username and password.',
-        no_ticket_for_exit: 'No ticket is linked to this code to complete exit.',
-        collect_ticket_missing: 'Cannot collect: no ticket number is available.',
-        nfc_read_failed:
-          'Could not read the card. Check that the NFC reader is connected and running.',
-        select_gate_first: 'Please select a gate first.',
-      },
-    };
-    let text =
-      this.dict[this.lang.current]?.[key] ??
-      fallback[this.lang.current]?.[key] ??
-      fallback.en[key] ??
-      this.lang.fallbackText(key);
+    let text = this.dict[this.lang.current]?.[key] ?? this.lang.fallbackText(key);
     if (params && params.length > 0) {
       params.forEach((p, i) => {
         text = text.replace(`{${i}}`, p);
@@ -264,29 +196,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.toast.error(message);
   }
 
-  private setFeedback(
-    target: ExitFeedbackTarget,
-    key: string,
-    level: ExitToastLevel,
-    params?: any[],
-  ): string {
-    const message = this.notify(level, key, params);
-    if (target === 'validation') {
-      this.validationMessage = level === 'error' ? null : message;
-      this.validationError = level === 'error' ? message : null;
-      return message;
-    }
-    if (target === 'openGate') {
-      this.validationOpenGateError = level === 'success' ? null : message;
-      if (level === 'success') {
-        this.validationMessage = message;
-      }
-      return message;
-    }
-    this.supervisorCollectError = level === 'success' ? null : message;
-    return message;
-  }
-
   private clearValidationFeedback(): void {
     this.validationError = null;
     this.validationOpenGateError = null;
@@ -296,17 +205,10 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.validationCollectingAndExiting = false;
     this.currentExitEligibility = null;
     this.salarySummary = null;
-    this.activeExitGateOperation = null;
-    this.pendingExitRequest = null;
-    this.exitSubmissionUncertain = false;
-    this.exitRequestConflict = false;
+    this.boundQuoteContext = null;
   }
 
   // ====== Gate devices / state ======
-  gatesList: GateDto[] = [];
-  selectedGateId: number | null = null;
-  gateLoading = false;
-  gateSaving = false;
   gatePeripheral: GateDevicePeripheral | null = null;
   operationalPriceType: PriceType | null = null;
   manualOpenLoading = false;
@@ -314,12 +216,9 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   reconcilingOperation = false;
   reconcilableGateOperations: GateOperationResponse[] = [];
   supervisorReconcileEvidence: Record<string, string> = {};
-  supervisorUnsettledTotal: number | null = null;
   private selectedTicketValidExitDate: { ticketId: string; validExitDate: string } | null = null;
-  private readonly financeSvc = inject(FinanceService);
 
   // ====== Dashboard KPI ======
-  totalPriceToday = 0;
   scannedFile: { name: string; url: string; safeUrl?: any; type: string; bytes: any } | null = null;
   snapshotLoading = false;
   snapshotError: string | null = null;
@@ -331,53 +230,18 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   searchResults: TicketDto[] = [];
   headerTicketSearchText = '';
 
-  searchingTicketNumber = false;
-
   salarySummary: CalculateSalaryResponse | null = null;
 
   // ====== Exit / collect flags ======
   addingExitTicket = false;
-  exitTicketAdded = false;
-  exitProcessing = false;
 
-  // ====== Daily collect / supervisor (Finance V2 enabled by default; legacy disabled when V2 active) ======
-  useFinanceV2Settlement = true;
   showFinanceV2SettlementModal = false;
-  collectLoading = false;
-  collectSummary: CollectDailyTicketsResponse | null = null;
-  exceedCollectSummary: CollectExceedTransactionsResponse | null = null;
-  settlementResult: ExitGateSettlementResult | null = null;
-  private settlementInFlight = false;
-
-  supervisorUsername = '';
-  supervisorPassword = '';
-  supervisorCollectLoading = false;
-  showSupervisorCollectModal = false;
-  supervisorCollectError: string | null = null;
-  supervisorExceedCollectToken: string | null = null;
 
   // Ticket Details Modal
   showTicketDetailsModal = false;
   selectedTicketForModal: TicketDto | null = null;
 
-  // ====== NFC ======
-  readingCard = false;
-
-  // ====== Tickets list & filters ======
-  tickets: TicketDto[] = [];
-  filtered: TicketDto[] = [];
-  loading = false;
-  Math = Math;
-
-  q = '';
-  action: TicketAction | '' = 'OUT';
-  gate = '';
-
-  page = 1;
-  pageSize = 10;
-
   // Cashier confirm & Finance V2 Base Payment Recovery (WP C & WP D)
-  cashierConfirming = false;
   basePaymentInFlight = false;
   pendingBasePaymentAttempt: BasePaymentRecoveryRecord | null = null;
   verifyingBasePayment = false;
@@ -407,7 +271,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   // ====== Exit Validation ======
   vehicleValidationLoading = false;
   textValidationLoading = false;
-  vehicleValidationResult: ValidateExitByVehicleNumberResponse | null = null;
   textValidationResult: ValidateExitByTextResponse | null = null;
   detectedVehicleNumber = '';
   validationMessage: string | null = null;
@@ -417,7 +280,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   gateConnectionError: string | null = null;
   validationOpenGateLoading = false;
   validationOpenGateError: string | null = null;
-  lastValidationOpenGateResponse: OpenGateResponse | null = null;
   validationCalculatedFee: number | null = null;
   validationAwaitingCollection = false;
   validationCollectingAndExiting = false;
@@ -426,183 +288,335 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   pendingExitRequest: PendingExitRequest | null = null;
   exitSubmissionUncertain = false;
   exitRequestConflict = false;
-  private lastSubmittedExitRequestId: string | null = null;
   exceedTransactions: CreateTicketExceedTransactionResponse[] = [];
   private readonly printedExceedTransactionIds = new Set<string>();
-  private readonly completedExitOperationIds = new Set<string>();
-  private readonly completedExitTicketIds = new Set<string>();
   private lastValidatedInputText: string | null = null;
-  lprMembershipLoading = false;
-  lprSignalRConnected = false;
-  lprSignalRError: string | null = null;
+
   clearValidationTextNonce = 0;
   focusValidationTextNonce = 0;
   setValidationTextNonce = 0;
   validationTextValue = '';
-  private pendingValidationSource: 'validationText' | 'universal' = 'validationText';
   private pendingExitValidation: {
     text: string;
     source: 'validationText' | 'universal';
   } | null = null;
 
+  private readonly subscriptions = new Subscription();
+  private readonly invalidations = new Subject<'balance' | 'tickets' | 'both'>();
+  readonly balanceRefresh = new Subject<void>();
+  readonly ticketsRefresh = new Subject<void>();
+  private readonly session = this.auth.exitSession();
+  private readonly token = this.auth.token;
+  private readonly captures = new Set<string>();
+  private deferredCapture?: LprCaptureEvent;
+  observedCapture: LprCaptureEvent | null = null;
+  captureMessage = '';
+  private plateKey: string | null = null;
+  private disposed = false;
+
+  get currentSession(): boolean {
+    return !this.disposed && !!this.session?.canRead && this.auth.activeToken() === this.token;
+  }
+
+  get canFinance(): boolean {
+    return this.currentSession && (!this.isSupervisor || !!this.session?.canSettle);
+  }
+
+  get cashierReady(): boolean {
+    return !this.isSupervisor && this.isExitGateConnectionReady;
+  }
+
   get isExitGateConnectionReady(): boolean {
-    return this.gatePeripheralFacade.hasControlConnection(this.gateConnectionInfo);
+    return (
+      this.currentSession &&
+      !!this.gateConnectionInfo &&
+      this.operationalPriceType !== null &&
+      (!this.gateConnectionInfo.enableExitGateMqtt ||
+        this.gatePeripheralFacade.hasControlConnection(this.gateConnectionInfo))
+    );
+  }
+
+  get paymentBusy(): boolean {
+    return this.basePaymentInFlight || this.registeringExceed || this.verifyingBasePayment;
   }
 
   private get isExitValidationBusy(): boolean {
     return (
+      this.paymentBusy ||
       this.textValidationLoading ||
       this.vehicleValidationLoading ||
-      this.lprMembershipLoading ||
       this.addingExitTicket ||
       this.validationOpenGateLoading
     );
   }
 
-  get hasValidatedTicketForExceed(): boolean {
-    return !!(
-      this.selectedTicketForExceed?.id ||
-      this.vehicleValidationResult?.ticketId ||
-      this.textValidationResult?.ticketId
-    );
-  }
-
   get isSupervisor(): boolean {
-    return this.auth.isSupervisor;
+    return !!this.session?.supervisor;
   }
-
-  // ========= Lifecycle =========
 
   ngOnInit(): void {
-    this.initGatePeripheral();
+    this.subscriptions.add(this.auth.sessionChanged$.subscribe(() => this.dispose()));
     this.loadGateConnectionInfo();
-    this.loadOperationalPricingMode();
-    this.loadSanctions();
-    this.reloadList();
-    if (this.isSupervisor) {
-      this.loadSupervisorUnsettledBalance();
-    }
+  }
 
-    this.initSignalRExitNotifications();
-
-    this.scanHub.start().then(() => {
-      const gateId = this.auth.getGateId();
-      if (gateId) {
-        this.scanHub.joinStation(gateId.toString());
-      }
-    });
-
-    this.lprSignalR
-      .start()
-      .then(() => {
-        this.lprSignalRConnected = true;
-        this.lprSignalRError = null;
-        this.cdr.markForCheck();
+  loadGateConnectionInfo(): void {
+    if (!this.currentSession || this.gateConnectionLoading || this.gateConnectionInfo) return;
+    const gateId = this.session!.gateId;
+    this.gateConnectionLoading = true;
+    this.gateConnectionError = null;
+    this.subscriptions.add(
+      forkJoin({
+        info: this.gatePeripheralFacade.getConnectionInfo(gateId),
+        config: this.parkingConfigSvc.getOperationalConfiguration(true),
       })
-      .catch((err) => {
-        console.error('LPR SignalR (Exitgate) connection error', err);
-        this.lprSignalRConnected = false;
-        this.lprSignalRError = 'LPR SignalR connection failed';
-        this.cdr.markForCheck();
-      });
-
-    this.hubSubscriptions.add(
-      this.auth.sessionChanged$?.subscribe(() => {
-        if (!this.auth.isLoggedIn()) {
-          this.exitTour.cancelTour();
-          this.hubSubscriptions.unsubscribe();
-          void Promise.allSettled([
-            this.dashboardHub.stop(),
-            this.scanHub.stop(),
-            this.lprSignalR.stop(),
-          ]);
-        }
-      }),
-    );
-
-    this.hubSubscriptions.add(
-      this.scanHub.scan$.subscribe((msg) => {
-        console.log('ExitgateComponent: Received scan event', msg.fileName);
-        this.handleScannedFile(msg);
-      }),
-    );
-
-    this.hubSubscriptions.add(
-      this.lprSignalR.vehicleDetected$.subscribe((event) => {
-        this.handleLprVehicleDetected(event);
-      }),
-    );
-
-    this.hubSubscriptions.add(
-      this.lprSignalR.mqttCaptureDetected$.subscribe((event) => {
-        this.handleMqttCaptureDetected(event);
-      }),
-    );
-
-    this.hubSubscriptions.add(
-      this.gateOperationStore.operationUpdates$.subscribe((op) => {
-        if (op.operationType !== 'Exit') return;
-        this.syncReconcilableGateOperation(op);
-        const matchesActive =
-          this.activeExitGateOperation?.operationId === op.operationId ||
-          this.sameId(this.textValidationResult?.ticketId, op.ticketId) ||
-          this.sameId(this.vehicleValidationResult?.ticketId, op.ticketId) ||
-          this.sameId(this.selectedTicketForExceed?.id, op.ticketId) ||
-          (!!this.pendingExitRequest &&
-            this.sameId(this.pendingExitRequest.ticketId, op.ticketId) &&
-            (!op.gateId ||
-              !this.pendingExitRequest.gateId ||
-              this.sameId(this.pendingExitRequest.gateId, op.gateId)));
-        if (matchesActive) {
-          this.applyExitGateOperation(op);
-          this.cdr.markForCheck();
-        }
-      }),
-    );
-
-    if (this.dashboardHub.reconnected$) {
-      this.hubSubscriptions.add(
-        this.dashboardHub.reconnected$.subscribe(() => {
-          this.onDashboardHubReconnected();
+        .pipe(finalize(() => (this.gateConnectionLoading = false)))
+        .subscribe({
+          next: ({ info, config }) => {
+            if (!this.currentSession) return;
+            if (
+              !isExitConfiguration(info, gateId) ||
+              !this.sameId(config?.gateId, gateId) ||
+              ![PriceType.Entry, PriceType.Exit].includes(config.priceType)
+            ) {
+              this.gateConnectionError = this.t('gate_connection_required');
+              return;
+            }
+            this.operationalPriceType = config.priceType;
+            this.gateConnectionInfo = info;
+            this.gatePeripheral = this.gatePeripheralFacade.mergeConnectionInfo(
+              this.auth.getGateData(),
+              info,
+            );
+            if (!this.isExitGateConnectionReady)
+              this.gateConnectionError = this.t('gate_controller_mapping_missing');
+            this.connectWorkspace();
+          },
+          error: () => (this.gateConnectionError = this.t('gate_connection_required')),
         }),
+    );
+  }
+
+  private connectWorkspace(): void {
+    const hub = this.dashboardHub;
+    const add = (subscription: Subscription) => this.subscriptions.add(subscription);
+    add(
+      this.invalidations
+        .pipe(buffer(this.invalidations.pipe(auditTime(150))))
+        .subscribe((events) => {
+          if (events.some((event) => event !== 'tickets')) this.balanceRefresh.next();
+          if (events.some((event) => event !== 'balance')) this.ticketsRefresh.next();
+        }),
+    );
+    add(hub.gateBalanceChanged$.subscribe(() => this.invalidations.next('balance')));
+    add(hub.activeTicketsChanged$.subscribe(() => this.invalidations.next('tickets')));
+    add(hub.ticketAdded$.subscribe(() => this.invalidations.next('tickets')));
+    add(
+      hub.ticketExited$.subscribe((event) => {
+        if (this.sameId(event.gateId, this.currentGateId)) this.invalidations.next('both');
+      }),
+    );
+    add(
+      this.gateOperationStore.operationUpdates$.subscribe((op) => this.applyExitGateOperation(op)),
+    );
+    add(
+      merge(hub.reconnected$, this.lprSignalR.reconnected$)
+        .pipe(auditTime(100))
+        .subscribe(() => this.resync()),
+    );
+    add(
+      timer(30000, 30000).subscribe(() => {
+        if (hub.state() !== 'Connected' || this.lprSignalR.state() !== 'Connected') this.resync();
+      }),
+    );
+    add(this.lprSignalR.exitProcessed$.subscribe((event) => this.handleCapture(event, 'Backend')));
+    add(
+      this.lprSignalR.mqttCaptureDetected$.subscribe((event) =>
+        this.handleMqttCaptureDetected(event),
+      ),
+    );
+    if (!this.isSupervisor) {
+      this.restoreFinanceRecoveryForCurrentContext();
+      this.loadSanctions();
+      add(
+        this.lprSignalR.vehicleDetected$.subscribe((event) =>
+          this.handleCapture(event, 'Frontend'),
+        ),
+      );
+      add(this.scanHub.scan$.subscribe((msg) => this.handleScannedFile(msg)));
+      void this.scanHub
+        .start()
+        .then(() => {
+          if (this.currentSession) this.scanHub.joinStation(this.session!.gateId);
+        })
+        .catch(() => this.notify('warn', 'scan_render_failed'));
+      const url = this.gatePeripheralFacade.cameraUrl(this.gateConnectionInfo);
+      if (url) this.loadCameraSnapshot(url);
+      add(
+        timer(0, 5000)
+          .pipe(switchMap(() => this.localHealth.checkPcHealth()))
+          .subscribe((healthy) => {
+            if (this.gatePeripheral) this.gatePeripheral.hasPc = healthy;
+          }),
       );
     }
-
     this.recoverExitOperationsForCurrentContext();
-    this.restoreFinanceRecoveryForCurrentContext();
+    void Promise.allSettled([hub.start(), this.lprSignalR.start()]);
+  }
 
-    this.hubSubscriptions.add(
-      timer(0, 5000)
-        .pipe(switchMap(() => this.localHealth.checkPcHealth()))
-        .subscribe((isHealthy) => {
-          if (this.gatePeripheral) {
-            this.gatePeripheral.hasPc = isHealthy;
-            this.cdr.markForCheck();
+  resync(): void {
+    if (!this.currentSession) return;
+    this.refreshBoth();
+    this.recoverExitOperationsForCurrentContext();
+  }
+
+  private refreshBoth(): void {
+    this.balanceRefresh.next();
+    this.ticketsRefresh.next();
+  }
+
+  private dispose(): void {
+    this.disposed = true;
+    this.subscriptions.unsubscribe();
+    this.exitTour.cancelTour();
+    this.gateConnectionInfo = null;
+    this.operationalPriceType = null;
+    this.gatePeripheral = null;
+    this.showFinanceV2SettlementModal = false;
+    this.observedCapture = null;
+    this.deferredCapture = undefined;
+    this.captures.clear();
+    this.activeExitGateOperation = null;
+    this.pendingExitRequest = null;
+    this.selectedTicketForExceed = null;
+    this.textValidationResult = null;
+    this.clearScannedFile();
+  }
+
+  ngOnDestroy(): void {
+    if (!this.disposed && this.auth.token === this.token) {
+      void Promise.allSettled([
+        this.dashboardHub.stop(),
+        this.scanHub.stop(),
+        this.lprSignalR.stop(),
+      ]);
+    }
+    this.dispose();
+  }
+
+  private handleCapture(event: LprCaptureEvent, mode: LprAutomationMode): void {
+    if (
+      !this.currentSession ||
+      this.gateConnectionInfo?.lprAutomationMode !== mode ||
+      event?.automationMode !== mode ||
+      !this.sameId(event.gateId, this.currentGateId) ||
+      !validUuid(event.captureId) ||
+      event.duplicateOf != null ||
+      typeof event.vehicleNumber !== 'string' ||
+      !event.vehicleNumber.trim() ||
+      typeof event.vehicleNumberKey !== 'string' ||
+      !event.vehicleNumberKey.trim()
+    )
+      return;
+    const key = event.captureId.toLowerCase();
+    if (this.captures.has(key)) return;
+    if (mode === 'Frontend') {
+      if (
+        !this.cashierReady ||
+        event.disposition !== 'FrontendAccepted' ||
+        event.operation ||
+        (event.ticketId != null && !validUuid(event.ticketId))
+      )
+        return;
+    } else if (event.disposition === 'BackendAccepted' || event.disposition === 'OperationReused') {
+      if (!event.operation) return;
+      let op: GateOperationResponse;
+      try {
+        op = normalizeGateOperationResponse(event.operation);
+      } catch {
+        return;
+      }
+      if (
+        !this.scopedOperation(op) ||
+        !this.sameId(op.ticketId, event.ticketId) ||
+        (event.disposition === 'BackendAccepted' &&
+          (op.source !== 'Lpr' || !this.sameId(event.captureId, op.captureId)))
+      )
+        return;
+      this.gateOperationStore.upsertOperation(op, false);
+      if (this.activeExitGateOperation && newerOperation(this.activeExitGateOperation, op)) return;
+    } else if (!['NotEligible', 'Rejected'].includes(event.disposition) || event.operation) return;
+
+    this.captures.add(key);
+    if (this.captures.size > 256) this.captures.delete(this.captures.values().next().value!);
+    this.detectedVehicleNumber = event.vehicleNumber;
+    this.observedCapture = event;
+    this.captureMessage = event.reasonCode
+      ? this.getExitValidationBusinessMessage({
+          reasonCode: event.reasonCode,
+        } as ValidateExitByTextResponse)
+      : this.t('v2' + event.disposition);
+    if (mode === 'Backend') return;
+
+    if (this.isExitValidationBusy || this.pendingBasePaymentAttempt || this.pendingSanctionRecovery)
+      this.deferredCapture = event;
+    else this.validatePlate(event);
+  }
+
+  loadDeniedCapture(event: LprCaptureEvent): void {
+    if (
+      !this.cashierReady ||
+      this.isExitValidationBusy ||
+      this.pendingBasePaymentAttempt ||
+      this.pendingSanctionRecovery ||
+      event?.disposition !== 'NotEligible' ||
+      !event.vehicleNumberKey?.trim()
+    )
+      return;
+    this.validatePlate(event, false);
+  }
+
+  private validatePlate(event: LprCaptureEvent, autoExitIfEligible = true): void {
+    if (
+      !this.cashierReady ||
+      this.pendingExitRequest ||
+      this.pendingBasePaymentAttempt ||
+      this.pendingSanctionRecovery
+    )
+      return;
+    this.clearValidationFeedback();
+    this.textValidationResult = null;
+    this.vehicleValidationLoading = true;
+    this.plateKey = event.vehicleNumberKey;
+    this.lastValidatedInputText = null;
+    this.subscriptions.add(
+      this.svc.validateExitByVehicleNumber(event.vehicleNumberKey).subscribe({
+        next: (result) => {
+          this.vehicleValidationLoading = false;
+          if (!this.cashierReady || (event.ticketId && !this.sameId(result.ticketId, event.ticketId))) {
+            this.validationError = this.t('failed_to_validate');
+            this.processPendingExitValidation();
+            return;
           }
-        }),
+          this.handleExitValidationResult(
+            { ...result, inputText: event.vehicleNumberKey, matchType: 'VehicleNumber' },
+            autoExitIfEligible && !!event.ticketId,
+          );
+        },
+        error: () => {
+          this.vehicleValidationLoading = false;
+          this.validationError = this.t('failed_to_validate');
+          this.processPendingExitValidation();
+        },
+      }),
     );
   }
 
   private handleScannedFile(msg: ScanFileMessage): void {
     const currentGateId = this.auth.getGateId();
-    if (
-      msg.stationId &&
-      currentGateId &&
-      !this.sameId(msg.stationId, currentGateId)
-    ) {
+    if (msg.stationId && currentGateId && !this.sameId(msg.stationId, currentGateId)) {
       return;
     }
 
-    console.log(
-      '%c ExitgateComponent: [SCAN EVENT] Handling file: ' + msg.fileName,
-      'color: #00ffff; font-weight: bold;',
-    );
-    console.table({
-      fileName: msg.fileName,
-      contentType: msg.contentType,
-      stationId: msg.stationId,
-      bytesLength: (msg.bytes as any)?.length || 'N/A',
-    });
     this.showToast('success', `${this.t('scanner_ready')}: ${msg.fileName}`);
 
     if (this.scannedFile?.url) {
@@ -611,7 +625,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
     try {
       const attachment = this.scannerAttachment.fromScanMessage(msg);
-      console.log('ExitgateComponent: Final data size:', attachment.size);
 
       this.scannedFile = {
         name: attachment.name,
@@ -621,10 +634,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         bytes: attachment.bytes,
       };
 
-      console.log('ExitgateComponent: Processed file', msg.fileName);
       this.cdr.markForCheck();
     } catch (err) {
-      console.error('ExitgateComponent: Error rendering scan', err);
       this.notify('error', 'scan_render_failed');
     }
   }
@@ -649,22 +660,23 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.snapshotError = null;
     this.cdr.markForCheck();
 
-    this.gateSvc.getSnapshot(cameraUrl).subscribe({
-      next: (blob) => {
-        this.attachSnapshotBlob(blob);
-      },
-      error: (err) => {
-        console.error('Exit camera snapshot error', err);
-        this.snapshotLoading = false;
-        this.snapshotError = this.t('snapshot_failed');
-        this.notify('warn', 'snapshot_failed');
-        this.cdr.markForCheck();
-      },
-      complete: () => {
-        this.snapshotLoading = false;
-        this.cdr.markForCheck();
-      },
-    });
+    this.subscriptions.add(
+      this.gateSvc.getSnapshot(cameraUrl).subscribe({
+        next: (blob) => {
+          this.attachSnapshotBlob(blob);
+        },
+        error: () => {
+          this.snapshotLoading = false;
+          this.snapshotError = this.t('snapshot_failed');
+          this.notify('warn', 'snapshot_failed');
+          this.cdr.markForCheck();
+        },
+        complete: () => {
+          this.snapshotLoading = false;
+          this.cdr.markForCheck();
+        },
+      }),
+    );
   }
 
   private attachSnapshotBlob(blob: Blob): void {
@@ -682,145 +694,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     };
 
     this.cdr.markForCheck();
-  }
-
-  ngOnDestroy(): void {
-    this.exitTour.cancelTour();
-    this.hubSubscriptions.unsubscribe();
-    this.dashboardHub.stop();
-    this.scanHub.stop();
-    this.lprSignalR.stop();
-  }
-
-  private handleLprVehicleDetected(event: LprVehicleDetectedEvent): void {
-    const gateMatch = this.getLprGateMatch(event.gateId);
-
-    console.log('[Exit LPR SignalR] gate match check', {
-      eventGateId: event.gateId,
-      authGateId: this.auth.getGateId(),
-      connectionGateId: this.gateConnectionInfo?.gateId,
-      isCurrentGate: gateMatch,
-      vehicleNumber: event.vehicleNumber,
-    });
-
-    if (!gateMatch) {
-      return;
-    }
-
-    const vehicleNumber = this.normalizeRawSignalRVehicleNumber(event.vehicleNumber);
-    if (!vehicleNumber) return;
-
-    console.log('[Exit LPR SignalR] applying raw vehicleNumber to validation field', {
-      rawVehicleNumber: event.vehicleNumber,
-      vehicleNumber,
-      gateId: event.gateId,
-    });
-
-    this.showToast('success', `${this.t('lpr_vehicle_received')}: ${vehicleNumber}`);
-    this.onDetectedVehicleNumber(vehicleNumber);
-    this.cdr.markForCheck();
-  }
-
-  private getLprGateMatch(gateId: string | number | null | undefined): boolean {
-    if (!gateId) return false;
-
-    const eventGateId = String(gateId).trim().toLowerCase();
-    const candidates = [this.auth.getGateId(), this.gateConnectionInfo?.gateId]
-      .filter((id) => id !== null && id !== undefined && String(id).trim().length > 0)
-      .map((id) => String(id).trim().toLowerCase());
-
-    return candidates.includes(eventGateId);
-  }
-
-  // ========= Init helpers =========
-
-  private getStartOfDayIso(): string {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d.toISOString();
-  }
-
-  private initGatePeripheral(): void {
-    this.gatePeripheral = this.auth.getGateData();
-
-    if (!this.auth.isLoggedIn()) return;
-
-    if (!this.gatePeripheral) {
-      if (this.auth.role === 'Admin') {
-        this.router.navigate(['/overview']);
-        return;
-      }
-      this.notify('warn', 'select_gate_first');
-      this.router.navigate(['/gate-selection']);
-      return;
-    }
-  }
-
-  private loadOperationalPricingMode(): void {
-    const activeGateId = this.currentGateId;
-    if (!activeGateId) {
-      this.operationalPriceType = null;
-      return;
-    }
-    this.parkingConfigSvc
-      .getOperationalConfiguration(true)
-      .pipe(catchError(() => of(null)))
-      .subscribe((cfg) => {
-        if (!cfg || !this.sameId(cfg.gateId, this.currentGateId)) {
-          return;
-        }
-        this.operationalPriceType = cfg.priceType;
-        this.cdr.markForCheck();
-      });
-  }
-
-  private loadGateConnectionInfo(gateId: string | number | null = this.auth.getGateId()): void {
-    if (!gateId) {
-      this.gateConnectionInfo = null;
-      this.gateConnectionLoading = false;
-      this.gateConnectionError = this.t('gate_connection_required');
-      return;
-    }
-
-    this.gateConnectionLoading = true;
-    this.gateConnectionError = null;
-    this.snapshotError = null;
-
-    this.gatePeripheralFacade.getConnectionInfo(gateId).subscribe({
-      next: (info) => {
-        this.gateConnectionInfo = info;
-        this.mergeGateConnectionIntoPeripheral(info);
-        if (!this.gatePeripheralFacade.hasControlConnection(info)) {
-          this.gateConnectionError = this.t('gate_controller_mapping_missing');
-        }
-
-        const cameraUrl = this.gatePeripheralFacade.cameraUrl(info);
-        if (cameraUrl) {
-          this.loadCameraSnapshot(cameraUrl);
-        }
-      },
-      error: (err) => {
-        this.gateConnectionInfo = null;
-        this.gateConnectionLoading = false;
-        this.gateConnectionError = this.t('gate_connection_required');
-        this.handleError('Gate/connection-info', err);
-      },
-      complete: () => {
-        this.gateConnectionLoading = false;
-      },
-    });
-  }
-
-  private mergeGateConnectionIntoPeripheral(info: GateConnectionInfo): void {
-    this.gatePeripheral = this.gatePeripheralFacade.mergeConnectionInfo(
-      this.gatePeripheral,
-      info,
-    );
-  }
-
-  private handleError(operation: string, err: any): void {
-    console.error(`${operation} error`, err);
-    this.toast.fromProblem(err);
   }
 
   private handleTicketExceedError(err: any): void {
@@ -841,7 +714,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         code === 'Sanction.AlreadyApplied' ? 'sanction_already_applied' : 'exceed_already_exists',
       );
       if (this.lastValidatedInputText) {
-        this.revalidateCurrentTicketEligibility(this.lastValidatedInputText, false);
+        this.revalidateSanctionTargetTicket();
       }
       return;
     }
@@ -921,101 +794,10 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     return typeof raw?.code === 'string' ? raw.code : null;
   }
 
-  // ========= SignalR Exit Notifications =========
-
-  private initSignalRExitNotifications(): void {
-    this.dashboardHub
-      .start()
-      .catch((err) => console.error('DashboardHub (Exitgate) connection error', err));
-
-    this.hubSubscriptions.add(
-      this.dashboardHub.ticketExited$.subscribe((n: TicketExitedNotification) => {
-        if (!n) return;
-        const isSameGate =
-          !n.gateId || !this.currentGateId || this.sameId(n.gateId, this.currentGateId);
-
-        this.clearPendingExitRequestForTicket(n.ticketId);
-        this.refreshSanctionsTickets(n.ticketId);
-
-        if (!isSameGate || this.hasCompletedExitForTicket(n.ticketId)) {
-          return;
-        }
-
-        this.markCompletedExitTicket(n.ticketId);
-        this.reloadList();
-        const msg = this.buildExitNotificationMessage(n);
-        this.showToast('success', msg);
-      }),
-    );
-  }
-
-  private buildExitNotificationMessage(n: TicketExitedNotification): string {
-    const gateLabel =
-      this.lang.current === 'ar'
-        ? `بوابة ${n.gateNumber || ''}`.trim()
-        : `Gate ${n.gateNumber || ''}`.trim();
-
-    const hasNumericPrice = typeof n.price === 'number' && Number.isFinite(n.price);
-    if (!hasNumericPrice) {
-      return this.lang.current === 'ar'
-        ? `${gateLabel} - تم تسجيل خروج التذكرة رقم ${n.ticketId}`
-        : `${gateLabel} - Ticket #${n.ticketId} exited`;
-    }
-
-    const priceText =
-      this.lang.current === 'ar' ? `${n.price!.toFixed(2)} ج.م` : `${n.price!.toFixed(2)} EGP`;
-
-    return this.lang.current === 'ar'
-      ? `${gateLabel} - تم خروج التذكرة رقم ${n.ticketId} بمبلغ ${priceText}`
-      : `${gateLabel} - Ticket #${n.ticketId} exited with amount ${priceText}`;
-  }
-
-  // ========= Gates =========
-
-  confirmGateSelection(): void {
-    if (!this.selectedGateId) return;
-
-    this.gateSaving = true;
-    this.auth.selectGate(this.selectedGateId, GateType.Exit).subscribe({
-      next: (res) => {
-        this.gateSaving = false;
-
-        if (res?.gateDevicePeripheral) {
-          this.gatePeripheral = res.gateDevicePeripheral;
-        } else {
-          this.gatePeripheral = this.auth.getGateData();
-        }
-
-        this.notify('success', 'outOnlyTitle');
-        this.pendingExitRequest = null;
-        this.exitSubmissionUncertain = false;
-        this.exitRequestConflict = false;
-        this.activeExitGateOperation = null;
-        this.loadGateConnectionInfo(this.selectedGateId);
-        this.loadOperationalPricingMode();
-        this.dashboardHub.reconnect?.().catch((err) =>
-          console.error('DashboardHub reconnect error after gate change', err),
-        );
-        this.recoverExitOperationsForCurrentContext();
-        this.restoreFinanceRecoveryForCurrentContext();
-
-        if (this.selectedGateId) {
-          this.scanHub.joinStation(this.selectedGateId.toString());
-        }
-      },
-      error: (err) => {
-        this.handleError('selectGate', err);
-        this.gateSaving = false;
-      },
-    });
-  }
-
-  // ========= Sanctions =========
-
   private loadSanctions(): void {
     this.sanctionSvc.getAll().subscribe({
       next: (res) => (this.allSanctions = res || []),
-      error: (err) => this.handleError('Sanction/GetAll', err),
+      error: (err) => this.toast.fromProblem(err),
     });
   }
 
@@ -1036,31 +818,20 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     const ticketId = this.selectedTicketForExceed?.id;
     if (!ticketId) return false;
 
-    if (
-      this.salarySummary &&
-      this.sameId(this.salarySummary.ticketId, ticketId)
-    ) {
+    if (this.salarySummary && this.sameId(this.salarySummary.ticketId, ticketId)) {
       return !!(this.salarySummary.isValidForExit || this.salarySummary.isExitValid);
     }
 
-    if (
-      this.textValidationResult &&
-      this.sameId(this.textValidationResult.ticketId, ticketId)
-    ) {
+    if (this.textValidationResult && this.sameId(this.textValidationResult.ticketId, ticketId)) {
       return !!this.textValidationResult.isValidForExit;
     }
 
-    if (
-      this.vehicleValidationResult &&
-      this.sameId(this.vehicleValidationResult.ticketId, ticketId)
-    ) {
-      return !!this.vehicleValidationResult.isValidForExit;
-    }
-
-    return true;
+    return false;
   }
 
   onExceedTicketSelected(ticket: SearchTicketResponse): void {
+    if (!this.cashierReady || this.paymentBusy) return;
+    this.salarySummary = null;
     this.selectedTicketForExceed = ticket;
     this.selectedTicketValidExitDate = null;
     this.resetExceedState(true);
@@ -1073,62 +844,38 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
   private refreshQuoteForSanctionTicket(ticketId: string): void {
     const authContext = this.getExitAuthContext();
-    const scope = this.getExitFinanceScope();
     const quote$ = this.svc.calculateTicketSalary(ticketId, []);
     if (!quote$) return;
-    quote$
-      .pipe(catchError(() => of(null)))
-      .subscribe((summary) => {
-        if (!summary || !this.isSameExitAuthContext(authContext)) return;
-        const normalizedDate = this.extractIsoDateOnly(summary.validExitDate);
-        if (normalizedDate) {
-          this.selectedTicketValidExitDate = { ticketId, validExitDate: normalizedDate };
-        }
+    quote$.pipe(catchError(() => of(null))).subscribe((summary) => {
+      if (
+        !summary ||
+        !this.sameId(summary.ticketId, ticketId) ||
+        !this.sameId(this.selectedTicketForExceed?.id, ticketId) ||
+        !this.isSameExitAuthContext(authContext)
+      )
+        return;
+      const normalizedDate = this.extractIsoDateOnly(summary.validExitDate);
+      if (normalizedDate) {
+        this.selectedTicketValidExitDate = { ticketId, validExitDate: normalizedDate };
+      }
+      if (!this.textValidationResult || this.sameId(this.textValidationResult.ticketId, ticketId)) {
         this.salarySummary = summary;
-        if (isValidNonNegativeMoney(summary.basePrice)) {
-          this.boundQuoteContext = {
-            ticketId: summary.ticketId || ticketId,
-            basePrice: Number(summary.basePrice.toFixed(2)),
-            actorId: scope.actorId,
-            gateId: scope.gateId,
-          };
-        }
-        this.cdr.markForCheck();
-      });
+      }
+      this.cdr.markForCheck();
+    });
   }
 
-  private revalidateSanctionTargetTicket(continueExitAfterSuccess: boolean = false): void {
-    const targetTicketId =
-      this.selectedTicketForExceed?.id ??
-      this.vehicleValidationResult?.ticketId ??
-      this.textValidationResult?.ticketId ??
-      null;
-
-    const validatedMatchesTarget =
-      !!this.lastValidatedInputText &&
-      !!targetTicketId &&
-      this.sameId(this.textValidationResult?.ticketId, targetTicketId);
-
-    if (validatedMatchesTarget && this.lastValidatedInputText) {
-      this.revalidateCurrentTicketEligibility(
-        this.lastValidatedInputText,
-        continueExitAfterSuccess,
-      );
-      return;
-    }
-
-    if (targetTicketId && !this.isSupervisor) {
-      this.refreshQuoteForSanctionTicket(targetTicketId);
-      if (continueExitAfterSuccess) {
-        this.executeExitOperation(targetTicketId);
-      }
-    }
+  private revalidateSanctionTargetTicket(ticketId = this.selectedTicketForExceed?.id): void {
+    if (!ticketId || !this.cashierReady) return;
+    if (this.sameId(this.textValidationResult?.ticketId, ticketId)) {
+      this.revalidateOriginal(ticketId, this.lastValidatedInputText, this.plateKey, false);
+    } else this.refreshQuoteForSanctionTicket(ticketId);
   }
 
   submitExceedForValidatedTicket(): void {
-    const result = this.vehicleValidationResult || this.textValidationResult;
+    const result = this.textValidationResult;
     const ticketId = this.selectedTicketForExceed?.id ?? result?.ticketId ?? null;
-    this.submitExceed(ticketId, false);
+    this.submitExceed(ticketId);
   }
 
   exitSelectedTicketAfterExceed(): void {
@@ -1144,12 +891,30 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       return;
     }
 
+    if (!this.cashierReady || this.isExitValidationBusy || this.exitSelectedTicketLoading) return;
     this.exitSelectedTicketLoading = true;
-    this.executeExitOperation(ticket.id);
+    this.subscriptions.add(
+      this.svc
+        .calculateTicketSalary(ticket.id, [])
+        .pipe(finalize(() => (this.exitSelectedTicketLoading = false)))
+        .subscribe({
+          next: (quote) => {
+            if (
+              !this.paymentBusy &&
+              this.selectedTicketForExceed?.id === ticket.id &&
+              quote?.ticketId === ticket.id &&
+              quote.isValidForExit === true
+            )
+              this.executeExitOperation(ticket.id);
+            else this.notify('warn', 'not_valid_for_exit');
+          },
+          error: () => this.notify('warn', 'failed_to_validate'),
+        }),
+    );
   }
 
   private getExitFinanceScope(): { actorId: string; gateId: string } {
-    const actorId = String(this.auth.userId || this.auth.userName || '').trim();
+    const actorId = String(this.auth.userId ?? '').trim();
     const gateId = String(this.auth.getGateId() ?? '').trim();
     return { actorId, gateId };
   }
@@ -1172,10 +937,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
     const pendingSanctions = this.financeRecovery.getPendingSanctionsForScope(scope);
     const activeTicketId =
-      this.selectedTicketForExceed?.id ??
-      this.vehicleValidationResult?.ticketId ??
-      this.textValidationResult?.ticketId ??
-      null;
+      this.selectedTicketForExceed?.id ?? this.textValidationResult?.ticketId ?? null;
     this.pendingSanctionRecovery = activeTicketId
       ? (this.financeRecovery.getPendingSanctionForTicket(scope, activeTicketId) ??
         pendingSanctions[0] ??
@@ -1200,15 +962,10 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       this.financeRecovery.getPendingSanctionsForScope(scope)[0] ?? null;
   }
 
-  private formatLocalDateOnly(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-
   private extractIsoDateOnly(raw: string | null | undefined): string | null {
-    const match = String(raw ?? '').trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    const match = String(raw ?? '')
+      .trim()
+      .match(/^(\d{4}-\d{2}-\d{2})/);
     return match ? match[1] : null;
   }
 
@@ -1227,10 +984,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       candidates.push(this.selectedTicketValidExitDate.validExitDate);
     }
 
-    if (
-      this.salarySummary &&
-      (!ticketId || this.sameId(this.salarySummary.ticketId, ticketId))
-    ) {
+    if (this.salarySummary && (!ticketId || this.sameId(this.salarySummary.ticketId, ticketId))) {
       candidates.push(this.salarySummary.validExitDate);
     }
 
@@ -1242,26 +996,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         this.textValidationResult.validExitDate,
         this.textValidationResult.eligibility?.validExitDate,
       );
-    }
-
-    if (
-      this.vehicleValidationResult &&
-      (!ticketId || this.sameId(this.vehicleValidationResult.ticketId, ticketId))
-    ) {
-      candidates.push(
-        this.vehicleValidationResult.validExitDate,
-        this.vehicleValidationResult.eligibility?.validExitDate,
-      );
-    }
-
-    const hasDifferentValidatedTicket =
-      (!!this.textValidationResult?.ticketId &&
-        (!ticketId || !this.sameId(this.textValidationResult.ticketId, ticketId))) ||
-      (!!this.vehicleValidationResult?.ticketId &&
-        (!ticketId || !this.sameId(this.vehicleValidationResult.ticketId, ticketId)));
-
-    if (!hasDifferentValidatedTicket) {
-      candidates.push(this.currentExitEligibility?.validExitDate);
     }
 
     for (const raw of candidates) {
@@ -1276,29 +1010,25 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
   private createSafeSanctionIdempotencyKey(): string {
     const raw = this.ticketExceedTransactionSvc.generateIdempotencyKey();
-    return String(raw ?? '').trim().slice(0, MAX_SANCTION_IDEMPOTENCY_KEY_LENGTH);
+    return String(raw ?? '')
+      .trim()
+      .slice(0, MAX_SANCTION_IDEMPOTENCY_KEY_LENGTH);
   }
 
   replayPendingSanction(): void {
     if (this.registeringExceed || !this.pendingSanctionRecovery) return;
     const record = this.pendingSanctionRecovery;
-    this.dispatchSanctionPayment(
-      {
-        ticketId: record.ticketId,
-        sanctionIds: [...record.sanctionIds],
-        expectedAmount: record.expectedAmount,
-        expectedValidExitDate: record.expectedValidExitDate,
-        idempotencyKey: record.idempotencyKey,
-      },
-      false,
-    );
+    this.dispatchSanctionPayment({
+      ticketId: record.ticketId,
+      sanctionIds: [...record.sanctionIds],
+      expectedAmount: record.expectedAmount,
+      expectedValidExitDate: record.expectedValidExitDate,
+      idempotencyKey: record.idempotencyKey,
+    });
   }
 
-  private submitExceed(
-    ticketId: string | null | undefined,
-    continueExitAfterSuccess: boolean,
-  ): void {
-    if (this.registeringExceed) return;
+  private submitExceed(ticketId: string | null | undefined): void {
+    if (!this.cashierReady || this.isExitValidationBusy) return;
     if (!ticketId) {
       this.notify('warn', 'please_select_ticket');
       return;
@@ -1306,18 +1036,9 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
     const scope = this.getExitFinanceScope();
     const existingPending = this.financeRecovery.getPendingSanctionForTicket(scope, ticketId);
-    if (existingPending) {
-      this.pendingSanctionRecovery = existingPending;
-      this.dispatchSanctionPayment(
-        {
-          ticketId: existingPending.ticketId,
-          sanctionIds: [...existingPending.sanctionIds],
-          expectedAmount: existingPending.expectedAmount,
-          expectedValidExitDate: existingPending.expectedValidExitDate,
-          idempotencyKey: existingPending.idempotencyKey,
-        },
-        continueExitAfterSuccess,
-      );
+    if (existingPending || this.pendingSanctionRecovery) {
+      this.pendingSanctionRecovery = existingPending ?? this.pendingSanctionRecovery;
+      this.notify('warn', 'sanction_recovery_title');
       return;
     }
 
@@ -1343,79 +1064,39 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     const idempotencyKey = this.createSafeSanctionIdempotencyKey();
     const observedValidExitDate = this.resolveExpectedValidExitDate(ticketId);
 
-    if (observedValidExitDate) {
-      this.dispatchSanctionPayment(
-        {
-          ticketId,
-          sanctionIds: uniqueSanctionIds,
-          expectedAmount,
-          expectedValidExitDate: observedValidExitDate,
-          idempotencyKey,
-        },
-        continueExitAfterSuccess,
-      );
-      return;
-    }
-
-    // Ticket was picked directly without prior validation/quote: fetch authoritative validExitDate first
-    const quote$ = this.svc.calculateTicketSalary(ticketId, []);
-    if (!quote$) {
-      const fallbackDate =
-        this.extractIsoDateOnly(this.selectedTicketForExceed?.startDate) ??
-        this.formatLocalDateOnly(new Date());
-      this.dispatchSanctionPayment(
-        {
-          ticketId,
-          sanctionIds: uniqueSanctionIds,
-          expectedAmount,
-          expectedValidExitDate: fallbackDate,
-          idempotencyKey,
-        },
-        continueExitAfterSuccess,
-      );
-      return;
-    }
-
-    this.registeringExceed = true;
-    quote$
-      .pipe(catchError(() => of(null)))
-      .subscribe((summary) => {
-        this.registeringExceed = false;
-        const resolvedDate =
-          this.extractIsoDateOnly(summary?.validExitDate) ??
-          this.extractIsoDateOnly(this.selectedTicketForExceed?.startDate) ??
-          this.formatLocalDateOnly(new Date());
-
-        if (summary?.validExitDate) {
-          this.selectedTicketValidExitDate = { ticketId, validExitDate: resolvedDate };
-          this.salarySummary = summary;
-        }
-
-        this.dispatchSanctionPayment(
-          {
-            ticketId,
-            sanctionIds: uniqueSanctionIds,
-            expectedAmount,
-            expectedValidExitDate: resolvedDate,
-            idempotencyKey,
-          },
-          continueExitAfterSuccess,
-        );
+    if (validBusinessDate(observedValidExitDate)) {
+      this.dispatchSanctionPayment({
+        ticketId,
+        sanctionIds: uniqueSanctionIds,
+        expectedAmount,
+        expectedValidExitDate: observedValidExitDate,
+        idempotencyKey,
       });
+      return;
+    }
+
+    this.notify('warn', 'ticket_refresh_required');
+    this.refreshQuoteForSanctionTicket(ticketId);
   }
 
-  private dispatchSanctionPayment(
-    req: {
-      ticketId: string;
-      sanctionIds: string[];
-      expectedAmount: number;
-      expectedValidExitDate: string;
-      idempotencyKey: string;
-    },
-    continueExitAfterSuccess: boolean,
-  ): void {
+  private dispatchSanctionPayment(req: {
+    ticketId: string;
+    sanctionIds: string[];
+    expectedAmount: number;
+    expectedValidExitDate: string;
+    idempotencyKey: string;
+  }): void {
     const authContext = this.getExitAuthContext();
     const scope = this.getExitFinanceScope();
+    if (
+      !this.cashierReady ||
+      this.isExitValidationBusy ||
+      this.pendingBasePaymentAttempt ||
+      !req.idempotencyKey ||
+      !validBusinessDate(req.expectedValidExitDate) ||
+      !isPositiveMoney(req.expectedAmount)
+    )
+      return;
     const persisted = this.financeRecovery.savePendingSanction({
       ticketId: req.ticketId,
       sanctionIds: req.sanctionIds,
@@ -1435,85 +1116,113 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.registeringExceed = true;
     this.isExceedAlreadyExists = false;
 
-    this.ticketExceedTransactionSvc
-      .create(req)
-      .pipe(
-        finalize(() => {
-          this.registeringExceed = false;
-          this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: (response) => {
-          this.financeRecovery.clearPendingSanction(scope, req.ticketId);
-          if (!this.isSameExitAuthContext(authContext)) return;
+    this.subscriptions.add(
+      this.ticketExceedTransactionSvc
+        .create(req)
+        .pipe(
+          map((response) => {
+            const ids = response?.sanctionIds;
+            if (
+              !response ||
+              response.paymentStatus !== 'Confirmed' ||
+              typeof response.ticketExceedTransactionId !== 'string' ||
+              !response.ticketExceedTransactionId.trim() ||
+              !this.sameId(response.ticketId, req.ticketId) ||
+              !this.sameId(response.gateId, scope.gateId) ||
+              !this.sameId(response.userCollectId, scope.actorId) ||
+              !Array.isArray(ids) ||
+              ids.length !== req.sanctionIds.length ||
+              !req.sanctionIds.every((id) => ids.some((actual) => this.sameId(actual, id))) ||
+              !isPositiveMoney(response.exceedAmount) ||
+              !moneyEquals(response.exceedAmount, req.expectedAmount) ||
+              !validConfirmationTime(response.paymentConfirmedAtUtc) ||
+              !validBusinessDate(response.validExitDate)
+            ) {
+              throw new HttpErrorResponse({ status: 200 });
+            }
+            return response;
+          }),
+          finalize(() => {
+            this.registeringExceed = false;
+            this.processPendingExitValidation();
+            this.cdr.markForCheck();
+          }),
+        )
+        .subscribe({
+          next: (response) => {
+            if (!this.isSameExitAuthContext(authContext)) return;
+            this.financeRecovery.clearPendingSanction(scope, req.ticketId);
 
-          this.pendingSanctionRecovery = null;
-          this.ticketExceedTransaction = response;
-          this.exceedAmount = Number(response.exceedAmount ?? 0);
-          this.totalPriceAfterExceed = Number(response.totalPriceAfterExceed ?? 0);
-          this.isExceedRegistered = true;
+            this.pendingSanctionRecovery = null;
+            this.refreshBoth();
+            this.ticketExceedTransaction = response;
+            this.exceedAmount = Number(response.exceedAmount ?? 0);
+            this.totalPriceAfterExceed = Number(response.totalPriceAfterExceed ?? 0);
+            this.isExceedRegistered = true;
 
-          const txId = response.ticketExceedTransactionId;
-          if (txId && !this.exceedTransactions.some((t) => t.ticketExceedTransactionId === txId)) {
-            this.exceedTransactions = [response, ...this.exceedTransactions];
-          }
+            const txId = response.ticketExceedTransactionId;
+            if (txId && !this.exceedTransactions.some((t) => t.ticketExceedTransactionId === txId)) {
+              this.exceedTransactions = [response, ...this.exceedTransactions];
+            }
 
-          this.selectedSanctionIds = [];
-          this.notify('success', 'exceed_registered_success');
+            this.selectedSanctionIds = [];
+            this.notify('success', 'exceed_registered_success');
 
-          if (!txId || !this.printedExceedTransactionIds.has(txId)) {
-            if (txId) this.printedExceedTransactionIds.add(txId);
-            this.printExceedQrTicket(response);
-            this.printExceedReceipt(response);
-          }
+            if (!txId || !this.printedExceedTransactionIds.has(txId)) {
+              if (txId) this.printedExceedTransactionIds.add(txId);
+              this.printExceedQrTicket(response);
+              this.printExceedReceipt(response);
+            }
 
-          if (response.validExitDate) {
-            const normalized = this.extractIsoDateOnly(response.validExitDate);
-            if (normalized) {
-              this.selectedTicketValidExitDate = {
+            if (response.validExitDate) {
+              const normalized = this.extractIsoDateOnly(response.validExitDate);
+              if (normalized) {
+                this.selectedTicketValidExitDate = {
+                  ticketId: req.ticketId,
+                  validExitDate: normalized,
+                };
+              }
+            }
+
+            this.revalidateSanctionTargetTicket(req.ticketId);
+          },
+          error: (err) => {
+            const status = Number(err?.status ?? 0);
+            if (!this.isSameExitAuthContext(authContext)) return;
+            const uncertain =
+              this.extractProblemCode(err) === 'Payment.IdempotencyConflict' ||
+              isUncertainFinanceHttpOutcome(err) ||
+              [401, 403, 404].includes(status);
+            if (uncertain) {
+              const codes = this.errorExtractor.extractErrorCodes(err);
+              this.financeRecovery.savePendingSanction({
                 ticketId: req.ticketId,
-                validExitDate: normalized,
-              };
+                sanctionIds: req.sanctionIds,
+                expectedAmount: req.expectedAmount,
+                expectedValidExitDate: req.expectedValidExitDate,
+                idempotencyKey: req.idempotencyKey,
+                cashierId: scope.actorId,
+                gateId: scope.gateId,
+                status: 'OutcomeUnknown',
+                lastErrorCode: codes[0] ?? null,
+              });
+              if (this.isSameExitAuthContext(authContext)) {
+                this.pendingSanctionRecovery = this.financeRecovery.getPendingSanctionForTicket(
+                  scope,
+                  req.ticketId,
+                );
+                this.showToast('warn', this.t('sanction_recovery_title'));
+              }
+              return;
             }
-          }
 
-          this.revalidateSanctionTargetTicket(continueExitAfterSuccess);
-        },
-        error: (err) => {
-          const status = Number(err?.status ?? 0);
-          const uncertain = isUncertainFinanceHttpOutcome(err) || status === 401 || status === 403;
-          if (uncertain) {
-            const codes = this.errorExtractor.extractErrorCodes(err);
-            const msg = this.errorExtractor.extractErrorMessage(err, this.t('sanction_recovery_hint'));
-            this.financeRecovery.savePendingSanction({
-              ticketId: req.ticketId,
-              sanctionIds: req.sanctionIds,
-              expectedAmount: req.expectedAmount,
-              expectedValidExitDate: req.expectedValidExitDate,
-              idempotencyKey: req.idempotencyKey,
-              cashierId: scope.actorId,
-              gateId: scope.gateId,
-              status: 'OutcomeUnknown',
-              lastErrorCode: codes[0] ?? null,
-              lastErrorMessage: msg,
-            });
-            if (this.isSameExitAuthContext(authContext)) {
-              this.pendingSanctionRecovery = this.financeRecovery.getPendingSanctionForTicket(
-                scope,
-                req.ticketId,
-              );
-              this.showToast('warn', this.t('sanction_recovery_title'));
-            }
-            return;
-          }
-
-          this.financeRecovery.clearPendingSanction(scope, req.ticketId);
-          if (!this.isSameExitAuthContext(authContext)) return;
-          this.pendingSanctionRecovery = null;
-          this.handleTicketExceedError(err);
-        },
-      });
+            if (!this.isSameExitAuthContext(authContext)) return;
+            this.financeRecovery.clearPendingSanction(scope, req.ticketId);
+            this.pendingSanctionRecovery = null;
+            this.handleTicketExceedError(err);
+          },
+        }),
+    );
   }
 
   private resolveExceedPrintTicketContext(ticketId: string) {
@@ -1524,7 +1233,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         cardNumber: this.selectedTicketForExceed.cardNumber,
       };
     }
-    const validated = this.vehicleValidationResult || this.textValidationResult;
+    const validated = this.textValidationResult;
     if (validated && this.sameId(validated.ticketId, ticketId)) {
       return {
         uniqueCode: validated.ticketNumber,
@@ -1538,7 +1247,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   private printExceedQrTicket(response: CreateTicketExceedTransactionResponse): void {
     const qrImage = this.ticketPrint.normalizeQrImage(response.qrCode);
     if (!qrImage) {
-      console.warn('No valid qrCode returned from TicketExceedTransaction/Create', response);
       this.notify('warn', 'qr_code_missing');
       return;
     }
@@ -1566,8 +1274,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       })
       .subscribe({
         next: () => this.notify('success', 'printing_sent'),
-        error: (err) => {
-          console.error('[printExceedQrTicket] Print failed', err);
+        error: () => {
           this.notify('error', 'printing_failed');
         },
       });
@@ -1597,65 +1304,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       })
       .subscribe({
         next: () => this.notify('success', 'printing_sent'),
-        error: (err) => {
-          console.error('[printExceedReceipt] Print failed', err);
+        error: () => {
           this.notify('error', 'printing_failed');
         },
       });
   }
 
-  // ========= Tickets list / filters =========
-
-  private loadTicketsForExit(startDateIso: string, ticketNumber: string = ''): void {
-    this.loading = true;
-
-    this.svc.getTicketsForExit(startDateIso, ticketNumber).subscribe({
-      next: (res) => {
-        this.totalPriceToday = res.totalPrice ?? 0;
-
-        const allItems = (res.items ?? [])
-          .filter((t: TicketDto) => t.action === 'OUT')
-          .sort(
-            (a: TicketDto, b: TicketDto) => new Date(b.time).getTime() - new Date(a.time).getTime(),
-          );
-
-        this.tickets = this.deduplicateTickets(allItems);
-        this.applyFilters();
-      },
-      error: (err) => {
-        this.handleError('getTicketsForExit', err);
-        this.loading = false;
-      },
-      complete: () => (this.loading = false),
-    });
-  }
-
-  reloadList(): void {
-    this.loadTicketsForExit(this.getStartOfDayIso());
-  }
-
-  gates(): string[] {
-    return Array.from(new Set(this.tickets.map((t) => t.gate))).sort();
-  }
-
-  applyFilters(): void {
-    const q = this.q.trim().toLowerCase();
-
-    this.filtered = this.tickets.filter((t) => {
-      const info = t.info?.toLowerCase() ?? '';
-      const okQ =
-        !q || t.plate.toLowerCase().includes(q) || String(t.id).includes(q) || info.includes(q);
-
-      const okG = !this.gate || t.gate === this.gate;
-      return okQ && okG;
-    });
-
-    this.page = 1;
-  }
-
-  // =======================
-  // Real-time search (SearchBlockComponent)
-  // =======================
   onSearchTickets(query: string): void {
     this.headerTicketSearchText = query ?? '';
 
@@ -1671,7 +1325,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         this.searchResults = results;
       },
       error: (err) => {
-        console.error('searchTickets error', err);
         this.toast.fromProblem(err);
       },
       complete: () => {
@@ -1737,6 +1390,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     text: string,
     source: 'validationText' | 'universal' = 'validationText',
   ): void {
+    if (!this.cashierReady) return;
     const trimmed = this.normalizeExitScanText(text);
 
     if (this.isExitValidationBusy) {
@@ -1747,80 +1401,91 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       return;
     }
 
-    if (!trimmed) {
-      this.setFeedback('validation', 'text_required', 'error');
-      this.focusValidationTextNonce++;
-      return;
-    }
-
-    if (trimmed.length > 200) {
-      this.setFeedback('validation', 'text_required', 'error');
-      this.focusValidationTextNonce++;
-      return;
-    }
-
-    if (!this.isExitGateConnectionReady) {
-      this.setFeedback('validation', 'gate_connection_required', 'error');
+    if (!trimmed || trimmed.length > 200) {
+      this.validationError = this.notify('error', 'text_required');
       this.focusValidationTextNonce++;
       return;
     }
 
     this.clearValidationFeedback();
     this.resetExceedState(false);
-    this.pendingValidationSource = source;
     this.clearExitValidationInput(source);
     this.textValidationLoading = true;
     this.textValidationResult = null;
-    this.vehicleValidationResult = null;
-    this.lastValidationOpenGateResponse = null;
 
+    this.plateKey = null;
     this.lastValidatedInputText = trimmed;
-    this.validateExitByTextWithFallback(trimmed).subscribe({
-      next: (res) => {
-        this.textValidationLoading = false;
-        this.handleExitValidationResult(res, true);
-      },
-      error: (err) => {
-        this.validationError =
-          err?.status === 422
-            ? this.errorExtractor.extractErrorMessage(err, this.t('text_required'))
-            : this.t('failed_to_validate');
-        this.handleError('validateExitByText', err);
-        this.textValidationLoading = false;
-        this.focusValidationTextNonce++;
-        this.processPendingExitValidation();
-      },
-    });
+    this.subscriptions.add(
+      this.validateExitByTextWithFallback(trimmed).subscribe({
+        next: (res) => {
+          this.textValidationLoading = false;
+          this.handleExitValidationResult(res, true);
+        },
+        error: (err) => {
+          this.validationError =
+            err?.status === 422
+              ? this.errorExtractor.extractErrorMessage(err, this.t('text_required'))
+              : this.t('failed_to_validate');
+          this.toast.fromProblem(err);
+          this.textValidationLoading = false;
+          this.focusValidationTextNonce++;
+          this.processPendingExitValidation();
+        },
+      }),
+    );
   }
 
-  private revalidateCurrentTicketEligibility(
-    inputText: string,
-    autoExitIfEligible: boolean = false,
+  private revalidateOriginal(
+    ticketId: string,
+    text: string | null,
+    key: string | null,
+    exit: boolean,
   ): void {
-    if (!inputText) return;
+    if (!this.cashierReady || (!key && !text)) return;
     this.textValidationLoading = true;
-    this.validateExitByTextWithFallback(inputText).subscribe({
-      next: (res) => {
-        this.textValidationLoading = false;
-        this.handleExitValidationResult(res, autoExitIfEligible);
-      },
-      error: (err) => {
-        this.textValidationLoading = false;
-        this.handleError('revalidateExitByText', err);
-      },
-    });
+    const validation = key
+      ? this.svc
+          .validateExitByVehicleNumber(key)
+          .pipe(
+            map((result) => ({ ...result, inputText: key, matchType: 'VehicleNumber' as const })),
+          )
+      : this.validateExitByTextWithFallback(text!);
+    this.subscriptions.add(
+      validation.subscribe({
+        next: (result) => {
+          this.textValidationLoading = false;
+          if (!this.cashierReady || !this.sameId(result.ticketId, ticketId)) {
+            this.validationError = this.t('ticket_refresh_required');
+            return;
+          }
+          this.handleExitValidationResult(result, exit);
+          this.processPendingExitValidation();
+        },
+        error: () => {
+          this.textValidationLoading = false;
+          this.validationError = this.t('failed_to_validate');
+        },
+      }),
+    );
   }
 
   private handleExitValidationResult(
     res: ValidateExitByTextResponse,
     autoExitIfEligible: boolean,
   ): void {
+    if (!this.cashierReady) return;
     this.textValidationResult = res;
     this.currentExitEligibility = res.eligibility ?? null;
+    if (res.validExitDate && res.ticketId && validBusinessDate(res.validExitDate)) {
+      this.selectedTicketValidExitDate = {
+        ticketId: res.ticketId,
+        validExitDate: res.validExitDate,
+      };
+    }
 
     // 1) Recover existing pending GateOperation if backend reports GateOperationPending
     const existingOpId = res.existingOperationId ?? res.eligibility?.existingOperationId ?? null;
-    if (res.reasonCode === 'GateOperationPending' && existingOpId) {
+    if (existingOpId) {
       this.validationError = this.getExitValidationBusinessMessage(res);
       this.validationMessage = this.t('operation_already_pending');
       this.gateOperationStore.refreshOperation(existingOpId).subscribe((op) => {
@@ -1836,7 +1501,13 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     }
 
     // 2) Eligible for exit → authorize ONE backend ExitTicket operation (no follow-up Gate/open!)
-    if (res.isValidForExit && res.ticketId) {
+    if (
+      res.isValidForExit === true &&
+      res.ticketId &&
+      !res.requiresBasePayment &&
+      !res.requiresOvernightPenalty &&
+      !res.hasOutstandingSanctions
+    ) {
       this.validationError = null;
       this.validationAwaitingCollection = false;
       if (autoExitIfEligible) {
@@ -1860,20 +1531,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // 3) Not yet eligible → inspect unified eligibility reasons
-    if (
-      res.ticketId &&
-      (res.reasonCode === 'TicketAlreadyExited' || res.reasonCode === 'TicketArchived')
-    ) {
-      this.clearPendingExitRequestForTicket(res.ticketId);
-    }
     const reason = this.getExitValidationBusinessMessage(res);
     this.validationError = reason;
     this.validationMessage = null;
 
-    if (res.ticketId && !res.endDate) {
+    if (res.ticketId && !res.endDate)
       this.syncValidatedTicketToSanctions(res, res.eligibility?.basePrice ?? 0);
-    }
 
     // BasePaymentRequired → fetch fresh base fee quotation and wait for cashier confirmation
     const requiresBase = !!(res.requiresBasePayment ?? res.eligibility?.requiresBasePayment);
@@ -1901,6 +1564,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         finalize(() => {
           if (this.isSameExitAuthContext(authContext)) {
             this.textValidationLoading = false;
+            this.processPendingExitValidation();
             this.cdr.markForCheck();
           }
         }),
@@ -1908,7 +1572,11 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (summary) => {
           if (!this.isSameExitAuthContext(authContext)) return;
-          if (!summary || !isValidNonNegativeMoney(summary.basePrice)) {
+          if (
+            !summary ||
+            !this.sameId(summary.ticketId, ticketId) ||
+            !isValidNonNegativeMoney(summary.basePrice)
+          ) {
             this.salarySummary = null;
             this.validationCalculatedFee = null;
             this.validationAwaitingCollection = false;
@@ -1936,7 +1604,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
           this.validationCalculatedFee = null;
           this.validationAwaitingCollection = false;
           this.boundQuoteContext = null;
-          this.handleError('calculateTicketSalary (validated exit)', err);
+          this.toast.fromProblem(err);
           this.validationError = this.errorExtractor.extractErrorMessage(
             err,
             this.t('failed_to_validate'),
@@ -1971,14 +1639,22 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   private processPendingExitValidation(): void {
-    if (!this.pendingExitValidation || this.isExitValidationBusy) return;
-
+    if (
+      !this.cashierReady ||
+      this.isExitValidationBusy ||
+      this.pendingBasePaymentAttempt ||
+      this.pendingSanctionRecovery
+    )
+      return;
     const pending = this.pendingExitValidation;
-    this.pendingExitValidation = null;
-
-    setTimeout(() => {
+    if (pending) {
+      this.pendingExitValidation = null;
       this.onValidateExitByText(pending.text, pending.source);
-    }, 0);
+    } else if (this.deferredCapture) {
+      const event = this.deferredCapture;
+      this.deferredCapture = undefined;
+      this.validatePlate(event);
+    }
   }
 
   private resolveBoundAuthoritativeBasePrice(ticketId: string): number | null {
@@ -1995,28 +1671,25 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       return this.boundQuoteContext.basePrice;
     }
 
-    if (
-      this.salarySummary &&
-      this.sameId(this.salarySummary.ticketId, ticketId) &&
-      isValidNonNegativeMoney(this.salarySummary.basePrice)
-    ) {
-      return Number(this.salarySummary.basePrice.toFixed(2));
-    }
-
     return null;
   }
 
   onCollectAndExitValidatedTicket(ticketId: string): void {
     if (
       !ticketId ||
-      this.basePaymentInFlight ||
+      !this.cashierReady ||
+      this.isExitValidationBusy ||
+      !this.sameId(this.textValidationResult?.ticketId, ticketId) ||
       this.validationCollectingAndExiting ||
-      this.cashierConfirming ||
       this.addingExitTicket
     ) {
       return;
     }
 
+    if (this.pendingSanctionRecovery) {
+      this.notify('warn', 'sanction_recovery_title');
+      return;
+    }
     if (this.pendingBasePaymentAttempt) {
       this.showToast('warn', this.t('base_payment_recovery_hint'));
       return;
@@ -2032,6 +1705,17 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     const scope = this.getExitFinanceScope();
     const authContext = this.getExitAuthContext();
 
+    const payment = Object.freeze({
+      ticketId,
+      expectedBasePrice,
+      scope,
+      session: authContext,
+      quote: this.boundQuoteContext,
+      text: this.lastValidatedInputText,
+      key: this.plateKey,
+      exit: true,
+    });
+    if (!payment.text && !payment.key) return;
     const persisted = this.financeRecovery.saveBasePaymentAttempt({
       ticketId,
       expectedBasePrice,
@@ -2055,26 +1739,37 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         finalize(() => {
           this.basePaymentInFlight = false;
           this.validationCollectingAndExiting = false;
+          this.processPendingExitValidation();
           this.cdr.markForCheck();
         }),
       )
       .subscribe({
-        next: () => {
+        next: (confirmed) => {
+          if (!this.isSameExitAuthContext(payment.session)) return;
+          if (confirmed !== true) {
+            this.handleBasePaymentError(
+              { status: 200 },
+              ticketId,
+              expectedBasePrice,
+              scope,
+              authContext,
+              true,
+            );
+            return;
+          }
           this.financeRecovery.clearBasePaymentAttempt(scope, ticketId);
-          if (!this.isSameExitAuthContext(authContext)) return;
-
           this.pendingBasePaymentAttempt = null;
           this.validationAwaitingCollection = false;
+          this.boundQuoteContext = null;
+          this.refreshBoth();
           this.notify('success', 'collectCashierOk');
-
-          if (this.lastValidatedInputText) {
-            this.revalidateCurrentTicketEligibility(this.lastValidatedInputText, true);
-          } else {
-            this.executeExitOperation(ticketId);
-          }
+          this.revalidateOriginal(payment.ticketId, payment.text, payment.key, payment.exit);
         },
         error: (err) => {
-          this.handleBasePaymentError(err, ticketId, expectedBasePrice, scope, authContext, true);
+          this.handleBasePaymentError(err, ticketId, expectedBasePrice, scope, authContext, true, {
+            text: payment.text,
+            key: payment.key,
+          });
         },
       });
   }
@@ -2086,12 +1781,17 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     scope: { actorId: string; gateId: string },
     authContext: { userId: string; gateId: string },
     fromValidationFlow: boolean,
+    paymentInput?: { text: string | null; key: string | null },
   ): void {
     const codes = this.errorExtractor.extractErrorCodes(err);
     const code = codes[0] ?? this.extractProblemCode(err);
 
-    if (isUncertainFinanceHttpOutcome(err)) {
-      const msg = this.errorExtractor.extractErrorMessage(err, this.t('base_payment_recovery_hint'));
+    if (!this.isSameExitAuthContext(authContext)) return;
+    if (isUncertainFinanceHttpOutcome(err) || [401, 403, 404].includes(err?.status)) {
+      const msg = this.errorExtractor.extractErrorMessage(
+        err,
+        this.t('base_payment_recovery_hint'),
+      );
       this.financeRecovery.saveBasePaymentAttempt({
         ticketId,
         expectedBasePrice,
@@ -2099,10 +1799,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         gateId: scope.gateId,
         status: 'OutcomeUnknown',
         lastErrorCode: code,
-        lastErrorMessage: msg,
       });
       if (this.isSameExitAuthContext(authContext)) {
-        this.pendingBasePaymentAttempt = this.financeRecovery.getBasePaymentAttempt(scope, ticketId);
+        this.pendingBasePaymentAttempt = this.financeRecovery.getBasePaymentAttempt(
+          scope,
+          ticketId,
+        );
         this.basePaymentRecoveryError = msg;
         this.showToast('warn', this.t('base_payment_recovery_title'));
       }
@@ -2116,8 +1818,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     if (code === 'BaseAlreadyPaid') {
       this.validationAwaitingCollection = false;
       this.notify('info', 'base_already_paid');
-      if (this.lastValidatedInputText) {
-        this.revalidateCurrentTicketEligibility(this.lastValidatedInputText, false);
+      if (paymentInput?.text || paymentInput?.key) {
+        this.revalidateOriginal(ticketId, paymentInput.text, paymentInput.key, false);
       } else {
         this.fetchBaseFeeQuotationForValidation(ticketId);
       }
@@ -2138,7 +1840,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.handleError('collectCashierV2', err);
+    this.toast.fromProblem(err);
     if (fromValidationFlow) {
       this.validationOpenGateError = this.errorExtractor.extractErrorMessage(
         err,
@@ -2149,7 +1851,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
   verifyPendingBasePayment(): void {
     const pending = this.pendingBasePaymentAttempt;
-    if (!pending || this.verifyingBasePayment) return;
+    if (!this.cashierReady || !pending || this.paymentBusy) return;
 
     const scope = this.getExitFinanceScope();
     const authContext = this.getExitAuthContext();
@@ -2181,13 +1883,23 @@ export class ExitgateComponent implements OnInit, OnDestroy {
           if (!this.isSameExitAuthContext(authContext)) return;
 
           const cashierMatches =
-            this.sameId(receipt.cashierId, pending.cashierId) ||
-            (!!this.auth.userId && this.sameId(receipt.cashierId, this.auth.userId));
+            this.sameId(receipt.cashierId, pending.cashierId) &&
+            this.sameId(receipt.cashierId, scope.actorId);
           const ticketMatches = this.sameId(receipt.ticketId, pending.ticketId);
           const gateMatches = this.sameId(receipt.gateId, pending.gateId);
           const amountMatches = moneyEquals(receipt.amount, pending.expectedBasePrice);
 
-          if (!ticketMatches || !cashierMatches || !gateMatches || !amountMatches) {
+          if (
+            receipt.status !== 'Confirmed' ||
+            !validConfirmationTime(receipt.paymentConfirmedAtUtc) ||
+            !['Ticket', 'Archive'].includes(receipt.source) ||
+            receipt.pricingMode !== 'Exit' ||
+            !isPositiveMoney(receipt.amount) ||
+            !ticketMatches ||
+            !cashierMatches ||
+            !gateMatches ||
+            !amountMatches
+          ) {
             this.basePaymentRecoveryError = this.t('base_payment_amount_mismatch');
             this.showToast('error', this.basePaymentRecoveryError);
             return;
@@ -2197,6 +1909,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
           this.financeRecovery.clearBasePaymentAttempt(scope, pending.ticketId);
           this.pendingBasePaymentAttempt = null;
           this.verifiedBasePaymentReceipt = receipt;
+          this.refreshBoth();
           this.validationAwaitingCollection = false;
           if (this.salarySummary && this.sameId(this.salarySummary.ticketId, receipt.ticketId)) {
             this.salarySummary = { ...this.salarySummary, isCollectByCashier: true };
@@ -2239,651 +1952,320 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       });
   }
 
-  /**
-   * FE-02: Single shared Exit GateOperation workflow with idempotent requestId persistence.
-   * Calls POST /api/Ticket/ExitTicket once (no follow-up POST /api/Gate/open!)
-   * Persists the PendingExitRequest in sessionStorage BEFORE sending HTTP so network failures,
-   * timeouts, and browser refreshes preserve the original UUID for safe replay.
-   */
-  private executeExitOperation(
-    ticketId: string,
-    requestId?: string,
-    forceFreshAttempt: boolean = false,
-  ): void {
-    const normalizedTicketId = String(ticketId ?? '').trim();
-    if (!normalizedTicketId || this.addingExitTicket) return;
+  private scopedOperation(op: GateOperationResponse): boolean {
+    return (
+      this.currentSession && validExitOperation(op) && this.sameId(op.gateId, this.currentGateId)
+    );
+  }
 
+  private executeExitOperation(ticketId: string, replay?: PendingExitRequest): void {
     if (
-      !forceFreshAttempt &&
-      this.activeExitGateOperation &&
-      this.activeExitGateOperation.operationType === 'Exit' &&
-      isInFlightGateOperationStatus(this.activeExitGateOperation.status) &&
-      this.sameId(this.activeExitGateOperation.ticketId, normalizedTicketId)
-    ) {
-      this.gateOperationStore.startPolling(this.activeExitGateOperation.operationId);
+      this.paymentBusy ||
+      this.pendingBasePaymentAttempt ||
+      this.pendingSanctionRecovery ||
+      !this.cashierReady ||
+      !validUuid(ticketId) ||
+      this.addingExitTicket ||
+      this.validationOpenGateLoading ||
+      this.registeringExceed ||
+      this.manualOpenLoading
+    )
+      return;
+    const session = this.session!;
+    const existing = this.gateOperationStore.getPendingExitRequest(
+      session.userId,
+      session.gateId,
+      ticketId,
+    );
+    if (replay && (existing?.requestId !== replay.requestId || !this.sameGrant(replay))) return;
+    if (!replay && this.pendingExitRequest) return;
+    if (!replay && existing) {
+      this.pendingExitRequest = existing;
+      this.exitSubmissionUncertain = true;
       return;
     }
-
-    const authContext = this.getExitAuthContext();
-    const existingPending = this.gateOperationStore.getPendingExitRequest(
-      authContext.userId,
-      authContext.gateId,
-      normalizedTicketId,
-    );
-
-    let effectiveRequestId: string;
-    if (forceFreshAttempt) {
-      const previousRequestId =
-        existingPending?.requestId ??
-        this.pendingExitRequest?.requestId ??
-        this.lastSubmittedExitRequestId;
-      this.gateOperationStore.clearPendingExitRequest(
-        authContext.userId,
-        authContext.gateId,
-        normalizedTicketId,
-      );
-      effectiveRequestId = requestId?.trim() || generateGateRequestId();
-      if (previousRequestId && effectiveRequestId === previousRequestId) {
-        effectiveRequestId = generateGateRequestId();
-      }
-    } else if (existingPending) {
-      effectiveRequestId = existingPending.requestId;
-    } else {
-      effectiveRequestId = requestId?.trim() || generateGateRequestId();
+    const current = this.gateOperationStore.getLatestForTicket(ticketId);
+    if (
+      current?.operationType === 'Exit' &&
+      (isInFlightGateOperationStatus(current.status) || isCompletedExitOperation(current))
+    ) {
+      this.applyExitGateOperation(current);
+      return;
     }
-
-    const pendingContext: PendingExitRequest = {
-      requestId: effectiveRequestId,
-      ticketId: normalizedTicketId,
-      gateId: authContext.gateId,
-      userId: authContext.userId,
-      createdAtUtc:
-        !forceFreshAttempt && existingPending?.createdAtUtc
-          ? existingPending.createdAtUtc
-          : new Date().toISOString(),
+    const request = replay ?? {
+      ticketId,
+      requestId: generateGateRequestId(),
+      userId: session.userId,
+      gateId: session.gateId,
+      sessionId: session.sessionId,
+      occupancyId: session.occupancyId,
+      createdAtUtc: new Date().toISOString(),
     };
-
-    // Persist request identity BEFORE submitting HTTP so refresh or transport error preserves it
-    this.gateOperationStore.savePendingExitRequest(pendingContext);
-    this.pendingExitRequest = pendingContext;
-    this.lastSubmittedExitRequestId = effectiveRequestId;
+    try {
+      this.pendingExitRequest = this.gateOperationStore.savePendingExitRequest(request);
+    } catch {
+      this.notify('error', 'base_payment_storage_unavailable');
+      return;
+    }
     this.exitSubmissionUncertain = false;
     this.exitRequestConflict = false;
-
-    this.addingExitTicket = true;
     this.validationOpenGateError = null;
-    this.validationMessage = this.t('waiting_gate_confirmation');
-
-    this.svc.addExitTicket(normalizedTicketId, effectiveRequestId).subscribe({
-      next: (httpRes) => {
-        if (!this.isSameExitAuthContext(authContext)) {
-          if (httpRes.body && isTerminalGateOperationStatus(httpRes.body.status)) {
-            this.gateOperationStore.clearPendingExitRequest(
-              authContext.userId,
-              authContext.gateId,
-              normalizedTicketId,
-              effectiveRequestId,
+    this.addingExitTicket = true;
+    this.subscriptions.add(
+      this.svc
+        .addExitTicket(ticketId, request.requestId)
+        .pipe(
+          finalize(() => {
+            this.addingExitTicket = false;
+            this.exitSelectedTicketLoading = false;
+            this.processPendingExitValidation();
+          }),
+        )
+        .subscribe({
+          next: ({ body, status }) => {
+            if (!this.currentSession || this.pendingExitRequest?.requestId !== request.requestId)
+              return;
+            if (
+              !body ||
+              !this.scopedOperation(body) ||
+              !this.sameId(body.ticketId, ticketId) ||
+              (status !== 200 && status !== 202) ||
+              (status === 202 && !isInFlightGateOperationStatus(body.status)) ||
+              (body.operationId === request.requestId && !this.matchesRequest(body, request))
+            ) {
+              this.exitSubmissionUncertain = true;
+              return;
+            }
+            const tracked = this.gateOperationStore.upsertOperation(body);
+            this.applyExitGateOperation(tracked);
+            if (
+              this.pendingExitRequest?.requestId === request.requestId &&
+              !this.matchesRequest(tracked, request)
+            ) {
+              this.exitSubmissionUncertain = true;
+              this.onCheckPendingExitStatus();
+            }
+          },
+          error: (err) => {
+            if (!this.currentSession || this.pendingExitRequest?.requestId !== request.requestId)
+              return;
+            const code = this.extractProblemCode(err);
+            this.exitRequestConflict = code === 'GateRequestIdConflict';
+            if (!this.exitRequestConflict && [400, 409, 422].includes(err?.status) && !replay) {
+              this.clearRequest(request);
+              if (code === 'GateOperationPending') this.recoverExitOperationsForCurrentContext();
+            } else {
+              this.exitSubmissionUncertain = !this.exitRequestConflict;
+              this.onCheckPendingExitStatus();
+            }
+            this.validationOpenGateError = this.errorExtractor.extractErrorMessage(
+              err,
+              this.t('exit_submission_uncertain'),
             );
-          }
-          return;
-        }
-
-        const op = httpRes.body;
-        if (!op || !op.operationId) {
-          this.addingExitTicket = false;
-          this.exitSubmissionUncertain = true;
-          this.exitRequestConflict = false;
-          this.validationMessage = null;
-          this.validationOpenGateError = this.t('exit_submission_uncertain');
-          this.notify('warn', 'exit_submission_uncertain');
-          this.cdr.markForCheck();
-          return;
-        }
-
-        const tracked = this.gateOperationStore.upsertOperation(op, true);
-        this.applyExitGateOperation(tracked, httpRes.status);
-      },
-      error: (err) => {
-        this.addingExitTicket = false;
-
-        if (!this.isSameExitAuthContext(authContext)) {
-          if (!isUncertainHttpOutcome(err)) {
-            this.gateOperationStore.clearPendingExitRequest(
-              authContext.userId,
-              authContext.gateId,
-              normalizedTicketId,
-              effectiveRequestId,
-            );
-          }
-          return;
-        }
-
-        if (isUncertainHttpOutcome(err)) {
-          // Transport / timeout / lost response: preserve original UUID and never mark terminal Failed
-          this.exitSubmissionUncertain = true;
-          this.exitRequestConflict = false;
-          this.validationMessage = null;
-          this.validationOpenGateError = this.t('exit_submission_uncertain');
-          this.notify('warn', 'exit_submission_uncertain');
-          this.cdr.markForCheck();
-          return;
-        }
-
-        const codes = this.errorExtractor.extractErrorCodes(err);
-        if (codes.includes('GateRequestIdConflict')) {
-          // Handle conflict without silently generating a replacement UUID or auto-retrying
-          this.gateOperationStore.clearPendingExitRequest(
-            authContext.userId,
-            authContext.gateId,
-            normalizedTicketId,
-            effectiveRequestId,
-          );
-          this.pendingExitRequest = null;
-          this.exitSubmissionUncertain = false;
-          this.exitRequestConflict = true;
-          this.validationMessage = null;
-          this.validationOpenGateError = this.t('exit_request_id_conflict');
-          this.notify('error', 'exit_request_id_conflict');
-          this.cdr.markForCheck();
-          return;
-        }
-
-        // Authoritative backend rejection: resolve pending exit request context
-        this.gateOperationStore.clearPendingExitRequest(
-          authContext.userId,
-          authContext.gateId,
-          normalizedTicketId,
-          effectiveRequestId,
-        );
-        this.pendingExitRequest = null;
-        this.exitSubmissionUncertain = false;
-        this.exitRequestConflict = false;
-        this.validationMessage = null;
-        this.validationOpenGateError = this.errorExtractor.extractErrorMessage(
-          err,
-          this.t('exitTicketAddFailed'),
-        );
-        this.handleError('ExitTicket', err);
-
-        if (err?.status === 409 && codes.includes('GateOperationPending')) {
-          const existingOpId =
-            err?.error?.existingOperationId ??
-            err?.error?.ExistingOperationId ??
-            err?.error?.operationId ??
-            err?.error?.OperationId ??
-            null;
-          if (existingOpId) {
-            this.gateOperationStore.refreshOperation(String(existingOpId)).subscribe((op) => {
-              if (op && this.isSameExitAuthContext(authContext)) {
-                this.applyExitGateOperation(op);
-                this.cdr.markForCheck();
-              }
-            });
-          } else {
-            this.recoverBlockingGateOperation(normalizedTicketId);
-          }
-        }
-
-        this.focusValidationTextNonce++;
-        this.processPendingExitValidation();
-      },
-      complete: () => {
-        this.addingExitTicket = false;
-        if (!this.exitSubmissionUncertain && !this.exitRequestConflict) {
-          this.processPendingExitValidation();
-        }
-      },
-    });
+          },
+        }),
+    );
   }
 
   private handleMqttCaptureDetected(event: MqttCaptureDetectedEvent): void {
-    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
-    if (controllerId && event.deviceId && event.deviceId !== controllerId) return;
-
-    if (event.operationId) {
-      this.gateOperationStore.refreshOperation(event.operationId).subscribe((op) => {
-        if (op) {
-          this.applyExitGateOperation(op);
-        } else if (
-          event.ticketExited &&
-          event.operationStatus === 'Completed' &&
-          event.workflowSucceeded !== false
-        ) {
-          this.completeLogicalExitFromMqtt(event);
-        }
-        this.cdr.markForCheck();
-      });
+    const controller = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
+    if (
+      !this.currentSession ||
+      !controller ||
+      !this.sameId(event.gateId, this.currentGateId) ||
+      event.deviceId !== controller ||
+      (event.controllerIdFromPacket != null &&
+        event.controllerIdFromPacket !== Number(controller)) ||
+      !validUuid(event.operationId)
+    )
       return;
-    }
-
-    if (event.ticketExited && event.workflowSucceeded !== false) {
-      this.completeLogicalExitFromMqtt(event);
-      this.cdr.markForCheck();
-      return;
-    }
-
-    if (event.errorMessage) {
-      this.validationError = event.errorMessage;
-      this.showToast('warn', event.errorMessage);
-    }
-    this.cdr.markForCheck();
+    const id = event.operationId;
+    this.subscriptions.add(
+      this.gateOperationSvc.getOperation(id).subscribe({
+        next: ({ body }) => {
+          if (
+            !body ||
+            !this.scopedOperation(body) ||
+            body.operationId !== id ||
+            body.controllerId !== Number(controller) ||
+            (event.ticketId && !this.sameId(body.ticketId, event.ticketId))
+          )
+            return;
+          this.gateOperationStore.upsertOperation(body);
+        },
+        error: () => this.invalidations.next('tickets'),
+      }),
+    );
   }
 
-  private completeLogicalExitFromMqtt(event: MqttCaptureDetectedEvent): void {
-    this.clearPendingExitRequestForTicket(event.ticketId);
-    this.clearExitLoadingStates();
-    this.validationOpenGateError = null;
-    this.validationError = null;
-    this.validationMessage = this.t('exit_completed');
-    this.exitTicketAdded = true;
-
-    if (!this.hasRecordedCompletedExit(event.operationId, event.ticketId)) {
-      this.recordCompletedExit(event.operationId, event.ticketId);
-      this.notify('success', 'exit_completed');
-      this.reloadList();
-      this.refreshSanctionsTickets(event.ticketId);
-    }
-
-    this.resetExitInputForNextVehicle();
+  private matchesRequest(op: GateOperationResponse, request: PendingExitRequest): boolean {
+    return (
+      this.sameGrant(request) &&
+      this.sameId(op.operationId, request.requestId) &&
+      this.sameId(op.ticketId, request.ticketId) &&
+      op.source === 'Human' &&
+      !op.captureId &&
+      op.completionMode === (this.gateConnectionInfo?.enableExitGateMqtt ? 'Hardware' : 'Software')
+    );
   }
 
-  private clearExitLoadingStates(): void {
-    this.addingExitTicket = false;
-    this.validationOpenGateLoading = false;
-    this.exitSelectedTicketLoading = false;
-    this.validationCollectingAndExiting = false;
+  private sameGrant(request: PendingExitRequest): boolean {
+    return (
+      this.currentSession &&
+      request.sessionId === this.session?.sessionId &&
+      request.occupancyId === this.session?.occupancyId &&
+      this.sameId(request.userId, this.session?.userId) &&
+      this.sameId(request.gateId, this.currentGateId)
+    );
   }
 
-  private resetExitInputForNextVehicle(): void {
-    this.validationTextValue = '';
-    this.clearValidationTextNonce++;
-    this.focusValidationTextNonce++;
-  }
-
-  private normalizeExitTicketKey(ticketId: string | number | null | undefined): string | null {
-    if (ticketId === null || ticketId === undefined) return null;
-    const key = String(ticketId).trim().toLowerCase();
-    return key.length > 0 ? key : null;
-  }
-
-  private markCompletedExitTicket(ticketId: string | number | null | undefined): void {
-    const key = this.normalizeExitTicketKey(ticketId);
-    if (key) {
-      this.completedExitTicketIds.add(key);
-    }
-  }
-
-  private hasCompletedExitForTicket(ticketId: string | number | null | undefined): boolean {
-    const key = this.normalizeExitTicketKey(ticketId);
-    return !!key && this.completedExitTicketIds.has(key);
-  }
-
-  private hasRecordedCompletedExit(
-    operationId: string | null | undefined,
-    ticketId: string | number | null | undefined,
-  ): boolean {
-    if (operationId && this.completedExitOperationIds.has(operationId)) {
-      return true;
-    }
-    return this.hasCompletedExitForTicket(ticketId);
-  }
-
-  private recordCompletedExit(
-    operationId: string | null | undefined,
-    ticketId: string | number | null | undefined,
-  ): void {
-    if (operationId) {
-      this.completedExitOperationIds.add(operationId);
-    }
-    this.markCompletedExitTicket(ticketId);
-  }
-
-  private applyExitGateOperation(op: GateOperationResponse, httpStatus?: number): void {
-    this.activeExitGateOperation = op;
-    this.lastValidationOpenGateResponse = op;
+  private clearRequest(request: PendingExitRequest): void {
+    this.gateOperationStore.clearPendingExitRequest(
+      request.userId,
+      request.gateId,
+      request.ticketId,
+      request.requestId,
+    );
+    if (this.pendingExitRequest?.requestId !== request.requestId) return;
+    this.pendingExitRequest = null;
     this.exitSubmissionUncertain = false;
     this.exitRequestConflict = false;
-
-    if (isCompletedExitOperation(op)) {
-      this.gateOperationStore.stopPolling(op.operationId);
-      this.clearPendingExitRequestForTicket(op.ticketId);
-      this.clearExitLoadingStates();
-      this.validationOpenGateError = null;
-      this.validationError = null;
-      this.validationMessage = this.t('exit_completed');
-      this.exitTicketAdded = true;
-
-      if (!this.hasRecordedCompletedExit(op.operationId, op.ticketId)) {
-        this.recordCompletedExit(op.operationId, op.ticketId);
-        this.notify('success', 'exit_completed');
-        this.reloadList();
-        this.refreshSanctionsTickets(op.ticketId);
-      }
-
-      this.resetExitInputForNextVehicle();
-      return;
-    }
-
-    if (
-      !isTerminalGateOperationStatus(op.status) &&
-      (httpStatus === 202 || isInFlightGateOperationStatus(op.status))
-    ) {
-      this.validationOpenGateError = null;
-      this.validationMessage =
-        op.status === 'Acknowledged'
-          ? this.t('completing_ticket_archive')
-          : isSoftwareCompletionMode(op)
-            ? this.t('waiting_gate_confirmation')
-            : this.t('waiting_gate_confirmation_hardware');
-      this.gateOperationStore.startPolling(op.operationId);
-      return;
-    }
-
-    if (isFailedGateOperationStatus(op.status)) {
-      this.gateOperationStore.stopPolling(op.operationId);
-      this.clearPendingExitRequestForTicket(op.ticketId);
-      this.clearExitLoadingStates();
-      this.validationMessage = null;
-      const errorKey =
-        op.reasonCode === 'GateExitMqttDisabled'
-          ? 'gate_exit_mqtt_disabled'
-          : op.status === 'TimedOut'
-            ? 'gate_execution_timed_out'
-            : isSoftwareCompletionMode(op)
-              ? 'open_gate_failed'
-              : 'gate_execution_failed';
-      this.setFeedback('openGate', errorKey, 'error');
-      return;
-    }
-
-    if (isUncertainGateOutcome(op.status)) {
-      this.gateOperationStore.stopPolling(op.operationId);
-      this.clearPendingExitRequestForTicket(op.ticketId);
-      this.clearExitLoadingStates();
-      this.validationMessage = null;
-      this.validationOpenGateError = this.t('gate_execution_unknown');
-      this.notify('warn', 'gate_execution_unknown');
-      return;
-    }
-
-    // Non-completed terminal state (e.g. Completed without ticketExited && archived)
-    this.gateOperationStore.stopPolling(op.operationId);
-    this.clearPendingExitRequestForTicket(op.ticketId);
-    this.clearExitLoadingStates();
-    this.validationMessage = null;
-    this.setFeedback('openGate', 'open_gate_failed', 'error');
   }
 
-  private getExitAuthContext(): { userId: string; gateId: string } {
-    return {
-      userId: String(this.auth.userId || this.auth.userName || '').trim(),
-      gateId: String(this.auth.getGateId() ?? '').trim(),
-    };
+  private applyExitGateOperation(op: GateOperationResponse): void {
+    if (!this.scopedOperation(op)) return;
+    const pending = this.pendingExitRequest;
+    if (pending && op.operationId === pending.requestId && !this.matchesRequest(op, pending))
+      return;
+    if (op.status === 'Acknowledged') this.invalidations.next('tickets');
+    if (isCompletedExitOperation(op)) this.invalidations.next('both');
+    if (this.session?.canSettle) this.syncReconcilableGateOperation(op);
+    if (isInFlightGateOperationStatus(op.status))
+      this.gateOperationStore.startPolling(op.operationId);
+    if (pending && this.matchesRequest(op, pending)) {
+      if (isTerminalGateOperationStatus(op.status)) this.clearRequest(pending);
+      else this.exitSubmissionUncertain = false;
+    }
+    if (pending && !this.matchesRequest(op, pending) && isTerminalGateOperationStatus(op.status))
+      return;
+    const active = this.activeExitGateOperation;
+    if (
+      active &&
+      (active.operationId === op.operationId
+        ? !shouldAcceptIncomingOperationState(active, op, false)
+        : !newerOperation(op, active))
+    )
+      return;
+    this.activeExitGateOperation = op;
+    if (
+      this.paymentBusy ||
+      (this.textValidationResult?.ticketId &&
+        !this.sameId(this.textValidationResult.ticketId, op.ticketId))
+    )
+      return;
+    if (isCompletedExitOperation(op)) {
+      this.validationOpenGateError = null;
+      this.validationError = null;
+      this.validationMessage = this.t(
+        op.completionMode === 'Software' ? 'v2Logical' : 'exit_completed',
+      );
+      this.refreshSanctionsTickets(op.ticketId);
+      this.clearExitValidationInput('validationText');
+      this.focusValidationTextNonce++;
+    } else if (isTerminalGateOperationStatus(op.status)) {
+      this.validationMessage = null;
+      this.validationOpenGateError = this.t(
+        op.status === 'Unknown'
+          ? 'gate_execution_unknown'
+          : op.status === 'TimedOut'
+            ? 'gate_execution_timed_out'
+            : 'gate_execution_failed',
+      );
+    }
+  }
+
+  private getExitAuthContext() {
+    return this.session!;
   }
 
   private isSameExitAuthContext(expected: { userId: string; gateId: string }): boolean {
-    const current = this.getExitAuthContext();
-    return (
-      this.sameId(current.userId, expected.userId) &&
-      this.sameId(current.gateId, expected.gateId)
-    );
+    return this.currentSession && expected === this.session;
   }
 
-  private sameId(
-    a: string | number | null | undefined,
-    b: string | number | null | undefined,
-  ): boolean {
-    const left = String(a ?? '').trim().toLowerCase();
-    const right = String(b ?? '').trim().toLowerCase();
-    return left === right && (left.length > 0 || (a === '' && b === ''));
-  }
-
-  private clearPendingExitRequestForTicket(ticketId: string | number | null | undefined): void {
-    const key = this.normalizeExitTicketKey(ticketId);
-    if (!key) return;
-    const authContext = this.getExitAuthContext();
-    this.gateOperationStore.clearPendingExitRequest(authContext.userId, authContext.gateId, key);
-    if (this.pendingExitRequest && this.sameId(this.pendingExitRequest.ticketId, key)) {
-      this.pendingExitRequest = null;
-      this.exitSubmissionUncertain = false;
-      this.exitRequestConflict = false;
-    }
-  }
-
-  private findLatestExitOperationForTicket(
-    ops: GateOperationResponse[],
-    ticketId: string | number | null | undefined,
-  ): GateOperationResponse | null {
-    if (!ticketId || !ops?.length) return null;
-    const matching = ops
-      .filter((op) => op.operationType === 'Exit' && this.sameId(op.ticketId, ticketId))
-      .sort((a, b) => String(b.createdAtUtc ?? '').localeCompare(String(a.createdAtUtc ?? '')));
-    return matching[0] ?? null;
-  }
-
-  private findMatchingPendingExitOperation(
-    ops: GateOperationResponse[],
-    pending: PendingExitRequest | null,
-    ticketId: string | number | null | undefined,
-  ): GateOperationResponse | null {
-    if (!ops?.length) return null;
-
-    if (pending?.requestId) {
-      const exactByRequestId = ops.find((op) => this.sameId(op.operationId, pending.requestId));
-      if (exactByRequestId) {
-        return exactByRequestId;
-      }
-    }
-
-    return this.findLatestExitOperationForTicket(ops, pending?.ticketId ?? ticketId);
+  private sameId(a: unknown, b: unknown): boolean {
+    return !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
   }
 
   private recoverExitOperationsForCurrentContext(): void {
-    const authContext = this.getExitAuthContext();
-    if (!authContext.gateId) return;
-
-    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
-    const persistedPending =
-      this.gateOperationStore.getPendingExitRequestsForContext(
-        authContext.userId,
-        authContext.gateId,
-      )[0] ?? null;
-
-    if (persistedPending) {
-      this.pendingExitRequest = persistedPending;
-      this.exitSubmissionUncertain = true;
-      this.exitRequestConflict = false;
-      this.validationMessage = null;
-      this.validationOpenGateError = this.t('exit_submission_restored_uncertain');
-      this.cdr.markForCheck();
+    if (!this.currentSession) return;
+    const { userId, gateId } = this.session!;
+    if (!this.pendingExitRequest && !this.isSupervisor) {
+      this.pendingExitRequest =
+        this.gateOperationStore
+          .getPendingExitRequestsForContext(userId, gateId)
+          .find(
+            (request) =>
+              this.sameGrant(request) &&
+              validUuid(request.requestId) &&
+              validUuid(request.ticketId),
+          ) ?? null;
+      this.exitSubmissionUncertain = !!this.pendingExitRequest;
     }
-
-    this.hubSubscriptions.add(
-      this.gateOperationStore
-        .recoverForGate(
-          authContext.gateId,
-          controllerId,
-          persistedPending?.ticketId ?? undefined,
-        )
-        .subscribe((ops) => {
-          if (!this.isSameExitAuthContext(authContext)) return;
-
-          this.reconcilableGateOperations = ops.filter(
-            (o) =>
-              o.operationType === 'Exit' &&
-              (o.status === 'TimedOut' || o.status === 'Unknown'),
-          );
-
-          if (persistedPending) {
-            const matched = this.findMatchingPendingExitOperation(
-              ops,
-              persistedPending,
-              persistedPending.ticketId,
-            );
-            if (matched) {
-              this.applyExitGateOperation(matched);
-              this.cdr.markForCheck();
-              return;
-            }
+    this.subscriptions.add(
+      this.gateOperationStore.recoverForGate(gateId).subscribe((rows) => {
+        // The store emits changes as it merges. Restore unchanged rows only when reopening the page.
+        for (const op of rows) {
+          if (this.session?.canSettle) this.syncReconcilableGateOperation(op);
+          if (
+            !this.activeExitGateOperation ||
+            this.pendingExitRequest?.requestId === op.operationId
+          ) {
+            this.applyExitGateOperation(op);
           }
-
-          const blockingOp = ops.find(
-            (o) => o.operationType === 'Exit' && isUnresolvedGateOperationStatus(o.status),
-          );
-          if (blockingOp) {
-            this.activeExitGateOperation = blockingOp;
-            this.cdr.markForCheck();
-          }
-        }),
+        }
+      }),
     );
-  }
-
-  private onDashboardHubReconnected(): void {
-    // Read-only status synchronization on SignalR reconnection: never initiate a new exit attempt
-    if (!this.exitSubmissionUncertain || !this.pendingExitRequest) return;
-    const authContext = this.getExitAuthContext();
-    if (
-      !authContext.gateId ||
-      !this.sameId(this.pendingExitRequest.userId, authContext.userId) ||
-      !this.sameId(this.pendingExitRequest.gateId, authContext.gateId)
-    ) {
-      return;
-    }
-
-    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
-    const pendingSnapshot = this.pendingExitRequest;
-
-    this.hubSubscriptions.add(
-      this.gateOperationStore
-        .recoverForGate(authContext.gateId, controllerId, pendingSnapshot.ticketId)
-        .subscribe((ops) => {
-          if (!this.isSameExitAuthContext(authContext)) return;
-          const matched = this.findMatchingPendingExitOperation(
-            ops,
-            pendingSnapshot,
-            pendingSnapshot.ticketId,
-          );
-          if (matched) {
-            this.applyExitGateOperation(matched);
-            this.cdr.markForCheck();
-          }
-        }),
-    );
+    this.onCheckPendingExitStatus();
   }
 
   onRecoverPendingExitRequest(): void {
-    if (this.addingExitTicket || this.validationOpenGateLoading) return;
-    const authContext = this.getExitAuthContext();
-    const pending =
-      this.pendingExitRequest &&
-      this.sameId(this.pendingExitRequest.userId, authContext.userId) &&
-      this.sameId(this.pendingExitRequest.gateId, authContext.gateId)
-        ? this.pendingExitRequest
-        : this.gateOperationStore.getPendingExitRequestsForContext(
-            authContext.userId,
-            authContext.gateId,
-          )[0] ?? null;
-
-    if (!pending) {
-      this.pendingExitRequest = null;
-      this.exitSubmissionUncertain = false;
-      this.cdr.markForCheck();
-      return;
+    if (this.pendingExitRequest && this.exitSubmissionUncertain && !this.exitRequestConflict) {
+      this.executeExitOperation(this.pendingExitRequest.ticketId, this.pendingExitRequest);
     }
-
-    this.executeExitOperation(pending.ticketId, pending.requestId, false);
   }
 
   onCheckPendingExitStatus(): void {
-    if (this.addingExitTicket || this.validationOpenGateLoading) return;
-    const authContext = this.getExitAuthContext();
-    if (!authContext.gateId) return;
-
-    const pending =
-      this.pendingExitRequest &&
-      this.sameId(this.pendingExitRequest.userId, authContext.userId) &&
-      this.sameId(this.pendingExitRequest.gateId, authContext.gateId)
-        ? this.pendingExitRequest
-        : null;
-
-    const ticketId =
-      pending?.ticketId ??
-      this.textValidationResult?.ticketId ??
-      this.vehicleValidationResult?.ticketId ??
-      this.selectedTicketForExceed?.id ??
-      null;
-    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
-
-    this.validationOpenGateLoading = true;
-    this.gateOperationStore
-      .recoverForGate(authContext.gateId, controllerId, ticketId ? String(ticketId) : null)
-      .subscribe({
-        next: (ops) => {
-          if (!this.isSameExitAuthContext(authContext)) return;
-          const matched = this.findMatchingPendingExitOperation(ops, pending, ticketId);
-          if (matched) {
-            this.applyExitGateOperation(matched);
-          } else if (pending) {
-            this.validationMessage = null;
-            this.validationOpenGateError = this.t('exit_status_not_found_yet');
-            this.notify('warn', 'exit_status_not_found_yet');
-          }
-          this.cdr.markForCheck();
-        },
-        complete: () => {
-          this.validationOpenGateLoading = false;
-          this.cdr.markForCheck();
-        },
-      });
+    const request = this.pendingExitRequest;
+    if (!request || !this.sameGrant(request)) return;
+    this.subscriptions.add(
+      this.gateOperationStore.refreshOperation(request.requestId).subscribe((op) => {
+        if (op && this.matchesRequest(op, request)) this.applyExitGateOperation(op);
+      }),
+    );
   }
 
-  private recoverBlockingGateOperation(ticketId?: string | null): void {
-    const gateId = this.auth.getGateId();
-    const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
-    if (!gateId) return;
-
-    this.gateOperationStore
-      .recoverForGate(String(gateId), controllerId, ticketId ?? undefined)
-      .subscribe((ops) => {
-        const blocking = ops.find((o) => isUnresolvedGateOperationStatus(o.status));
-        if (blocking) {
-          this.activeExitGateOperation = blocking;
-          this.lastValidationOpenGateResponse = blocking;
-          this.validationMessage = this.t('operation_already_pending');
-          this.cdr.markForCheck();
-        }
-      });
-  }
-
-  onRetryExitGateOperation(_operationId: string): void {
-    if (this.addingExitTicket || this.validationOpenGateLoading) return;
-
+  onRetryExitGateOperation(operationId: string): void {
+    const op = this.activeExitGateOperation;
     if (
-      this.activeExitGateOperation &&
-      !isFailedGateOperationStatus(this.activeExitGateOperation.status) &&
-      !isUncertainGateOutcome(this.activeExitGateOperation.status)
-    ) {
+      !op?.ticketId ||
+      op.operationId !== operationId ||
+      !['Failed', 'TimedOut', 'Unknown'].includes(op.status)
+    )
       return;
-    }
-
-    const ticketId =
-      this.activeExitGateOperation?.ticketId ??
-      this.textValidationResult?.ticketId ??
-      this.vehicleValidationResult?.ticketId ??
-      this.selectedTicketForExceed?.id ??
-      null;
-
-    if (!ticketId) {
-      this.notify('warn', 'no_ticket_for_exit');
-      return;
-    }
-
-    // Terminal failure / TimedOut / Unknown starts a brand-new exit request with a fresh requestId
-    this.executeExitOperation(String(ticketId), undefined, true);
+    this.executeExitOperation(op.ticketId);
   }
 
   onRetryArchiveOperation(operationId: string): void {
-    if (!operationId || this.validationOpenGateLoading || this.addingExitTicket) return;
+    if (
+      this.paymentBusy ||
+      !this.cashierReady ||
+      this.activeExitGateOperation?.operationId !== operationId ||
+      this.activeExitGateOperation.status !== 'Acknowledged' ||
+      !this.activeExitGateOperation.retryAllowed ||
+      this.validationOpenGateLoading ||
+      this.addingExitTicket
+    )
+      return;
     const authContext = this.getExitAuthContext();
     this.validationOpenGateLoading = true;
     this.validationOpenGateError = null;
@@ -2899,14 +2281,14 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (res) => {
           if (!this.isSameExitAuthContext(authContext)) return;
-          if (res.body) {
+          if (res.body?.operationId === operationId && this.scopedOperation(res.body)) {
             const tracked = this.gateOperationStore.upsertOperation(res.body, true);
-            this.applyExitGateOperation(tracked, res.status);
+            this.applyExitGateOperation(tracked);
           }
         },
         error: (err) => {
           if (!this.isSameExitAuthContext(authContext)) return;
-          this.handleError('Gate/operations/retry', err);
+          this.toast.fromProblem(err);
           this.validationOpenGateError = this.errorExtractor.extractErrorMessage(
             err,
             this.t('open_gate_failed'),
@@ -2916,7 +2298,13 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   onReconcileNonExecution(payload: { operationId: string; evidence: string }): void {
-    if (!this.isSupervisor || this.reconcilingOperation) return;
+    if (
+      !this.currentSession ||
+      !this.session?.canSettle ||
+      this.reconcilingOperation ||
+      !this.reconcilableGateOperations.some((op) => op.operationId === payload.operationId)
+    )
+      return;
     const evidence = String(payload?.evidence ?? '').trim();
     if (!payload?.operationId || !evidence || evidence.length > 500) {
       this.notify('warn', 'reconcile_evidence_required');
@@ -2934,14 +2322,14 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (op) => {
-          const tracked = this.gateOperationStore.upsertOperation(op, true);
-          this.activeExitGateOperation = tracked;
-          this.syncReconcilableGateOperation(tracked);
+          if (!this.scopedOperation(op) || op.operationId !== payload.operationId) return;
+          this.reconciled.add(op.operationId);
+          this.syncReconcilableGateOperation(this.gateOperationStore.upsertOperation(op));
           delete this.supervisorReconcileEvidence[payload.operationId];
           this.notify('success', 'reconcile_submitted');
         },
         error: (err) => {
-          this.handleError('Gate/operations/reconcile-non-execution', err);
+          if (this.currentSession) this.toast.fromProblem(err);
         },
       });
   }
@@ -2951,43 +2339,30 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.onReconcileNonExecution({ operationId, evidence });
   }
 
+  private readonly reconciled = new Set<string>();
+
   private syncReconcilableGateOperation(op: GateOperationResponse): void {
-    const needsReconcile =
-      op.operationType === 'Exit' &&
-      (op.status === 'TimedOut' || op.status === 'Unknown');
-    const idx = this.reconcilableGateOperations.findIndex(
-      (o) => o.operationId === op.operationId,
-    );
-    if (needsReconcile) {
-      if (idx >= 0) {
-        this.reconcilableGateOperations = this.reconcilableGateOperations.map((o, i) =>
-          i === idx ? op : o,
-        );
-      } else {
-        this.reconcilableGateOperations = [op, ...this.reconcilableGateOperations];
-      }
-    } else if (idx >= 0) {
+    if (!this.scopedOperation(op) || !['TimedOut', 'Unknown'].includes(op.status)) return;
+    if (this.reconciled.has(op.operationId)) {
       this.reconcilableGateOperations = this.reconcilableGateOperations.filter(
-        (o) => o.operationId !== op.operationId,
+        (row) => row.operationId !== op.operationId,
       );
+    } else if (!this.reconcilableGateOperations.some((row) => row.operationId === op.operationId)) {
+      this.reconcilableGateOperations = [...this.reconcilableGateOperations, op];
     }
   }
 
-  private loadSupervisorUnsettledBalance(): void {
-    if (!this.isSupervisor) return;
-    const authContext = this.getExitAuthContext();
-    this.financeSvc
-      .getUnsettledPayments({ pageNumber: 1, pageSize: 1 }, { skipErrorToast: true })
-      .pipe(catchError(() => of(null)))
-      .subscribe((page) => {
-        if (!page || !this.isSameExitAuthContext(authContext)) return;
-        this.supervisorUnsettledTotal = Number(page.totals?.unsettledRevenue ?? 0);
-        this.cdr.markForCheck();
-      });
+  get manualOpenReady(): boolean {
+    return (
+      this.isExitGateConnectionReady &&
+      !!this.gateConnectionInfo?.enableExitGateMqtt &&
+      !this.manualOpenLoading &&
+      !this.addingExitTicket
+    );
   }
 
   requestManualOpenGate(): void {
-    if (this.manualOpenLoading || this.addingExitTicket) return;
+    if (!this.manualOpenReady) return;
     this.confirmingManualOpen = true;
     this.cdr.markForCheck();
   }
@@ -2998,12 +2373,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   confirmManualOpenGate(): void {
+    if (!this.confirmingManualOpen || !this.manualOpenReady) return;
     this.confirmingManualOpen = false;
-    this.onManualOpenGate();
-  }
-
-  onManualOpenGate(): void {
-    if (this.manualOpenLoading || this.addingExitTicket) return;
     const controllerId = this.gatePeripheralFacade.controlId(this.gateConnectionInfo);
     if (!controllerId) {
       this.notify('warn', 'gate_controller_mapping_missing');
@@ -3011,11 +2382,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     }
 
     this.manualOpenLoading = true;
+    const requestId = generateGateRequestId();
     this.gateOperationSvc
       .openGate({
         controllerId,
         operationType: 'Manual',
-        requestId: generateGateRequestId(),
+        requestId,
       })
       .pipe(
         finalize(() => {
@@ -3025,16 +2397,22 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (res) => {
-          if (res.body) {
+          if (!this.currentSession) return;
+          if (
+            res.body?.operationType === 'Manual' &&
+            res.body.operationId === requestId &&
+            this.sameId(res.body.gateId, this.currentGateId) &&
+            res.body.controllerId === Number(controllerId)
+          ) {
             this.gateOperationStore.upsertOperation(res.body, true);
             if (isInFlightGateOperationStatus(res.body.status)) {
               this.gateOperationStore.startPolling(res.body.operationId);
             }
-          }
-          this.notify('success', 'manual_open_sent');
+            this.notify('success', 'manual_open_sent');
+          } else this.notify('warn', 'open_gate_failed');
         },
         error: (err) => {
-          this.handleError('Gate/open (Manual)', err);
+          if (this.currentSession) this.toast.fromProblem(err);
         },
       });
   }
@@ -3091,21 +2469,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
         if (res.reasonMessage) return res.reasonMessage;
         if (!res.ticketId) return this.t('no_matching_ticket');
         if (res.endDate) return this.t('ticket_already_exited_msg');
-        if (res.startDate && !this.isToday(res.startDate)) return this.t('ticket_not_valid_today_msg');
         return this.t('not_valid_for_exit');
     }
-  }
-
-  private isToday(value: string): boolean {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return false;
-
-    const today = new Date();
-    return (
-      date.getFullYear() === today.getFullYear() &&
-      date.getMonth() === today.getMonth() &&
-      date.getDate() === today.getDate()
-    );
   }
 
   private normalizeExitScanText(value: string): string {
@@ -3160,20 +2525,13 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   onConfirmValidationExit(ticketId: string): void {
-    const res = this.vehicleValidationResult || this.textValidationResult;
+    const res = this.textValidationResult;
     if (!res || res.ticketId !== ticketId || !res.isValidForExit) {
       this.notify('warn', 'not_valid_for_exit');
       return;
     }
 
-    this.addExitTicket({
-      id: res.ticketId!,
-      ticketNumber: res.ticketNumber || '',
-      ticketInfo: res.vehicleNumber || res.cardNumber || '',
-      price: 0,
-      startDate: res.startDate || '',
-      isCollectedByCashier: false,
-    } as ScanTicketResponse);
+    this.executeExitOperation(ticketId);
   }
 
   closeTicketDetailsModal(): void {
@@ -3188,369 +2546,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.onValidateExitByText(trimmed, 'validationText');
   }
 
-  // ========= Exit ticket log / collect =========
-
-  addExitTicket(t: ScanTicketResponse): void {
-    if (!t?.id) return;
-    this.executeExitOperation(String(t.id));
-  }
-
-  collectCashier(): void {
-    if (
-      this.basePaymentInFlight ||
-      this.cashierConfirming ||
-      this.validationCollectingAndExiting ||
-      !this.salarySummary
-    ) {
-      return;
-    }
-
-    if (this.pendingBasePaymentAttempt) {
-      this.showToast('warn', this.t('base_payment_recovery_hint'));
-      return;
-    }
-
-    const ticketId = this.salarySummary.ticketId;
-    if (!ticketId) {
-      this.notify('error', 'collect_ticket_missing');
-      return;
-    }
-
-    const expectedBasePrice = this.resolveBoundAuthoritativeBasePrice(ticketId);
-    if (expectedBasePrice === null) {
-      this.notify('warn', 'base_payment_stale_quote');
-      this.fetchBaseFeeQuotationForValidation(ticketId);
-      return;
-    }
-
-    const scope = this.getExitFinanceScope();
-    const authContext = this.getExitAuthContext();
-    const persisted = this.financeRecovery.saveBasePaymentAttempt({
-      ticketId,
-      expectedBasePrice,
-      cashierId: scope.actorId,
-      gateId: scope.gateId,
-      status: 'Submitting',
-    });
-    if (!persisted) {
-      this.notify('error', 'base_payment_storage_unavailable');
-      return;
-    }
-
-    this.basePaymentInFlight = true;
-    this.cashierConfirming = true;
-    this.basePaymentRecoveryError = null;
-
-    this.svc
-      .collectCashierV2(ticketId, expectedBasePrice, true)
-      .pipe(
-        finalize(() => {
-          this.basePaymentInFlight = false;
-          this.cashierConfirming = false;
-          this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: (ok) => {
-          this.financeRecovery.clearBasePaymentAttempt(scope, ticketId);
-          if (!this.isSameExitAuthContext(authContext)) return;
-          this.pendingBasePaymentAttempt = null;
-          if (ok && this.salarySummary) {
-            this.salarySummary = {
-              ...this.salarySummary,
-              isCollectByCashier: true,
-            };
-            this.notify('success', 'collectCashierOk');
-          }
-        },
-        error: (err) => {
-          this.handleBasePaymentError(err, ticketId, expectedBasePrice, scope, authContext, false);
-        },
-      });
-  }
-
-  // ========= Daily collect / supervisor =========
-
-  collectDailyForGate(): void {
-    if (this.useFinanceV2Settlement || this.showFinanceV2SettlementModal) {
-      this.openFinanceV2SettlementModal();
-      return;
-    }
-    if (this.collectLoading || this.supervisorCollectLoading || this.settlementInFlight) return;
-    this.executeExitGateSettlement({ mode: 'direct' });
-  }
-
-  submitSupervisorCollect(): void {
-    if (this.supervisorCollectLoading || this.settlementInFlight) return;
-    const user = this.supervisorUsername.trim();
-    const pwd = this.supervisorPassword;
-    const gateData = this.gatePeripheral ?? this.auth.getGateData();
-    const gateNumber = gateData?.gateNumber ?? null;
-    const gateType = GateType.Exit;
-
-    if (!user || !pwd) {
-      this.setFeedback('supervisor', 'supervisor_credentials_required', 'warn');
-      return;
-    }
-
-    if (gateNumber == null) {
-      this.setFeedback('supervisor', 'select_gate_first', 'warn');
-      return;
-    }
-
-    this.supervisorCollectError = null;
-    this.supervisorCollectLoading = true;
-    this.collectSummary = null;
-    this.exceedCollectSummary = null;
-    this.settlementResult = null;
-    this.supervisorExceedCollectToken = null;
-
-    this.ticketExceedTransactionSvc
-      .startExceedCollectAsSupervisor({
-        userName: user,
-        password: pwd,
-        gateType,
-        gateNumber,
-      })
-      .subscribe({
-        next: (token) => {
-          this.supervisorExceedCollectToken = token;
-          this.cdr.markForCheck();
-        },
-        error: (err) => {
-          if (err?.status === 403) {
-            const msg = this.t('incorrect_credentials');
-            this.supervisorCollectError = msg;
-            this.showToast('error', msg);
-          } else {
-            this.handleError('collectExceedTransactionsAsSupervisor', err);
-            this.supervisorCollectError = this.errorExtractor.extractErrorMessage(
-              err,
-              'فشل الدخول كـ Supervisor. تأكد من البيانات أو الصلاحيات.',
-            );
-          }
-          this.supervisorCollectLoading = false;
-          this.cdr.markForCheck();
-        },
-        complete: () => {
-          this.supervisorCollectLoading = false;
-          this.cdr.markForCheck();
-        },
-      });
-  }
-
-  confirmSupervisorExceedCollection(): void {
-    if (this.useFinanceV2Settlement || this.showFinanceV2SettlementModal) return;
-    if (
-      !this.supervisorExceedCollectToken ||
-      this.supervisorCollectLoading ||
-      this.collectLoading ||
-      this.settlementInFlight ||
-      this.settlementResult
-    ) {
-      return;
-    }
-
-    const token = this.supervisorExceedCollectToken;
-    this.executeExitGateSettlement({ mode: 'modal', token });
-  }
-
-  private executeExitGateSettlement(
-    opts: { mode: 'direct' } | { mode: 'modal'; token: string },
-  ): void {
-    const authContext = this.getExitAuthContext();
-    this.settlementInFlight = true;
-    this.supervisorCollectError = null;
-    this.collectSummary = null;
-    this.exceedCollectSummary = null;
-    this.settlementResult = null;
-
-    if (opts.mode === 'direct') {
-      this.collectLoading = true;
-    } else {
-      this.supervisorCollectLoading = true;
-    }
-
-    const baseRequest$: Observable<CollectDailyTicketsResponse> =
-      opts.mode === 'direct'
-        ? this.svc.collectDailyTickets()
-        : this.svc.collectDailyTicketsWithToken(opts.token);
-
-    const exceedRequest$: Observable<CollectExceedTransactionsResponse> =
-      opts.mode === 'direct'
-        ? this.ticketExceedTransactionSvc.collectExceedTransactions()
-        : this.ticketExceedTransactionSvc.collectExceedTransactionsWithToken(opts.token);
-
-    const settleBase$: Observable<SettlementPartOutcome<CollectDailyTicketsResponse>> =
-      baseRequest$.pipe(
-        map((res): SettlementPartOutcome<CollectDailyTicketsResponse> => {
-          const hasConfirmedItems =
-            Number(res?.totalTicketsCollected ?? 0) > 0 ||
-            (res?.ticketCollectDetails?.length ?? 0) > 0 ||
-            Number(res?.totalPriceCollected ?? 0) > 0;
-          return {
-            status: hasConfirmedItems ? 'collected' : 'empty',
-            data: hasConfirmedItems ? res : null,
-            error: null,
-            errorCode: hasConfirmedItems ? null : 'Tickets.NoneToCollect',
-            errorMessage: null,
-            isUncertainNetworkError: false,
-          };
-        }),
-        catchError((err) => of(this.classifySettlementError<CollectDailyTicketsResponse>(err))),
-      );
-
-    const settleExceed$: Observable<SettlementPartOutcome<CollectExceedTransactionsResponse>> =
-      exceedRequest$.pipe(
-        map((res): SettlementPartOutcome<CollectExceedTransactionsResponse> => {
-          const hasConfirmedItems =
-            Number(res?.totalTransactionsCollected ?? 0) > 0 ||
-            (res?.ticketExceedCollectDetails?.length ?? 0) > 0 ||
-            Number(res?.totalExceedAmountCollected ?? 0) > 0;
-          return {
-            status: hasConfirmedItems ? 'collected' : 'empty',
-            data: hasConfirmedItems ? res : null,
-            error: null,
-            errorCode: hasConfirmedItems ? null : 'Tickets.NoneToCollect',
-            errorMessage: null,
-            isUncertainNetworkError: false,
-          };
-        }),
-        catchError((err) => of(this.classifySettlementError<CollectExceedTransactionsResponse>(err))),
-      );
-
-    forkJoin({ base: settleBase$, exceed: settleExceed$ })
-      .pipe(
-        finalize(() => {
-          this.settlementInFlight = false;
-          this.collectLoading = false;
-          this.supervisorCollectLoading = false;
-          this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: ({ base, exceed }) => {
-          if (!this.isSameExitAuthContext(authContext)) return;
-
-          const result = buildExitGateSettlementResult(base, exceed);
-          this.settlementResult = result;
-          this.collectSummary = result.base.status === 'collected' ? result.base.data : null;
-          this.exceedCollectSummary =
-            result.exceed.status === 'collected' ? result.exceed.data : null;
-
-          if (opts.mode === 'modal') {
-            this.supervisorExceedCollectToken = null;
-          }
-
-          this.presentExitSettlementOutcome(result, opts.mode);
-
-          if (result.status === 'collected' || result.status === 'partial') {
-            if (opts.mode === 'modal') {
-              this.exitTicketAdded = true;
-              this.scannedFile = null;
-            }
-            this.sanctionsTicketsRefreshNonce += 1;
-            this.reloadList();
-            if (this.isSupervisor) {
-              this.loadSupervisorUnsettledBalance();
-            }
-          }
-        },
-        error: (err) => {
-          if (!this.isSameExitAuthContext(authContext)) return;
-          this.handleError('executeExitGateSettlement', err);
-        },
-      });
-  }
-
-  private classifySettlementError<T>(err: unknown): SettlementPartOutcome<T> {
-    const codes = this.errorExtractor.extractErrorCodes(err);
-    if (isNoneToCollectError(err, codes)) {
-      return {
-        status: 'empty',
-        data: null,
-        error: null,
-        errorCode: 'Tickets.NoneToCollect',
-        errorMessage: null,
-        isUncertainNetworkError: false,
-      };
-    }
-
-    const isUncertain = isUncertainHttpOutcome(err);
-    const extracted = this.errorExtractor.extractErrorMessage(
-      err,
-      isUncertain ? this.t('exit_collect_uncertain_network') : this.t('exit_collect_failed'),
-    );
-
-    return {
-      status: 'failed',
-      data: null,
-      error: err,
-      errorCode: codes[0] ?? null,
-      errorMessage: extracted || this.t('exit_collect_failed'),
-      isUncertainNetworkError: isUncertain,
-    };
-  }
-
-  private presentExitSettlementOutcome(
-    result: ExitGateSettlementResult,
-    mode: 'direct' | 'modal',
-  ): void {
-    const failedParts = [result.base, result.exceed].filter((p) => p.status === 'failed');
-    const hasUncertainFailure = failedParts.some((p) => p.isUncertainNetworkError);
-    const combinedErrorMessage = failedParts
-      .map((p) => p.errorMessage)
-      .filter((m): m is string => !!m && m.trim().length > 0)
-      .join(' | ');
-
-    if (result.status === 'collected') {
-      this.supervisorCollectError = null;
-      if (result.base.status === 'collected' && result.exceed.status === 'collected') {
-        this.notify('success', 'exit_collect_both_ok');
-      } else if (result.base.status === 'collected') {
-        this.notify('success', 'collectDailyOk');
-      } else {
-        this.notify('success', 'collectExceedOk');
-      }
-      return;
-    }
-
-    if (result.status === 'empty') {
-      this.supervisorCollectError = null;
-      this.notify('info', 'exit_collect_empty');
-      return;
-    }
-
-    if (result.status === 'partial') {
-      const msg = hasUncertainFailure
-        ? `${this.t('exit_collect_partial_warn')} ${this.t('exit_collect_uncertain_network')}`
-        : combinedErrorMessage || this.t('exit_collect_partial_warn');
-      this.supervisorCollectError = mode === 'modal' ? msg : null;
-      this.showToast('warn', msg);
-      return;
-    }
-
-    // status === 'failed' (zero collected, at least one genuine failure)
-    const errorMsg = hasUncertainFailure
-      ? this.t('exit_collect_uncertain_network')
-      : combinedErrorMessage || this.t('exit_collect_failed');
-    this.supervisorCollectError = mode === 'modal' ? errorMsg : null;
-    this.showToast('error', errorMsg);
-  }
-
-  onCollectClick(): void {
-    if (this.collectLoading || this.supervisorCollectLoading || this.settlementInFlight) return;
-    if (this.useFinanceV2Settlement) {
-      this.openFinanceV2SettlementModal();
-      return;
-    }
-    if (this.isSupervisor) {
-      this.collectDailyForGate();
-      return;
-    }
-    this.openSupervisorCollectModal();
-  }
-
   get settlementReceiptPrinterName(): string | null {
     return (
       this.gateConnectionInfo?.receiptPrinterName?.trim() ||
@@ -3560,7 +2555,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   openFinanceV2SettlementModal(): void {
-    this.showSupervisorCollectModal = false;
+    if (!this.canFinance) return;
     this.showFinanceV2SettlementModal = true;
     this.cdr.markForCheck();
   }
@@ -3571,74 +2566,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   onFinanceV2SettlementConfirmed(_receipt: ParkingSettlementReceipt): void {
-    this.sanctionsTicketsRefreshNonce += 1;
-    this.reloadList();
-    if (this.isSupervisor) {
-      this.loadSupervisorUnsettledBalance();
-    }
-  }
-
-  openSupervisorCollectModal(): void {
-    this.supervisorUsername = '';
-    this.supervisorPassword = '';
-    this.supervisorCollectError = null;
-    this.collectSummary = null;
-    this.exceedCollectSummary = null;
-    this.settlementResult = null;
-    this.supervisorExceedCollectToken = null;
-    this.showSupervisorCollectModal = true;
-  }
-
-  closeSupervisorCollectModal(): void {
-    if (this.supervisorCollectLoading || this.settlementInFlight) return;
-
-    this.showSupervisorCollectModal = false;
-    this.supervisorUsername = '';
-    this.supervisorPassword = '';
-    this.supervisorCollectError = null;
-    this.collectSummary = null;
-    this.exceedCollectSummary = null;
-    this.settlementResult = null;
-    this.supervisorExceedCollectToken = null;
-  }
-
-  clearCollectSummaries(): void {
-    this.collectSummary = null;
-    this.exceedCollectSummary = null;
-    this.settlementResult = null;
-    this.supervisorExceedCollectToken = null;
-    this.supervisorCollectError = null;
-  }
-
-  finishSupervisorCollect(): void {
-    this.closeSupervisorCollectModal();
-  }
-
-  // ========= NFC =========
-
-  async readCard(): Promise<void> {
-    if (this.readingCard) return;
-    this.readingCard = true;
-
-    try {
-      const uid = await this.nfc.readUID();
-      const normalized = String(uid).trim().toUpperCase();
-
-      this.setValidationText(normalized);
-    } catch (err: any) {
-      console.error(err);
-      this.showToast('error', err?.message || this.t('nfc_read_failed'));
-    } finally {
-      this.readingCard = false;
-    }
+    this.balanceRefresh.next();
   }
 
   // ========= Helpers =========
 
-  private syncValidatedTicketToSanctions(
-    res: ValidateExitByTextResponse,
-    price: number = 0,
-  ): void {
+  private syncValidatedTicketToSanctions(res: ValidateExitByTextResponse, price: number = 0): void {
     if (!res.ticketId || res.endDate) return;
 
     const existingSameTicket =
@@ -3661,7 +2594,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     if (normalizedDate) {
       this.selectedTicketValidExitDate = { ticketId: res.ticketId, validExitDate: normalizedDate };
     }
-    this.resetExceedState(true);
+    if (!this.sameId(this.ticketExceedTransaction?.ticketId, res.ticketId))
+      this.resetExceedState(true);
   }
 
   private refreshSanctionsTickets(exitedTicketId?: string | number | null): void {
@@ -3689,26 +2623,5 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     if (clearSanctions) {
       this.selectedSanctionIds = [];
     }
-  }
-
-  private deduplicateTickets(list: TicketDto[]): TicketDto[] {
-    const sorted = [...list].sort(
-      (a, b) => new Date(b.time).getTime() - new Date(a.time).getTime(),
-    );
-    const result: TicketDto[] = [];
-    const seenIds = new Set<string>();
-
-    for (const t of sorted) {
-      const idKey = String(t.id ?? '').trim().toLowerCase();
-      if (!idKey) {
-        result.push(t);
-        continue;
-      }
-      if (!seenIds.has(idKey)) {
-        seenIds.add(idKey);
-        result.push(t);
-      }
-    }
-    return result;
   }
 }

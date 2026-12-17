@@ -212,6 +212,7 @@ export interface PendingSettlementRecoveryRecord {
 // ==================== Temporary Supervisor Auth Context (WP J) ====================
 
 export interface TemporarySupervisorSession {
+  expiresAt?: number;
   token: string;
   supervisorUserId: string;
   supervisorName: string | null;
@@ -400,7 +401,7 @@ export function deriveReceiptBreakdown(receipt: ParkingSettlementReceipt | null 
 export function isUncertainFinanceHttpOutcome(err: unknown): boolean {
   const e = err as Record<string, any> | null | undefined;
   const status = typeof e?.['status'] === 'number' ? e['status'] : null;
-  if (status === 0 || status === 429 || (status !== null && status >= 500)) {
+  if (status === 0 || status === 408 || (status !== null && status >= 200 && status < 300) || status === 429 || (status !== null && status >= 500)) {
     return true;
   }
   if (e?.['name'] === 'TimeoutError') {
@@ -409,7 +410,24 @@ export function isUncertainFinanceHttpOutcome(err: unknown): boolean {
   return false;
 }
 
-export interface GateOutstandingBalance {
+export function validBusinessDate(date: unknown): date is string {
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0,10) === date;
+}
+
+export function validConfirmationTime(value: unknown): boolean {
+  return typeof value === 'string' && validBusinessDate(value.slice(0,10)) &&
+    /T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(value) && Number.isFinite(Date.parse(value));
+}
+
+interface GateCategoryTotals {
+  baseAmount?: number;
+  baseCount?: number;
+  sanctionAmount?: number;
+  sanctionCount?: number;
+}
+
+export interface GateOutstandingBalance extends GateCategoryTotals {
   gateId: string;
   currency: string;
   totalOutstandingAmount: number;
@@ -420,7 +438,7 @@ export interface GateOutstandingBalance {
   transactions: GatePaymentPage;
 }
 
-export interface GateEmployeeBalance {
+export interface GateEmployeeBalance extends GateCategoryTotals {
   employeeUserId: string | null;
   employeeName: string | null;
   paymentCount: number;
@@ -453,7 +471,8 @@ export interface GatePayment {
   legacyDate: boolean;
   amount: number;
   pricingMode: string | null;
-  source: 'PendingEntry' | 'Ticket' | 'Archive';
+  category?: 'Base' | 'Sanction';
+  source: 'PendingEntry' | 'Ticket' | 'Archive' | 'Sanction';
   lifecycleStatus: string | null;
   settled: boolean;
   ambiguous: boolean;

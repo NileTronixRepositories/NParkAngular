@@ -70,10 +70,10 @@ export class TicketSalaryService {
   }
 
   private normalizeSalaryResponse(res: any): CalculateSalaryResponse {
-    const basePrice = Number(res?.basePrice ?? res?.BasePrice ?? res?.totalSalary ?? res?.TotalSalary ?? 0);
+    const basePrice = res?.basePrice ?? res?.BasePrice ?? NaN;
     const exceedPrice = Number(res?.exceedPrice ?? res?.ExceedPrice ?? 0);
     const totalPrice = Number(res?.totalPrice ?? res?.TotalPrice ?? basePrice + exceedPrice);
-    const isExitValid = !!(res?.isExitValid ?? res?.IsExitValid ?? res?.isValidForExit ?? res?.IsValidForExit);
+    const isExitValid = (res?.isExitValid ?? res?.IsExitValid ?? res?.isValidForExit ?? res?.IsValidForExit) === true;
 
     return {
       ticketId: String(res?.ticketId ?? res?.TicketId ?? ''),

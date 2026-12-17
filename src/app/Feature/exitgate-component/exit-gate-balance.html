@@ -1,0 +1,159 @@
+<section class="card p-3 shadow-sm" data-scanner-focus-stop="true" [attr.aria-busy]="loading()">
+  <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+    <h2 class="h6 fw-bold mb-0 me-auto">{{ 'v2Balance' | t }}</h2>
+    <button type="button" class="btn btn-primary btn-sm" (click)="settle.emit()">
+      {{ 'v2Settle' | t }}
+    </button>
+    <button
+      type="button"
+      class="btn btn-outline-secondary btn-sm"
+      (click)="reload()"
+      [disabled]="loading()"
+    >
+      {{ 'v2Refresh' | t }}
+    </button>
+  </div>
+  <div role="status">
+    @if (loading()) {
+      {{ 'v2Loading' | t }}
+    }
+    @if (failed()) {
+      <span class="text-danger">{{ (result() ? 'v2Stale' : 'v2Error') | t }}</span>
+    }
+  </div>
+  @if (result(); as balance) {
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <caption class="visually-hidden">
+          {{
+            'v2Balance' | t
+          }}
+        </caption>
+        <thead>
+          <tr>
+            @for (
+              key of ['v2Employee', 'v2Total', 'v2Base', 'v2Sanction', 'v2Eligible', 'v2Review'];
+              track key
+            ) {
+              <th scope="col">{{ key | t }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="table-light fw-bold">
+            <th scope="row">{{ 'v2All' | t }} · {{ balance.currency }}</th>
+            <td>
+              {{ balance.totalOutstandingAmount | number: '1.2-2' }} ({{
+                balance.totalPaymentCount
+              }})
+            </td>
+            <td>{{ balance.baseAmount | number: '1.2-2' }} ({{ balance.baseCount }})</td>
+            <td>{{ balance.sanctionAmount | number: '1.2-2' }} ({{ balance.sanctionCount }})</td>
+            <td>{{ balance.settlementEligibleAmount | number: '1.2-2' }}</td>
+            <td>{{ balance.reviewAmount | number: '1.2-2' }}</td>
+          </tr>
+          @for (row of balance.employees; track row.employeeUserId ?? '__unattributed__') {
+            <tr>
+              <th scope="row">
+                {{ row.employeeName || row.employeeUserId || ('v2Unassigned' | t) }}
+              </th>
+              <td>{{ row.outstandingAmount | number: '1.2-2' }} ({{ row.paymentCount }})</td>
+              <td>{{ row.baseAmount | number: '1.2-2' }} ({{ row.baseCount }})</td>
+              <td>{{ row.sanctionAmount | number: '1.2-2' }} ({{ row.sanctionCount }})</td>
+              <td>{{ row.settlementEligibleAmount | number: '1.2-2' }}</td>
+              <td>{{ row.reviewAmount | number: '1.2-2' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @let tx = balance.transactions;
+    <details #details [open]="expanded" (toggle)="expanded = details.open">
+      <summary class="fw-semibold">
+        {{ 'v2Count' | t }} ({{ tx.totalItems }}) · {{ 'v2Filtered' | t }}
+        {{ tx.filteredOutstandingAmount | number: '1.2-2' }} {{ balance.currency }}
+      </summary>
+      <label class="my-2"
+        >{{ 'v2Employee' | t }}
+        <select #cashier class="form-select form-select-sm" (change)="filter(cashier.value)">
+          <option value="">{{ 'v2All' | t }}</option>
+          @for (row of balance.employees; track row.employeeUserId ?? '__unattributed__') {
+            @if (row.employeeUserId) {
+              <option [value]="row.employeeUserId" [selected]="employee === row.employeeUserId">
+                {{ row.employeeName || row.employeeUserId }}
+              </option>
+            }
+          }
+        </select>
+      </label>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              @for (
+                key of ['v2Date', 'v2Identity', 'v2Employee', 'v2Count', 'v2Amount', 'v2Eligible'];
+                track key
+              ) {
+                <th scope="col">{{ key | t }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of tx.data; track item.category + ':' + item.sourceRecordId) {
+              <tr>
+                <td>
+                  <div>{{ item.businessDate || '—' }}</div>
+                  <small class="text-muted" dir="ltr">{{ confirmedAt(item.paymentConfirmedAtUtc) }}</small>
+                </td>
+                <td>
+                  <div>{{ item.ticketNumber || item.ticketId }}</div>
+                  @if (item.vehicleNumber || item.cardNumber) {
+                    <small class="text-muted">
+                      <bdi>{{ item.vehicleNumber || item.cardNumber }}</bdi>
+                    </small>
+                  }
+                </td>
+                <td>{{ item.employeeName || item.employeeUserId || ('v2Unassigned' | t) }}</td>
+                <td>
+                  <div>{{ 'v2' + item.category | t }}</div>
+                  <small class="text-muted">
+                    {{ item.source }}@if (item.lifecycleStatus) { · {{ item.lifecycleStatus }} }
+                  </small>
+                </td>
+                <td>{{ item.amount | number: '1.2-2' }} {{ balance.currency }}</td>
+                <td>
+                  {{ (item.settlementEligible && !item.ambiguous ? 'v2Eligible' : 'v2Review') | t }}
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="6">{{ 'v2Empty' | t }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (tx.totalItems > tx.pageSize) {
+        <nav class="d-flex align-items-center justify-content-end gap-2 mt-2">
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm"
+            [disabled]="loading() || page === 1"
+            (click)="go(page - 1)"
+          >
+            {{ 'v2Previous' | t }}
+          </button>
+          <span dir="ltr">{{ page }}</span>
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm"
+            [disabled]="loading() || page * tx.pageSize >= tx.totalItems"
+            (click)="go(page + 1)"
+          >
+            {{ 'v2Next' | t }}
+          </button>
+        </nav>
+      }
+    </details>
+  }
+</section>

@@ -1,12 +1,10 @@
-import { Injectable, inject } from '@angular/core';
-import * as signalR from '@microsoft/signalr';
+import { Injectable } from '@angular/core';
+import { SessionHub } from '../Gate/session-hub';
 import { environment } from '../../Shared/environment/environment';
 import { Subject, Observable } from 'rxjs';
-import { AuthService } from '../Auth/auth-service';
 import {
   TicketAddedNotification,
   TicketExitedNotification,
-  TicketCollectedNotification,
 } from '../../Domain/OverView/dashboard-notifications.model';
 import {
   GateOperationResponse,
@@ -14,61 +12,49 @@ import {
 } from '../../Domain/Gate/gate-operation.models';
 
 @Injectable({ providedIn: 'root' })
-export class DashboardHubService {
-  private readonly auth = inject(AuthService);
-  private hub?: signalR.HubConnection;
-  private connectedToken: string | null = null;
-
+export class DashboardHubService extends SessionHub {
+  protected get url() {
+    return environment.hubUrl;
+  }
+  private readonly balance = new Subject<void>();
+  private readonly active = new Subject<void>();
+  readonly gateBalanceChanged$ = this.balance.asObservable();
+  readonly activeTicketsChanged$ = this.active.asObservable();
   private readonly ticketAddedSubject = new Subject<TicketAddedNotification>();
   private readonly ticketExitedSubject = new Subject<TicketExitedNotification>();
-  private readonly ticketCollectedSubject = new Subject<TicketCollectedNotification>();
   private readonly gateOperationStatusChangedSubject = new Subject<GateOperationResponse>();
-  private readonly reconnectedSubject = new Subject<void>();
 
-  readonly ticketAdded$: Observable<TicketAddedNotification> = this.ticketAddedSubject.asObservable();
+  readonly ticketAdded$: Observable<TicketAddedNotification> =
+    this.ticketAddedSubject.asObservable();
   readonly ticketExited$: Observable<TicketExitedNotification> =
     this.ticketExitedSubject.asObservable();
-  readonly ticketCollected$: Observable<TicketCollectedNotification> =
-    this.ticketCollectedSubject.asObservable();
   readonly gateOperationStatusChanged$: Observable<GateOperationResponse> =
     this.gateOperationStatusChangedSubject.asObservable();
-  readonly reconnected$: Observable<void> = this.reconnectedSubject.asObservable();
-
-  private buildConnection(): void {
-    if (this.hub) {
-      return;
-    }
-
-    this.hub = new signalR.HubConnectionBuilder()
-      .withUrl(environment.hubUrl, {
-        withCredentials: false,
-        accessTokenFactory: () => this.auth.activeToken() ?? '',
-      })
-      .withAutomaticReconnect()
-      .build();
-
-    const hub = this.hub;
-    this.hub.on('TicketAdded', (data: any) => {
-      if (hub !== this.hub || !data) return;
+  protected register(on: (name: string, listener: (data: any) => void) => void): void {
+    on('GateBalanceChanged', () => this.balance.next());
+    on('ActiveTicketsChanged', () => this.active.next());
+    on('TicketAdded', (data: any) => {
+      if (!data) return;
       this.ticketAddedSubject.next({
         ticketId: data.ticketId ?? data.TicketId,
         entryRequestId: data.entryRequestId ?? data.EntryRequestId ?? null,
         isAutomatic: Boolean(data.isAutomatic ?? data.IsAutomatic),
         gateId: String(data.gateId ?? data.GateId ?? ''),
         gateNumber: Number(data.gateNumber ?? data.GateNumber ?? 0),
-        enterDate: String(data.enterDate ?? data.EnterDate ?? ''),
+        enterDate: String(data.startDate ?? data.enterDate ?? data.EnterDate ?? ''),
         hour: Number(data.hour ?? data.Hour ?? 0),
       });
     });
 
-    this.hub.on('TicketExited', (data: any) => {
-      if (hub !== this.hub || !data) return;
+    on('TicketExited', (data: any) => {
+      if (!data) return;
       const rawPrice = data.price ?? data.Price;
       const rawHour = data.hour ?? data.Hour;
       this.ticketExitedSubject.next({
         ticketId: data.ticketId ?? data.TicketId,
         gateId: String(data.gateId ?? data.GateId ?? ''),
-        userId: data.userId ?? data.UserId ?? undefined,
+        userId: data.userId ?? data.UserId ?? null,
+        source: data.source ?? data.Source ?? null,
         gateNumber: data.gateNumber ?? data.GateNumber ?? '',
         exitDate: String(data.exitDate ?? data.ExitDate ?? ''),
         hour: rawHour !== undefined && rawHour !== null ? Number(rawHour) : undefined,
@@ -76,52 +62,13 @@ export class DashboardHubService {
       });
     });
 
-    this.hub.on('GateOperationStatusChanged', (data: any) => {
-      if (hub !== this.hub || !data) return;
-      this.gateOperationStatusChangedSubject.next(normalizeGateOperationResponse(data));
+    on('GateOperationStatusChanged', (data: any) => {
+      if (!data) return;
+      try {
+        this.gateOperationStatusChangedSubject.next(normalizeGateOperationResponse(data));
+      } catch {
+        /* Ignore malformed notifications. REST resync remains available. */
+      }
     });
-
-    this.hub.onreconnected(() => {
-      if (hub === this.hub) this.reconnectedSubject.next();
-    });
-  }
-
-  /** Starts the connection (rebuilds if authenticated gate JWT changed) */
-  async start(): Promise<void> {
-    const currentToken = this.auth.activeToken();
-    if (!currentToken) return;
-    if (this.hub && this.connectedToken !== null && this.connectedToken !== currentToken) {
-      await this.reconnect();
-      return;
-    }
-
-    this.buildConnection();
-
-    if (!this.hub) {
-      return;
-    }
-
-    if (this.hub.state === signalR.HubConnectionState.Connected) {
-      return;
-    }
-
-    const hub = this.hub;
-    await hub.start();
-    if (hub === this.hub) this.connectedToken = currentToken;
-  }
-
-  async reconnect(): Promise<void> {
-    const token = this.auth.activeToken();
-    await this.stop();
-    if (!token || this.auth.token !== token) return;
-    await this.start();
-    if (this.auth.token === token) this.reconnectedSubject.next();
-  }
-
-  async stop(): Promise<void> {
-    const hub = this.hub;
-    this.hub = undefined;
-    this.connectedToken = null;
-    await hub?.stop();
   }
 }
