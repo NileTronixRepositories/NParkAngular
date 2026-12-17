@@ -1,159 +1,346 @@
-<section class="card p-3 shadow-sm" data-scanner-focus-stop="true" [attr.aria-busy]="loading()">
-  <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
-    <h2 class="h6 fw-bold mb-0 me-auto">{{ 'v2Balance' | t }}</h2>
-    <button type="button" class="btn btn-primary btn-sm" (click)="settle.emit()">
-      {{ 'v2Settle' | t }}
-    </button>
-    <button
-      type="button"
-      class="btn btn-outline-secondary btn-sm"
-      (click)="reload()"
-      [disabled]="loading()"
-    >
-      {{ 'v2Refresh' | t }}
-    </button>
-  </div>
-  <div role="status">
-    @if (loading()) {
-      {{ 'v2Loading' | t }}
-    }
-    @if (failed()) {
-      <span class="text-danger">{{ (result() ? 'v2Stale' : 'v2Error') | t }}</span>
-    }
-  </div>
-  @if (result(); as balance) {
-    <div class="table-responsive">
-      <table class="table table-sm align-middle">
-        <caption class="visually-hidden">
-          {{
-            'v2Balance' | t
-          }}
-        </caption>
-        <thead>
-          <tr>
-            @for (
-              key of ['v2Employee', 'v2Total', 'v2Base', 'v2Sanction', 'v2Eligible', 'v2Review'];
-              track key
-            ) {
-              <th scope="col">{{ key | t }}</th>
-            }
-          </tr>
-        </thead>
-        <tbody>
-          <tr class="table-light fw-bold">
-            <th scope="row">{{ 'v2All' | t }} · {{ balance.currency }}</th>
-            <td>
-              {{ balance.totalOutstandingAmount | number: '1.2-2' }} ({{
-                balance.totalPaymentCount
-              }})
-            </td>
-            <td>{{ balance.baseAmount | number: '1.2-2' }} ({{ balance.baseCount }})</td>
-            <td>{{ balance.sanctionAmount | number: '1.2-2' }} ({{ balance.sanctionCount }})</td>
-            <td>{{ balance.settlementEligibleAmount | number: '1.2-2' }}</td>
-            <td>{{ balance.reviewAmount | number: '1.2-2' }}</td>
-          </tr>
-          @for (row of balance.employees; track row.employeeUserId ?? '__unattributed__') {
-            <tr>
-              <th scope="row">
-                {{ row.employeeName || row.employeeUserId || ('v2Unassigned' | t) }}
-              </th>
-              <td>{{ row.outstandingAmount | number: '1.2-2' }} ({{ row.paymentCount }})</td>
-              <td>{{ row.baseAmount | number: '1.2-2' }} ({{ row.baseCount }})</td>
-              <td>{{ row.sanctionAmount | number: '1.2-2' }} ({{ row.sanctionCount }})</td>
-              <td>{{ row.settlementEligibleAmount | number: '1.2-2' }}</td>
-              <td>{{ row.reviewAmount | number: '1.2-2' }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-    @let tx = balance.transactions;
-    <details #details [open]="expanded" (toggle)="expanded = details.open">
-      <summary class="fw-semibold">
-        {{ 'v2Count' | t }} ({{ tx.totalItems }}) · {{ 'v2Filtered' | t }}
-        {{ tx.filteredOutstandingAmount | number: '1.2-2' }} {{ balance.currency }}
-      </summary>
-      <label class="my-2"
-        >{{ 'v2Employee' | t }}
-        <select #cashier class="form-select form-select-sm" (change)="filter(cashier.value)">
-          <option value="">{{ 'v2All' | t }}</option>
-          @for (row of balance.employees; track row.employeeUserId ?? '__unattributed__') {
-            @if (row.employeeUserId) {
-              <option [value]="row.employeeUserId" [selected]="employee === row.employeeUserId">
-                {{ row.employeeName || row.employeeUserId }}
-              </option>
-            }
-          }
-        </select>
-      </label>
-      <div class="table-responsive">
-        <table class="table table-sm">
-          <thead>
-            <tr>
-              @for (
-                key of ['v2Date', 'v2Identity', 'v2Employee', 'v2Count', 'v2Amount', 'v2Eligible'];
-                track key
-              ) {
-                <th scope="col">{{ key | t }}</th>
-              }
-            </tr>
-          </thead>
-          <tbody>
-            @for (item of tx.data; track item.category + ':' + item.sourceRecordId) {
-              <tr>
-                <td>
-                  <div>{{ item.businessDate || '—' }}</div>
-                  <small class="text-muted" dir="ltr">{{ confirmedAt(item.paymentConfirmedAtUtc) }}</small>
-                </td>
-                <td>
-                  <div>{{ item.ticketNumber || item.ticketId }}</div>
-                  @if (item.vehicleNumber || item.cardNumber) {
-                    <small class="text-muted">
-                      <bdi>{{ item.vehicleNumber || item.cardNumber }}</bdi>
-                    </small>
-                  }
-                </td>
-                <td>{{ item.employeeName || item.employeeUserId || ('v2Unassigned' | t) }}</td>
-                <td>
-                  <div>{{ 'v2' + item.category | t }}</div>
-                  <small class="text-muted">
-                    {{ item.source }}@if (item.lifecycleStatus) { · {{ item.lifecycleStatus }} }
-                  </small>
-                </td>
-                <td>{{ item.amount | number: '1.2-2' }} {{ balance.currency }}</td>
-                <td>
-                  {{ (item.settlementEligible && !item.ambiguous ? 'v2Eligible' : 'v2Review') | t }}
-                </td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="6">{{ 'v2Empty' | t }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+<section class="egb-card" data-scanner-focus-stop="true" [attr.aria-busy]="loading()">
+  <header class="egb-header">
+    <div class="egb-header-title-group">
+      <span class="egb-header-icon" aria-hidden="true">
+        <i class="fa-solid fa-wallet"></i>
+      </span>
+      <h2 class="egb-title">
+        <span>{{ 'v2Balance' | t }}</span>
+        @if (result()?.currency; as curr) {
+          <span class="egb-currency-chip">{{ curr }}</span>
+        }
+      </h2>
+      <div role="status" class="d-inline-flex align-items-center gap-1">
+        @if (loading()) {
+          <span class="egb-status-pill">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>{{ 'v2Loading' | t }}</span>
+          </span>
+        }
+        @if (failed()) {
+          <span class="egb-status-pill egb-status-pill--error">
+            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+            <span>{{ (result() ? 'v2Stale' : 'v2Error') | t }}</span>
+          </span>
+        }
       </div>
-      @if (tx.totalItems > tx.pageSize) {
-        <nav class="d-flex align-items-center justify-content-end gap-2 mt-2">
-          <button
-            type="button"
-            class="btn btn-outline-secondary btn-sm"
-            [disabled]="loading() || page === 1"
-            (click)="go(page - 1)"
-          >
-            {{ 'v2Previous' | t }}
-          </button>
-          <span dir="ltr">{{ page }}</span>
-          <button
-            type="button"
-            class="btn btn-outline-secondary btn-sm"
-            [disabled]="loading() || page * tx.pageSize >= tx.totalItems"
-            (click)="go(page + 1)"
-          >
-            {{ 'v2Next' | t }}
-          </button>
-        </nav>
-      }
-    </details>
+    </div>
+
+    <div class="egb-actions">
+      <button
+        type="button"
+        class="btn-egb-outline"
+        (click)="reload()"
+        [disabled]="loading()"
+      >
+        <i class="fa-solid fa-rotate" [class.fa-spin]="loading()" aria-hidden="true"></i>
+        <span>{{ 'v2Refresh' | t }}</span>
+      </button>
+      <button
+        type="button"
+        class="btn-egb-soft"
+        [disabled]="!result()"
+        [attr.aria-expanded]="expanded"
+        (click)="expanded = !expanded"
+      >
+        <i class="fa-solid fa-list-check" aria-hidden="true"></i>
+        <span>{{ 'v2Details' | t }}</span>
+        <i
+          class="fa-solid"
+          [class.fa-chevron-up]="expanded"
+          [class.fa-chevron-down]="!expanded"
+          aria-hidden="true"
+        ></i>
+      </button>
+      <button type="button" class="btn-egb-emerald btn-primary" (click)="settle.emit()">
+        <i class="fa-solid fa-sack-dollar" aria-hidden="true"></i>
+        <span>{{ 'v2Settle' | t }}</span>
+      </button>
+    </div>
+  </header>
+
+  @if (failed() && !result()) {
+    <div role="alert" class="egb-error-banner">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{ 'v2Error' | t }}</span>
+    </div>
+  }
+
+  @if (result(); as balance) {
+    <dl class="egb-kpi-strip">
+      <div class="egb-kpi-cell">
+        <span class="egb-kpi-icon egb-kpi-icon--amber" aria-hidden="true">
+          <i class="fa-solid fa-coins"></i>
+        </span>
+        <div class="egb-kpi-content">
+          <dt class="egb-kpi-label">{{ 'v2Total' | t }}</dt>
+          <dd class="egb-kpi-value">
+            <span dir="ltr">{{ balance.totalOutstandingAmount | number: '1.2-2' }}</span>
+            <span class="egb-kpi-unit">{{ balance.currency }}</span>
+            <span class="egb-kpi-count" dir="ltr">{{ balance.totalPaymentCount }}</span>
+          </dd>
+        </div>
+      </div>
+
+      <div class="egb-kpi-cell">
+        <span class="egb-kpi-icon egb-kpi-icon--navy" aria-hidden="true">
+          <i class="fa-solid fa-ticket"></i>
+        </span>
+        <div class="egb-kpi-content">
+          <dt class="egb-kpi-label">{{ 'v2Base' | t }}</dt>
+          <dd class="egb-kpi-value">
+            <span dir="ltr">{{ balance.baseAmount | number: '1.2-2' }}</span>
+            <span class="egb-kpi-count" dir="ltr">{{ balance.baseCount }}</span>
+          </dd>
+        </div>
+      </div>
+
+      <div class="egb-kpi-cell">
+        <span class="egb-kpi-icon egb-kpi-icon--violet" aria-hidden="true">
+          <i class="fa-solid fa-gavel"></i>
+        </span>
+        <div class="egb-kpi-content">
+          <dt class="egb-kpi-label">{{ 'v2Sanction' | t }}</dt>
+          <dd class="egb-kpi-value">
+            <span dir="ltr">{{ balance.sanctionAmount | number: '1.2-2' }}</span>
+            <span class="egb-kpi-count" dir="ltr">{{ balance.sanctionCount }}</span>
+          </dd>
+        </div>
+      </div>
+
+      <div class="egb-kpi-cell egb-kpi-cell--emerald">
+        <span class="egb-kpi-icon egb-kpi-icon--emerald" aria-hidden="true">
+          <i class="fa-solid fa-circle-check"></i>
+        </span>
+        <div class="egb-kpi-content">
+          <dt class="egb-kpi-label">{{ 'v2Eligible' | t }}</dt>
+          <dd class="egb-kpi-value egb-kpi-value--emerald">
+            <span dir="ltr">{{ balance.settlementEligibleAmount | number: '1.2-2' }}</span>
+            <span class="egb-kpi-unit">{{ balance.currency }}</span>
+          </dd>
+        </div>
+      </div>
+
+      <div class="egb-kpi-cell" [class.egb-kpi-cell--review-alert]="balance.reviewAmount > 0">
+        <span
+          class="egb-kpi-icon"
+          [class.egb-kpi-icon--crimson]="balance.reviewAmount > 0"
+          [class.egb-kpi-icon--muted]="!(balance.reviewAmount > 0)"
+          aria-hidden="true"
+        >
+          <i class="fa-solid fa-triangle-exclamation"></i>
+        </span>
+        <div class="egb-kpi-content">
+          <dt class="egb-kpi-label">{{ 'v2Review' | t }}</dt>
+          <dd class="egb-kpi-value" [class.egb-kpi-value--danger]="balance.reviewAmount > 0">
+            <span dir="ltr">{{ balance.reviewAmount | number: '1.2-2' }}</span>
+            <span class="egb-kpi-unit">{{ balance.currency }}</span>
+          </dd>
+        </div>
+      </div>
+    </dl>
+
+    <div class="egb-body" [hidden]="!expanded">
+      <div class="egb-subcard">
+        <div class="table-responsive">
+          <table class="table table-sm align-middle text-nowrap egb-table">
+            <caption class="visually-hidden">
+              {{ 'v2Balance' | t }}
+            </caption>
+            <thead>
+              <tr>
+                @for (
+                  key of ['v2Employee', 'v2Total', 'v2Base', 'v2Sanction', 'v2Eligible', 'v2Review'];
+                  track key
+                ) {
+                  <th scope="col">{{ key | t }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="egb-total-row">
+                <th scope="row">{{ 'v2All' | t }} · {{ balance.currency }}</th>
+                <td class="egb-mono">
+                  {{ balance.totalOutstandingAmount | number: '1.2-2' }} ({{
+                    balance.totalPaymentCount
+                  }})
+                </td>
+                <td class="egb-mono">
+                  {{ balance.baseAmount | number: '1.2-2' }} ({{ balance.baseCount }})
+                </td>
+                <td class="egb-mono">
+                  {{ balance.sanctionAmount | number: '1.2-2' }} ({{ balance.sanctionCount }})
+                </td>
+                <td class="egb-mono text-success">
+                  {{ balance.settlementEligibleAmount | number: '1.2-2' }}
+                </td>
+                <td class="egb-mono" [class.text-danger]="balance.reviewAmount > 0">
+                  {{ balance.reviewAmount | number: '1.2-2' }}
+                </td>
+              </tr>
+              @for (row of balance.employees; track row.employeeUserId ?? '__unattributed__') {
+                <tr>
+                  <th scope="row" class="fw-bold">
+                    {{ row.employeeName || row.employeeUserId || ('v2Unassigned' | t) }}
+                  </th>
+                  <td class="egb-mono fw-bold">
+                    {{ row.outstandingAmount | number: '1.2-2' }} ({{ row.paymentCount }})
+                  </td>
+                  <td class="egb-mono">
+                    {{ row.baseAmount | number: '1.2-2' }} ({{ row.baseCount }})
+                  </td>
+                  <td class="egb-mono">
+                    {{ row.sanctionAmount | number: '1.2-2' }} ({{ row.sanctionCount }})
+                  </td>
+                  <td class="egb-mono fw-bold text-success">
+                    {{ row.settlementEligibleAmount | number: '1.2-2' }}
+                  </td>
+                  <td class="egb-mono" [class.text-danger]="row.reviewAmount > 0">
+                    {{ row.reviewAmount | number: '1.2-2' }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      @let tx = balance.transactions;
+      <details class="egb-drawer" open>
+        <summary class="egb-drawer-summary">
+          <span class="egb-drawer-title">
+            <i class="fa-solid fa-list-check" aria-hidden="true"></i>
+            <span>{{ 'v2Count' | t }}</span>
+            <span class="egb-count-chip" dir="ltr">{{ tx.totalItems }}</span>
+          </span>
+          <span class="egb-drawer-meta">
+            <span class="egb-filtered-pill">
+              <span>{{ 'v2Filtered' | t }}</span>
+              <span class="egb-mono" dir="ltr"
+                >{{ tx.filteredOutstandingAmount | number: '1.2-2' }} {{ balance.currency }}</span
+              >
+            </span>
+            <i class="fa-solid fa-chevron-down egb-drawer-chevron" aria-hidden="true"></i>
+          </span>
+        </summary>
+
+        <div class="egb-drawer-content">
+          <div class="egb-filter-bar">
+            <label class="egb-filter-label">
+              <i class="fa-solid fa-filter" aria-hidden="true"></i>
+              <span>{{ 'v2Employee' | t }}</span>
+              <select
+                #cashier
+                class="form-select form-select-sm egb-select"
+                (change)="filter(cashier.value)"
+              >
+                <option value="">{{ 'v2All' | t }}</option>
+                @for (row of balance.employees; track row.employeeUserId ?? '__unattributed__') {
+                  @if (row.employeeUserId) {
+                    <option [value]="row.employeeUserId" [selected]="employee === row.employeeUserId">
+                      {{ row.employeeName || row.employeeUserId }}
+                    </option>
+                  }
+                }
+              </select>
+            </label>
+          </div>
+
+          <div class="egb-subcard">
+            <div class="table-responsive egb-tx-scroll" tabindex="0">
+              <table class="table table-sm align-middle text-nowrap egb-table">
+                <thead>
+                  <tr>
+                    @for (
+                      key of ['v2Date', 'v2Identity', 'v2Employee', 'v2Count', 'v2Amount', 'v2Eligible'];
+                      track key
+                    ) {
+                      <th scope="col">{{ key | t }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of tx.data; track item.category + ':' + item.sourceRecordId) {
+                    <tr>
+                      <td>
+                        <div class="egb-mono fw-semibold">
+                          <bdi>{{ item.businessDate || '—' }}</bdi>
+                        </div>
+                        <small class="egb-subtext egb-mono">
+                          <bdi>{{ confirmedAt(item.paymentConfirmedAtUtc) }}</bdi>
+                        </small>
+                      </td>
+                      <td>
+                        <div class="egb-mono fw-bold">
+                          <bdi>{{ item.ticketNumber || item.ticketId }}</bdi>
+                        </div>
+                        @if (item.vehicleNumber || item.cardNumber) {
+                          <small class="egb-subtext">
+                            <bdi>{{ item.vehicleNumber || item.cardNumber }}</bdi>
+                          </small>
+                        }
+                      </td>
+                      <td>{{ item.employeeName || item.employeeUserId || ('v2Unassigned' | t) }}</td>
+                      <td>
+                        <span
+                          class="egb-badge-cat"
+                          [class.egb-badge-cat--base]="item.category === 'Base'"
+                          [class.egb-badge-cat--sanction]="item.category === 'Sanction'"
+                        >
+                          {{ 'v2' + item.category | t }}
+                        </span>
+                        <small class="egb-subtext">
+                          {{ item.source }}@if (item.lifecycleStatus) { · {{ item.lifecycleStatus }} }
+                        </small>
+                      </td>
+                      <td class="egb-mono fw-bold">
+                        <bdi>{{ item.amount | number: '1.2-2' }} {{ balance.currency }}</bdi>
+                      </td>
+                      <td>
+                        <span
+                          [class.egb-badge-eligible]="item.settlementEligible && !item.ambiguous"
+                          [class.egb-badge-review]="!(item.settlementEligible && !item.ambiguous)"
+                        >
+                          {{
+                            (item.settlementEligible && !item.ambiguous ? 'v2Eligible' : 'v2Review')
+                              | t
+                          }}
+                        </span>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="6" class="egb-empty-cell">{{ 'v2Empty' | t }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          @if (tx.totalItems > tx.pageSize) {
+            <nav class="egb-pagination">
+              <button
+                type="button"
+                class="egb-page-btn"
+                [disabled]="loading() || page === 1"
+                (click)="go(page - 1)"
+              >
+                {{ 'v2Previous' | t }}
+              </button>
+              <span class="egb-page-num" dir="ltr">{{ page }}</span>
+              <button
+                type="button"
+                class="egb-page-btn"
+                [disabled]="loading() || page * tx.pageSize >= tx.totalItems"
+                (click)="go(page + 1)"
+              >
+                {{ 'v2Next' | t }}
+              </button>
+            </nav>
+          }
+        </div>
+      </details>
+    </div>
   }
 </section>

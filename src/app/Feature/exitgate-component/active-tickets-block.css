@@ -1,0 +1,464 @@
+/* =========================================================
+   NPark Active Tickets Inside Park Panel
+   Consistent with NPark Exit Page & Entry GateBalance theme
+   ========================================================= */
+
+:host {
+  display: block;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.atb-card {
+  background: #ffffff;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 14px;
+  box-shadow: 0 2px 10px rgba(16, 36, 59, 0.05);
+  overflow: hidden;
+  font-size: 0.8rem;
+}
+
+/* ===== Header Bar ===== */
+.atb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  padding: 0.55rem 0.75rem;
+  background: #fafcff;
+  border-bottom: 1px solid #edf2f7;
+}
+
+.atb-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.atb-header-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: #10243b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.76rem;
+  flex-shrink: 0;
+}
+
+.atb-title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #10243b;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  line-height: 1.25;
+}
+
+.atb-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 0.08rem 0.5rem;
+  border-radius: 999px;
+  background: #10243b;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  font-family: var(--ticket-font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.atb-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #475569;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.atb-status-pill--error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+/* ===== Toolbar (Search + Actions) ===== */
+.atb-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-inline-start: auto;
+}
+
+.atb-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 220px;
+}
+
+.atb-search-icon {
+  position: absolute;
+  inset-inline-start: 0.6rem;
+  color: #94a3b8;
+  font-size: 0.72rem;
+  pointer-events: none;
+}
+
+.atb-search-input {
+  height: 30px;
+  width: 100%;
+  padding-block: 0.2rem;
+  padding-inline-start: 1.8rem;
+  padding-inline-end: 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.atb-search-input:focus {
+  outline: 0;
+  border-color: #10243b;
+  box-shadow: 0 0 0 3px rgba(16, 36, 59, 0.1);
+}
+
+.btn-atb-ghost,
+.btn-atb-outline {
+  min-height: 30px;
+  padding: 0.22rem 0.62rem;
+  border-radius: 8px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.32rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.btn-atb-ghost {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+}
+
+.btn-atb-ghost:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #10243b;
+}
+
+.btn-atb-outline {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+}
+
+.btn-atb-outline i {
+  color: #0284c7;
+}
+
+.btn-atb-outline:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #10243b;
+}
+
+.btn-atb-ghost:disabled,
+.btn-atb-outline:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ===== Error Banner ===== */
+.atb-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.55rem 0.75rem;
+  padding: 0.48rem 0.7rem;
+  border-radius: 9px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+/* ===== Table ===== */
+.atb-table-wrap {
+  max-height: 460px;
+  overflow: auto;
+}
+
+.atb-table {
+  --bs-table-bg: transparent;
+  --bs-table-accent-bg: transparent;
+  width: 100%;
+  margin: 0;
+  font-size: 0.76rem;
+}
+
+.atb-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.69rem;
+  font-weight: 800;
+  padding: 0.46rem 0.65rem;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.atb-table tbody td {
+  padding: 0.46rem 0.65rem;
+  border-bottom: 1px solid #f1f5f9;
+  color: #0f172a;
+  vertical-align: middle;
+}
+
+.atb-table tbody tr.atb-row:hover td {
+  background: #f8faff;
+}
+
+.atb-table tbody tr.atb-row--expanded td {
+  background: #f0f6ff;
+  border-bottom-color: #dbeafe;
+}
+
+.atb-mono {
+  font-family: var(--ticket-font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== Row Toggle Button (single button inside tbody row) ===== */
+.atb-ticket-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.16rem 0.45rem;
+  border: 1px solid #dbe4f0;
+  border-radius: 7px;
+  background: #fafcff;
+  color: #10243b;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.atb-ticket-btn:hover,
+.atb-ticket-btn[aria-expanded='true'] {
+  background: #10243b;
+  border-color: #10243b;
+  color: #ffffff;
+}
+
+.atb-ticket-btn i {
+  font-size: 0.64rem;
+  opacity: 0.85;
+}
+
+.atb-details-cue {
+  font-size: 0.66rem;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+/* ===== Badges & Metadata ===== */
+.atb-actor-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  margin-top: 0.24rem;
+  padding: 0.08rem 0.44rem;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+}
+
+.atb-actor-badge--member {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.atb-actor-badge--visitor {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.atb-vehicle-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+}
+
+.atb-vehicle-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.atb-vehicle-line--sub {
+  font-size: 0.7rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.atb-vehicle-line i {
+  font-size: 0.66rem;
+  color: #94a3b8;
+  width: 13px;
+  text-align: center;
+}
+
+.atb-gate-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 0.12rem 0.48rem;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: #10243b;
+  font-weight: 800;
+  font-size: 0.73rem;
+}
+
+.atb-pay-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.16rem;
+  padding: 0.08rem 0.44rem;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.atb-pay-pill--paid,
+.atb-pay-pill--nocharge {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.atb-pay-pill--unpaid {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.atb-pay-pill--legacy {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.atb-uncalculated {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.atb-sanction-due {
+  color: #b91c1c;
+  font-weight: 800;
+}
+
+.atb-details-row td {
+  padding: 0.6rem 0.75rem !important;
+  background: #f8fafc !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+}
+
+.atb-empty-cell {
+  text-align: center;
+  padding: 1.5rem 1rem !important;
+  color: #64748b;
+  font-weight: 600;
+}
+
+/* ===== Footer / Pagination ===== */
+.atb-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  padding: 0.5rem 0.75rem;
+  background: #fafcff;
+  border-top: 1px solid #edf2f7;
+}
+
+.atb-page-btn {
+  min-height: 28px;
+  padding: 0.2rem 0.65rem;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #10243b;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.atb-page-btn:hover:not(:disabled) {
+  background: #eef2f7;
+  border-color: #94a3b8;
+}
+
+.atb-page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.atb-page-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 54px;
+  height: 28px;
+  padding-inline: 0.55rem;
+  border-radius: 7px;
+  background: #10243b;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-family: var(--ticket-font-mono, ui-monospace, monospace);
+}
+
+/* ===== Responsive ===== */
+@container (max-width: 680px) {
+  .atb-toolbar {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .atb-search-wrap {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+}

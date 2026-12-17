@@ -1,44 +1,69 @@
-<section class="card p-3 shadow-sm" data-scanner-focus-stop="true" [attr.aria-busy]="loading()">
-  <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-    <h2 class="h6 fw-bold mb-0 me-auto">
-      {{ 'v2Tickets' | t }}
-      <span class="badge text-bg-primary">{{ result()?.totalItems ?? '—' }}</span>
-    </h2>
-    <label
-      ><span class="visually-hidden">{{ 'v2Search' | t }}</span>
-      <input
-        #query
-        class="form-control form-control-sm"
-        type="search"
-        maxlength="200"
-        [placeholder]="'v2Search' | t"
-        [value]="search"
-        (input)="filter(query.value)"
-      />
-    </label>
-    <button type="button" class="btn btn-link btn-sm" [disabled]="!search" (click)="filter('')">
-      {{ 'v2Clear' | t }}
-    </button>
-    <button
-      type="button"
-      class="btn btn-outline-secondary btn-sm"
-      (click)="reload()"
-      [disabled]="loading()"
-    >
-      {{ 'v2Refresh' | t }}
-    </button>
-  </div>
-  <div role="status">
-    @if (loading()) {
-      {{ 'v2Loading' | t }}
-    }
-    @if (failed()) {
-      <span class="text-danger">{{ (result() ? 'v2Stale' : 'v2Error') | t }}</span>
-    }
-  </div>
+<section class="atb-card" data-scanner-focus-stop="true" [attr.aria-busy]="loading()">
+  <header class="atb-header">
+    <div class="atb-title-group">
+      <span class="atb-header-icon" aria-hidden="true">
+        <i class="fa-solid fa-car-side"></i>
+      </span>
+      <h2 class="atb-title">
+        <span>{{ 'v2Tickets' | t }}</span>
+        <span class="atb-count-badge" dir="ltr">{{ result()?.totalItems ?? '—' }}</span>
+      </h2>
+      <div role="status" class="d-inline-flex align-items-center gap-1">
+        @if (loading()) {
+          <span class="atb-status-pill">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>{{ 'v2Loading' | t }}</span>
+          </span>
+        }
+        @if (failed()) {
+          <span class="atb-status-pill atb-status-pill--error">
+            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+            <span>{{ (result() ? 'v2Stale' : 'v2Error') | t }}</span>
+          </span>
+        }
+      </div>
+    </div>
+
+    <div class="atb-toolbar">
+      <label class="atb-search-wrap">
+        <span class="visually-hidden">{{ 'v2Search' | t }}</span>
+        <i class="fa-solid fa-magnifying-glass atb-search-icon" aria-hidden="true"></i>
+        <input
+          #query
+          class="atb-search-input"
+          type="search"
+          maxlength="200"
+          [placeholder]="'v2Search' | t"
+          [value]="search"
+          (input)="filter(query.value)"
+        />
+      </label>
+      <button type="button" class="btn-atb-ghost" [disabled]="!search" (click)="filter('')">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        <span>{{ 'v2Clear' | t }}</span>
+      </button>
+      <button
+        type="button"
+        class="btn-atb-outline"
+        (click)="reload()"
+        [disabled]="loading()"
+      >
+        <i class="fa-solid fa-rotate" [class.fa-spin]="loading()" aria-hidden="true"></i>
+        <span>{{ 'v2Refresh' | t }}</span>
+      </button>
+    </div>
+  </header>
+
+  @if (failed() && !result()) {
+    <div role="alert" class="atb-error-banner">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{ 'v2Error' | t }}</span>
+    </div>
+  }
+
   @if (result(); as data) {
-    <div class="table-responsive">
-      <table class="table table-sm align-middle mb-0">
+    <div class="table-responsive atb-table-wrap">
+      <table class="table table-sm align-middle text-nowrap atb-table">
         <thead>
           <tr>
             @for (
@@ -59,65 +84,115 @@
         </thead>
         <tbody>
           @for (row of data.data; track row.ticketId) {
-            <tr>
+            <tr class="atb-row" [class.atb-row--expanded]="selected === row.ticketId">
               <td>
                 <button
                   type="button"
-                  class="btn btn-link btn-sm p-0"
+                  class="atb-ticket-btn"
                   [attr.aria-expanded]="selected === row.ticketId"
                   (click)="selected = selected === row.ticketId ? null : row.ticketId"
                 >
-                  {{ row.ticketNumber }} · {{ 'v2Details' | t }}
+                  <i
+                    class="fa-solid"
+                    [class.fa-chevron-up]="selected === row.ticketId"
+                    [class.fa-chevron-down]="selected !== row.ticketId"
+                    aria-hidden="true"
+                  ></i>
+                  <span class="atb-mono" dir="ltr">{{ row.ticketNumber }}</span>
+                  <span class="atb-details-cue">· {{ 'v2Details' | t }}</span>
                 </button>
-                <div>{{ (row.isSubscriber ? 'v2Member' : 'v2Visitor') | t }}</div>
+                <div>
+                  <span
+                    class="atb-actor-badge"
+                    [class.atb-actor-badge--member]="row.isSubscriber"
+                    [class.atb-actor-badge--visitor]="!row.isSubscriber"
+                  >
+                    <i
+                      class="fa-solid"
+                      [class.fa-id-badge]="row.isSubscriber"
+                      [class.fa-user]="!row.isSubscriber"
+                      aria-hidden="true"
+                    ></i>
+                    <span>{{ (row.isSubscriber ? 'v2Member' : 'v2Visitor') | t }}</span>
+                  </span>
+                </div>
               </td>
               <td>
-                <bdi>{{ row.vehicleNumber || '—' }}</bdi
-                ><br /><bdi>{{ row.cardNumber || '—' }}</bdi>
+                <div class="atb-vehicle-cell">
+                  <span class="atb-vehicle-line">
+                    <i class="fa-solid fa-car-side" aria-hidden="true"></i>
+                    <bdi>{{ row.vehicleNumber || '—' }}</bdi>
+                  </span>
+                  <span class="atb-vehicle-line atb-vehicle-line--sub atb-mono">
+                    <i class="fa-regular fa-id-card" aria-hidden="true"></i>
+                    <bdi>{{ row.cardNumber || '—' }}</bdi>
+                  </span>
+                </div>
               </td>
-              <td>{{ row.entryGateNumber }}</td>
-              <td dir="ltr">{{ row.startDate.replace('T', ' ') }}</td>
-              <td dir="ltr">{{ row.validExitDate }}</td>
               <td>
-                {{
-                  row.basePriceCalculated ? (row.basePrice | number: '1.2-2') : ('v2Unknown' | t)
-                }}
-                <div>{{ 'v2' + row.basePaymentStatus | t }}</div>
+                <span class="atb-gate-chip atb-mono" dir="ltr">{{ row.entryGateNumber }}</span>
               </td>
+              <td class="atb-mono"><bdi>{{ row.startDate.replace('T', ' ') }}</bdi></td>
+              <td class="atb-mono fw-semibold"><bdi>{{ row.validExitDate }}</bdi></td>
               <td>
-                {{ row.paidSanctionAmount | number: '1.2-2' }} /
-                {{ row.sanctionAmount | number: '1.2-2' }}
+                @if (row.basePriceCalculated) {
+                  <div class="atb-mono fw-bold">
+                    <bdi>{{ row.basePrice | number: '1.2-2' }}</bdi>
+                  </div>
+                } @else {
+                  <span class="atb-uncalculated">{{ 'v2Unknown' | t }}</span>
+                }
+                <div>
+                  <span
+                    class="atb-pay-pill"
+                    [class.atb-pay-pill--paid]="row.basePaymentStatus === 'Paid'"
+                    [class.atb-pay-pill--nocharge]="row.basePaymentStatus === 'NoCharge'"
+                    [class.atb-pay-pill--unpaid]="row.basePaymentStatus === 'Unpaid'"
+                    [class.atb-pay-pill--legacy]="row.basePaymentStatus === 'Legacy'"
+                  >
+                    {{ 'v2' + row.basePaymentStatus | t }}
+                  </span>
+                </div>
+              </td>
+              <td
+                class="atb-mono"
+                [class.atb-sanction-due]="row.sanctionAmount > row.paidSanctionAmount"
+              >
+                <bdi>{{ row.paidSanctionAmount | number: '1.2-2' }} / {{ row.sanctionAmount | number: '1.2-2' }}</bdi>
               </td>
             </tr>
             @if (selected === row.ticketId) {
-              <tr>
-                <td colspan="7" class="table-light text-break">
+              <tr class="atb-details-row">
+                <td colspan="7" class="text-break">
                   <app-active-ticket-details [ticket]="row" />
                 </td>
               </tr>
             }
           } @empty {
             <tr>
-              <td colspan="7">{{ 'v2Empty' | t }}</td>
+              <td colspan="7" class="atb-empty-cell">
+                <i class="fa-regular fa-folder-open me-1" aria-hidden="true"></i>
+                {{ 'v2Empty' | t }}
+              </td>
             </tr>
           }
         </tbody>
       </table>
     </div>
     @if (data.totalPages > 1) {
-      <nav class="d-flex align-items-center justify-content-end gap-2 mt-2">
+      <nav class="atb-footer">
         <button
           type="button"
-          class="btn btn-outline-secondary btn-sm"
+          class="atb-page-btn"
           [disabled]="loading() || !data.hasPreviousPage"
           (click)="go(page - 1)"
         >
           {{ 'v2Previous' | t }}
         </button>
-        <span dir="ltr">{{ data.currentPage }} / {{ data.totalPages }}</span>
+        <span class="atb-page-pill" dir="ltr">{{ data.currentPage }} / {{ data.totalPages }}</span>
         <button
           type="button"
-          class="btn btn-outline-secondary btn-sm"
+          class="atb-page-btn"
           [disabled]="loading() || !data.hasNextPage"
           (click)="go(page + 1)"
         >

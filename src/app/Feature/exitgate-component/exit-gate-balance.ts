@@ -10,6 +10,7 @@ import { ExitPageRead } from './exit-page-read';
   selector: 'app-exit-gate-balance',
   imports: [DecimalPipe, TranslatePipePipe],
   templateUrl: './exit-gate-balance.html',
+  styleUrl: './exit-gate-balance.css',
 })
 export class ExitGateBalanceComponent extends ExitPageRead<GateOutstandingBalance> {
   @Input({ required: true }) gateId!: string;

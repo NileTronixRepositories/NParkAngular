@@ -5,20 +5,30 @@
   [class.page-ltr]="!lang.isRTL()"
 >
   @if (!currentSession || !gateConnectionInfo) {
-    <div class="alert alert-light" role="status">
-      {{ gateConnectionLoading ? t('v2Loading') : gateConnectionError || t('select_gate_first') }}
+    <div class="exit-gate-status-card" role="status">
+      <div class="exit-gate-status-icon" [class.exit-gate-status-icon--loading]="gateConnectionLoading">
+        @if (gateConnectionLoading) {
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        } @else {
+          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+        }
+      </div>
+      <div class="exit-gate-status-text">
+        {{ gateConnectionLoading ? t('v2Loading') : gateConnectionError || t('select_gate_first') }}
+      </div>
       @if (currentSession && !gateConnectionLoading) {
         <button
-          class="btn btn-outline-primary btn-sm"
+          class="btn btn-np-outline-navy btn-sm d-inline-flex align-items-center gap-2"
           type="button"
           (click)="loadGateConnectionInfo()"
         >
-          {{ t('v2Refresh') }}
+          <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+          <span>{{ t('v2Refresh') }}</span>
         </button>
       }
     </div>
   } @else {
-    <div class="page-header mb-3 fade-in-down">
+    <div class="page-header mb-2 fade-in-down">
       <div
         class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-3"
       >
@@ -67,7 +77,7 @@
       </div>
     </div>
 
-    <div class="mb-3">
+    <div class="mb-2">
       <div class="gate-quick-strip">
         <div class="gate-strip-section gate-strip-info">
           <div class="gate-connection-line">
@@ -184,39 +194,94 @@
       </div>
     </div>
 
-    <div class="d-flex align-items-center flex-wrap gap-3 mb-3" role="status">
-      <span>{{ t('v2Mode') }} · {{ t('v2' + gateConnectionInfo.lprAutomationMode) }}</span>
-      <span>LPR · {{ t('v2' + lprSignalR.state()) }}</span>
-      <span>{{ t('v2Events') }} · {{ t('v2' + dashboardHub.state()) }}</span>
-      @if (observedCapture; as capture) {
-        <strong
-          ><bdi>{{ capture.vehicleNumber }}</bdi> · {{ captureMessage }}</strong
+    <div class="exit-realtime-strip mb-2" role="status">
+      <div class="exit-realtime-badges">
+        <span
+          class="exit-status-chip"
+          [class.exit-status-chip--navy]="gateConnectionInfo.lprAutomationMode === 'Backend'"
+          [class.exit-status-chip--amber]="gateConnectionInfo.lprAutomationMode === 'Frontend'"
         >
-        @if (
-          !isSupervisor &&
-          cashierReady &&
-          capture.disposition === 'NotEligible' &&
-          capture.vehicleNumberKey
-        ) {
-          <button
-            type="button"
-            class="btn btn-outline-primary btn-sm"
-            data-scanner-focus-stop="true"
-            [disabled]="paymentBusy || !!pendingBasePaymentAttempt || !!pendingSanctionRecovery"
-            (click)="loadDeniedCapture(capture)"
-          >
-            {{ t('validate') }}
-          </button>
-        }
+          <i
+            class="fa-solid"
+            [class.fa-server]="gateConnectionInfo.lprAutomationMode === 'Backend'"
+            [class.fa-desktop]="gateConnectionInfo.lprAutomationMode === 'Frontend'"
+            aria-hidden="true"
+          ></i>
+          <span>{{ t('v2Mode') }}</span>
+          <strong>{{ t('v2' + gateConnectionInfo.lprAutomationMode) }}</strong>
+        </span>
+
+        <span
+          class="exit-status-chip"
+          [class.exit-status-chip--connected]="lprSignalR.state() === 'Connected'"
+          [class.exit-status-chip--warn]="
+            lprSignalR.state() === 'Connecting' || lprSignalR.state() === 'Reconnecting'
+          "
+          [class.exit-status-chip--danger]="lprSignalR.state() === 'Unauthorized'"
+        >
+          <span class="exit-status-dot" aria-hidden="true"></span>
+          <span>LPR</span>
+          <strong>{{ t('v2' + lprSignalR.state()) }}</strong>
+        </span>
+
+        <span
+          class="exit-status-chip"
+          [class.exit-status-chip--connected]="dashboardHub.state() === 'Connected'"
+          [class.exit-status-chip--warn]="
+            dashboardHub.state() === 'Connecting' || dashboardHub.state() === 'Reconnecting'
+          "
+          [class.exit-status-chip--danger]="dashboardHub.state() === 'Unauthorized'"
+        >
+          <span class="exit-status-dot" aria-hidden="true"></span>
+          <span>{{ t('v2Events') }}</span>
+          <strong>{{ t('v2' + dashboardHub.state()) }}</strong>
+        </span>
+      </div>
+
+      @if (observedCapture; as capture) {
+        <div
+          class="exit-capture-banner"
+          [class.exit-capture-banner--denied]="
+            capture.disposition === 'NotEligible' || capture.disposition === 'Rejected'
+          "
+        >
+          <i class="fa-solid fa-car-side" aria-hidden="true"></i>
+          <strong class="mono"><bdi>{{ capture.vehicleNumber }}</bdi></strong>
+          <span class="exit-capture-sep">·</span>
+          <span>{{ captureMessage }}</span>
+          @if (
+            !isSupervisor &&
+            cashierReady &&
+            capture.disposition === 'NotEligible' &&
+            capture.vehicleNumberKey
+          ) {
+            <button
+              type="button"
+              class="btn btn-np-navy-xs"
+              data-scanner-focus-stop="true"
+              [disabled]="paymentBusy || !!pendingBasePaymentAttempt || !!pendingSanctionRecovery"
+              (click)="loadDeniedCapture(capture)"
+            >
+              <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+              <span>{{ t('validate') }}</span>
+            </button>
+          }
+        </div>
       }
-      <button type="button" class="btn btn-outline-secondary btn-sm ms-auto" (click)="resync()">
-        {{ t('v2Refresh') }}
+
+      <button
+        type="button"
+        class="btn btn-np-outline-navy btn-sm exit-resync-btn d-inline-flex align-items-center gap-1"
+        (click)="resync()"
+      >
+        <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+        <span>{{ t('v2Refresh') }}</span>
       </button>
     </div>
 
     <!-- Supervisor Non-Execution Reconciliation Panel (TimedOut / Unknown Gate Operations) -->
     <div
-      class="card border-warning bg-warning-subtle bg-opacity-25 mb-3 p-2 p-sm-3"
+      class="card border-warning bg-warning-subtle bg-opacity-25 mb-2 p-2 p-sm-3"
       *ngIf="isSupervisor && reconcilableGateOperations.length > 0"
     >
       <div class="d-flex align-items-center gap-2 fw-bold x-small text-warning-emphasis mb-2">
@@ -266,7 +331,7 @@
 
     <!-- Responsive workspace grid -->
     @if (!isSupervisor) {
-      <div class="exit-workspace-grid mb-3">
+      <div class="exit-workspace-grid mb-2">
         <!-- Block 1: Gate Devices -->
         <div class="exit-workspace-panel gate-devices-panel">
           <app-exit-gate-devices-block-component
@@ -348,7 +413,7 @@
         </div>
       </div>
     }
-    <div class="d-grid gap-3">
+    <div class="d-grid gap-2">
       @if (canFinance) {
         <app-exit-gate-balance
           [gateId]="gateConnectionInfo.gateId"

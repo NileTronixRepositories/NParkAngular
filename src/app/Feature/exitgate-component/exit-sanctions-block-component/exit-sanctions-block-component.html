@@ -1,16 +1,16 @@
-<div class="card h-100 shadow-sm rounded-4" data-scanner-focus-stop="true">
+<div class="card h-100 sanctions-card" data-scanner-focus-stop="true">
   <div class="card-header">
-    <h6 class="mb-0 fw-bold d-flex align-items-center gap-2">
-      <span class="badge bg-danger-subtle text-danger">
+    <h6 class="mb-0 fw-bold d-flex align-items-center gap-2 sanctions-card-title">
+      <span class="card-header-icon card-header-icon--danger">
         <i class="fa-solid fa-triangle-exclamation"></i>
       </span>
       <span>{{ 'ticket_lookup_sanctions' | t }}</span>
     </h6>
   </div>
 
-  <div class="card-body d-flex flex-column p-2">
+  <div class="card-body d-flex flex-column">
     <div class="mb-2">
-      <div class="search-results border rounded-3 overflow-auto">
+      <div class="search-results">
         <div *ngIf="isLoading" class="loading-state small text-muted text-center py-3">
           <span class="spinner-border spinner-border-sm me-2"></span>{{ 'searching' | t }}
         </div>
@@ -18,73 +18,73 @@
         <ng-container *ngIf="!isLoading">
           <button
             type="button"
-            class="ticket-result text-start w-100 p-2"
+            class="ticket-result text-start w-100"
             *ngFor="let ticket of tickets"
             [class.selected]="isSelectedTicket(ticket)"
             (click)="selectTicket(ticket)"
           >
-            <div class="d-flex justify-content-between gap-2 mb-1">
-              <div class="d-flex align-items-center gap-1">
-                <span class="font-monospace fw-bold">{{ ticket.uniqueCode }}</span>
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+              <div class="d-flex align-items-center gap-1 min-w-0">
+                <span class="ticket-code font-monospace fw-bold">{{ ticket.uniqueCode }}</span>
                 <span
-                  class="badge"
-                  [class.text-bg-success]="ticket.isSubscribe"
-                  [class.text-bg-secondary]="!ticket.isSubscribe"
+                  class="sanction-pill"
+                  [class.sanction-pill--member]="ticket.isSubscribe"
+                  [class.sanction-pill--visitor]="!ticket.isSubscribe"
                 >
                   {{ getTicketType(ticket) | t }}
                 </span>
               </div>
-              <span class="font-monospace text-success fw-bold" *ngIf="(ticket.price || 0) > 0">
+              <span class="ticket-price font-monospace fw-bold" *ngIf="(ticket.price || 0) > 0">
                 {{ ticket.price | number: '1.0-2' }} {{ 'egp' | t }}
               </span>
               <span
-                class="badge rounded-pill text-bg-success"
+                class="sanction-pill sanction-pill--member"
                 *ngIf="!(ticket.price > 0) && ticket.isSubscribe"
               >
                 {{ 'subscriber_no_fee' | t }}
               </span>
               <span
-                class="badge rounded-pill text-bg-warning"
+                class="sanction-pill sanction-pill--amber"
                 *ngIf="!(ticket.price > 0) && !ticket.isSubscribe"
               >
                 {{ 'calculated_at_exit' | t }}
               </span>
             </div>
-            <div class="d-flex flex-wrap align-items-center gap-2 text-secondary small">
-              <span *ngIf="ticket.vehicleNumber">
+            <div class="ticket-meta-line d-flex flex-wrap align-items-center gap-2">
+              <span *ngIf="ticket.vehicleNumber" class="d-inline-flex align-items-center gap-1">
                 <i class="fa-solid fa-car-side"></i>
                 <span>{{ ticket.vehicleNumber }}</span>
               </span>
-              <span *ngIf="ticket.cardNumber">
+              <span *ngIf="ticket.cardNumber" class="d-inline-flex align-items-center gap-1">
                 <i class="fa-regular fa-id-card"></i>
                 <span class="font-monospace">{{ ticket.cardNumber }}</span>
               </span>
-              <span class="ms-auto">
+              <span class="ticket-meta-date d-inline-flex align-items-center gap-1">
                 <i class="fa-regular fa-clock"></i>
                 <span dir="ltr">{{ ticket.startDate | date: 'dd/MM/yy, h:mm a' }}</span>
               </span>
             </div>
           </button>
 
-          <div class="py-2 small text-muted text-center" *ngIf="tickets.length === 0">
+          <div class="py-3 x-small text-muted text-center" *ngIf="tickets.length === 0">
             {{ 'no_tickets_found' | t }}
           </div>
         </ng-container>
       </div>
 
-      <div class="d-flex flex-wrap justify-content-between gap-2 mt-2">
+      <div class="sanctions-pager mt-2">
         <div class="d-flex align-items-center gap-1">
           <button
-            class="btn btn-outline-secondary btn-sm"
+            class="sanctions-page-btn"
             type="button"
             (click)="prevPage()"
             [disabled]="pageNumber <= 1 || isLoading"
           >
             {{ 'prev' | t }}
           </button>
-          <span class="small text-secondary">{{ 'page' | t }} {{ pageNumber }}</span>
+          <span class="sanctions-page-pill">{{ 'page' | t }} {{ pageNumber }}</span>
           <button
-            class="btn btn-outline-secondary btn-sm"
+            class="sanctions-page-btn"
             type="button"
             (click)="nextPage()"
             [disabled]="isLoading || tickets.length < pageSize"
@@ -93,7 +93,7 @@
           </button>
         </div>
         <select
-          class="form-select form-select-sm w-auto"
+          class="form-select form-select-sm sanctions-size-select"
           [attr.aria-label]="'v2PageSize' | t"
           [ngModel]="pageSize"
           (ngModelChange)="onPageSizeChange($event)"
@@ -105,19 +105,19 @@
       </div>
     </div>
 
-    <div class="bg-success-subtle rounded-3 p-2" *ngIf="selectedTicket">
-      <div class="x-small text-muted">{{ 'selected_ticket' | t }}</div>
-      <div class="d-flex justify-content-between gap-2">
-        <span class="font-monospace fw-bold text-body">{{ selectedTicket.uniqueCode }}</span>
-        <span>{{ selectedTicket.vehicleNumber || selectedTicket.cardNumber || '-' }}</span>
+    <div class="selected-ticket-box" *ngIf="selectedTicket">
+      <div class="selected-ticket-label">{{ 'selected_ticket' | t }}</div>
+      <div class="d-flex justify-content-between align-items-center gap-2">
+        <span class="font-monospace fw-bold text-navy">{{ selectedTicket.uniqueCode }}</span>
+        <span class="fw-semibold">{{
+          selectedTicket.vehicleNumber || selectedTicket.cardNumber || '-'
+        }}</span>
       </div>
     </div>
 
-    <hr class="my-3 opacity-25" />
-
     <!-- Finance V2: Frozen Sanction Payment Recovery Box (exact replay with persisted idempotencyKey) -->
     <div
-      class="p-2 border border-warning rounded-3 bg-warning-subtle bg-opacity-25 mt-2 d-flex flex-column gap-2"
+      class="sanction-recovery-box mt-2 d-flex flex-column gap-2"
       *ngIf="pendingSanctionRecovery as pendingSanction"
       role="alert"
     >
@@ -148,21 +148,18 @@
       </button>
     </div>
 
-    <div
-      *ngIf="allSanctions.length > 0; else noSanctions"
-      class="mt-auto p-2 bg-light border rounded-3"
-    >
+    <div *ngIf="allSanctions.length > 0; else noSanctions" class="sanctions-form-box mt-auto">
       <label
         for="exit-sanction"
-        class="form-label x-small fw-bold text-body mb-1 d-flex align-items-center gap-1"
+        class="form-label x-small fw-bold text-navy mb-1 d-flex align-items-center gap-1"
       >
-        <i class="fa-solid fa-gavel text-danger"></i>
+        <i class="fa-solid fa-gavel text-crimson"></i>
         <span>{{ 'select_sanction_placeholder' | t }}</span>
       </label>
 
       <select
         id="exit-sanction"
-        class="form-select form-select-sm"
+        class="form-select form-select-sm sanctions-select"
         [disabled]="registeringExceed"
         (change)="onToggleSanction($any($event.target).value); $any($event.target).value = ''"
       >
@@ -180,29 +177,27 @@
         <div class="selected-title x-small text-muted mb-1">{{ 'selected_sanctions' | t }}</div>
         <button
           type="button"
-          class="btn btn-sm btn-outline-danger rounded-pill d-inline-flex align-items-center gap-1 me-1 mb-1"
+          class="sanction-tag-btn"
           *ngFor="let sanction of selectedSanctions"
           (click)="onToggleSanction(sanction.id)"
           [disabled]="registeringExceed"
         >
           <span class="text-truncate">{{ sanction.name }}</span>
-          <span class="tag-price">({{ sanction.amount | number: '1.2-2' }})</span>
+          <span class="tag-price font-monospace">({{ sanction.amount | number: '1.2-2' }})</span>
           <i class="fa-solid fa-circle-xmark tag-remove"></i>
         </button>
       </div>
 
-      <div
-        class="bg-white border rounded-3 p-2 mt-2 x-small d-flex justify-content-between align-items-center"
-      >
-        <span class="fw-semibold text-body">{{ 'total_exceed_amount' | t }}</span>
-        <span class="font-monospace fw-bold text-danger fs-6"
+      <div class="sanctions-total-row mt-2">
+        <span class="fw-bold text-navy">{{ 'total_exceed_amount' | t }}</span>
+        <span class="font-monospace fw-bold text-crimson sanctions-total-val" dir="ltr"
           >{{ selectedSanctionsTotal | number: '1.2-2' }} {{ 'egp' | t }}</span
         >
       </div>
 
       <button
         type="button"
-        class="btn btn-danger w-100 mt-2 d-flex align-items-center justify-content-center gap-2"
+        class="btn btn-np-crimson w-100 mt-2 d-flex align-items-center justify-content-center gap-2"
         (click)="onRegisterExceed()"
         [disabled]="disableRegisterExceed"
       >
@@ -233,29 +228,29 @@
         {{ 'exceed_already_exists' | t }}
       </div>
 
-      <div class="bg-success-subtle rounded-3 p-2 mt-3" *ngIf="summary">
-        <div class="fw-bold text-success d-flex align-items-center gap-2">
+      <div class="sanctions-summary-box mt-2" *ngIf="summary">
+        <div class="fw-bold text-emerald x-small d-flex align-items-center gap-2">
           <i class="fa-solid fa-clipboard-check"></i>
           <span>{{ 'summary' | t }}</span>
         </div>
         <div class="summary-grid x-small mt-2">
           <span>{{ 'ticket_price' | t }}</span>
-          <strong class="font-monospace"
+          <strong class="font-monospace" dir="ltr"
             >{{ summary.ticketPrice | number: '1.2-2' }} {{ 'egp' | t }}</strong
           >
 
           <span>{{ 'total_exceed_amount' | t }}</span>
-          <strong class="font-monospace"
+          <strong class="font-monospace" dir="ltr"
             >{{ summary.exceedAmount | number: '1.2-2' }} {{ 'egp' | t }}</strong
           >
 
           <span>{{ 'total_after_exceed' | t }}</span>
-          <strong class="font-monospace"
+          <strong class="font-monospace" dir="ltr"
             >{{ summary.totalPriceAfterExceed | number: '1.2-2' }} {{ 'egp' | t }}</strong
           >
 
           <span *ngIf="summaryCreatedAt">{{ 'created_at' | t }}</span>
-          <strong *ngIf="summaryCreatedAt" class="font-monospace">{{
+          <strong *ngIf="summaryCreatedAt" class="font-monospace" dir="ltr">{{
             summaryCreatedAt | date: 'short'
           }}</strong>
         </div>
@@ -264,7 +259,7 @@
       <button
         *ngIf="isExceedRegistered && selectedTicket"
         type="button"
-        class="btn btn-success btn-sm w-100 mt-3 d-flex align-items-center justify-content-center gap-2 fw-bold"
+        class="btn btn-np-emerald w-100 mt-2 d-flex align-items-center justify-content-center gap-2 fw-bold"
         data-scanner-focus-stop="true"
         [disabled]="!canExit"
         (click)="onExitTicket()"
@@ -276,7 +271,7 @@
     </div>
 
     <ng-template #noSanctions>
-      <div class="py-2 small text-muted text-center">
+      <div class="py-3 x-small text-muted text-center">
         {{ 'no_search_results' | t }}
       </div>
     </ng-template>
