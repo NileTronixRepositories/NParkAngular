@@ -262,7 +262,7 @@ export class LoginComponent {
       return;
     }
 
-    this.router.navigate(['/overview']);
+    this.router.navigate([this.auth.adminHome]);
   }
 
   private isSafeReturnUrl(url: string | null, role: string | null): boolean {

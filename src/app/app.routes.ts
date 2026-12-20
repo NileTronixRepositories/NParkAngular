@@ -1,3 +1,4 @@
+import { dashboardRoutes } from './Feature/DashboardV2/routes';
 import { Routes } from '@angular/router';
 import { authGuard } from './interceptors/Guard/auth.guard';
 
@@ -16,16 +17,7 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./Feature/shell-component/shell-component').then((m) => m.ShellComponent),
     children: [
-      // Overview
-      {
-        path: 'overview',
-        canActivate: [authGuard],
-        data: { roles: ['Admin'] },
-        loadComponent: () =>
-          import('./Feature/overview-component/overview-component').then(
-            (m) => m.OverviewComponent,
-          ),
-      },
+      ...dashboardRoutes,
 
       // Users
       {
@@ -94,7 +86,7 @@ export const routes: Routes = [
       {
         path: 'Altaeriffa',
         canActivate: [authGuard],
-        data: { roles: ['Admin'] },
+        data: { roles: ['Admin'], permissions:['Read'] },
         loadComponent: () =>
           import('./Feature/Altaeriffa-component/Altaeriffa-component').then(
             (m) => m.AltaeriffaComponent,
@@ -116,7 +108,7 @@ export const routes: Routes = [
       {
         path: 'configuration',
         canActivate: [authGuard],
-        data: { roles: ['Admin'] },
+        data: { roles: ['Admin'], permissions:['Read'] },
         loadComponent: () =>
           import('./Feature/configuration-component/configuration-component').then(
             (m) => m.ConfigurationComponent,
@@ -191,20 +183,6 @@ export const routes: Routes = [
           import('./Feature/Finance/financial-collection-center/financial-collection-center').then(
             (m) => m.FinancialCollectionCenterComponent,
           ),
-      },
-
-      // Finance V2: Admin Financial Overview & Reconciliation (read-only)
-      {
-        path: 'finance/reconciliation',
-        canActivate: [authGuard],
-        data: {
-          roles: ['Admin'],
-          permissions: ['ViewMembershipFinance'],
-        },
-        loadComponent: () =>
-          import(
-            './Feature/Finance/financial-overview-reconciliation/financial-overview-reconciliation'
-          ).then((m) => m.FinancialOverviewReconciliationComponent),
       },
 
       // Add the Gate Component route here

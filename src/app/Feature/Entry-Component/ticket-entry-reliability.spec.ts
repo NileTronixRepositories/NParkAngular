@@ -354,7 +354,8 @@ describe('Entry workflow reliability and recovery', () => {
   }));
 
   for (const code of ['VehicleAlreadyInsideParking', 'Subscriber.AlreadyInsidePark',
-    'EntryResourceReserved', 'VisitorCardAlreadyInUse', 'EntryPaidRequestPending']) {
+    'EntryResourceReserved', 'VisitorCardAlreadyInUse', 'EntryPaidRequestPending',
+    'ParkingFull', 'EntryCapacityBusy', 'EntryCapacityUnavailable']) {
     it('rejects ' + code + ' without a second POST or an unauthorized lookup', () => {
       ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
       ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({ status: 409, error: { errors: [{ code }] } })));
@@ -422,6 +423,29 @@ describe('Entry workflow reliability and recovery', () => {
       expect(toastSpy.success).not.toHaveBeenCalled();
     });
   }
+
+  it('retains paid request identity on capacity rejection and never replays admission', () => {
+    const paid = makeEntryResponse({
+      entryStatus: 'AttemptFailed', status: 'TimedOut', retryAllowed: true,
+      paymentConfirmed: true, paidAmount: 20,
+    });
+    const conflict = {status: 409, error: {
+      entryRequestId: paid.entryRequestId, errors: [{code: 'ParkingFull'}],
+    }};
+    ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
+    ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => conflict));
+    ticketsSvcSpy.getEntryRequest.and.returnValue(of(paid));
+    ticketsSvcSpy.retryEntryRequest.and.returnValue(throwError(() => conflict));
+    detect('SUB123');
+    expect(ticketsSvcSpy.getEntryRequest).toHaveBeenCalledOnceWith(paid.entryRequestId);
+    expect(ticketsSvcSpy.retryEntryRequest).not.toHaveBeenCalled();
+    component.retryActiveEntryRequest();
+    expect(ticketsSvcSpy.retryEntryRequest).toHaveBeenCalledOnceWith(paid.entryRequestId, jasmine.any(String));
+    expect(component.activeEntryRequest?.entryRequestId).toBe(paid.entryRequestId);
+    expect(component.activeEntryRequest?.paidAmount).toBe(20);
+    expect(ticketsSvcSpy.addTicketV2).toHaveBeenCalledTimes(1);
+    expect(gateOpSvcSpy.openGate).not.toHaveBeenCalled();
+  });
 
   it('reads the disclosed paid request without re-collecting', () => {
     ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));

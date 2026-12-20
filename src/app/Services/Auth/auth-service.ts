@@ -26,6 +26,7 @@ import { Router } from '@angular/router';
 import { LanguageService } from '../i18n/language-service';
 import { environment } from '../../Shared/environment/environment';
 
+export const DASHBOARD_PERMISSIONS = ['ViewMembershipFinance','GetTickets','ReadMembershipHistory'];
 const TOKEN_KEY = 'auth_token';
 export const SESSION_KEY = 'npark_session_revision';
 const USER_KEY = 'auth_user';
@@ -545,6 +546,14 @@ export class AuthService {
 
   get canAccessParkingSettlement(): boolean {
     return this.isSupervisor && this.hasPermission('CollectTickets') && this.hasGateScope();
+  }
+
+  get canViewDashboard(): boolean {
+    return this.role === 'Admin' && this.hasAllPermissions(DASHBOARD_PERMISSIONS);
+  }
+
+  get adminHome(): string {
+    return this.canViewDashboard ? '/overview' : this.canAccessFinanceReconciliation ? '/finance/reconciliation' : '/users/by-role';
   }
 
   get canAccessFinanceReconciliation(): boolean {

@@ -63,7 +63,7 @@
   <nav class="sidebar-nav">
     <!-- Overview — Admin only -->
     <a
-      *ngIf="isAdmin"
+      *ngIf="canViewDashboard"
       class="nav-item"
       routerLink="/overview"
       routerLinkActive="active"
@@ -205,7 +205,7 @@
 
     <!-- Altaeriffa — Admin only -->
     <a
-      *ngIf="isAdmin"
+      *ngIf="canReadSettings"
       class="nav-item"
       routerLink="/Altaeriffa"
       routerLinkActive="active"
@@ -296,7 +296,7 @@
 
     <!-- Configuration — Admin only -->
     <a
-      *ngIf="isAdmin"
+      *ngIf="canReadSettings"
       class="nav-item"
       routerLink="/configuration"
       routerLinkActive="active"

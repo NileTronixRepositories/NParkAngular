@@ -1,0 +1,389 @@
+<article class="dv2-panel" [attr.aria-busy]="!!result().loading">
+  <header class="dv2-panel-head">
+    <div class="dv2-panel-title-wrap">
+      @if (secondary()) {
+        <h2 class="dv2-panel-title">{{ l.t(section()) }}</h2>
+      }
+      @if (result().snapshot?.metadata; as m) {
+        <div class="dv2-meta-badges">
+          <span class="dv2-scope-pill" [attr.data-scope]="m.scope">{{ l.t(m.scope) }}</span>
+          <span class="dv2-status-pill" [attr.data-status]="m.dataStatus">{{
+            l.t(m.dataStatus)
+          }}</span>
+        </div>
+      }
+    </div>
+    @if (result().snapshot?.metadata; as m) {
+      <div class="dv2-panel-timestamp">
+        <i class="bi bi-clock-history" aria-hidden="true"></i>
+        <time [attr.datetime]="m.generatedAtUtc"
+          >{{ l.t('updated') }} {{ l.format('generatedAtUtc', m.generatedAtUtc) }}</time
+        >
+        @if (result().loading) {
+          <span
+            class="spinner-border spinner-border-sm dv2-inline-spinner"
+            role="status"
+            [attr.aria-label]="l.t('loading')"
+          ></span>
+        }
+      </div>
+    }
+  </header>
+
+  <div class="dv2-panel-body">
+    @if (result().loading && !result().snapshot) {
+      <div class="dv2-loading-box" role="status">
+        <span class="spinner-border spinner-border-sm"></span>
+        <span>{{ l.t('loading') }}</span>
+      </div>
+    }
+    @if (result().error; as error) {
+      <div role="alert" class="dv2-error-banner">
+        <div class="dv2-error-text">
+          <i class="bi bi-exclamation-octagon-fill"></i>
+          <span>{{ l.error(error) }}</span>
+        </div>
+        <button class="dv2-btn-retry" type="button" (click)="refresh.manual.next()">
+          <i class="bi bi-arrow-clockwise"></i>
+          <span>{{ l.t('refresh') }}</span>
+        </button>
+      </div>
+    }
+    @if (result().snapshot; as r) {
+      @let m = r.metadata;
+      <details class="dv2-meta-details">
+        <summary>
+          <i class="bi bi-info-circle"></i>
+          <span>{{ l.t(m.dateBasis) }} · {{ l.t(m.accessScope) }} · {{ m.businessTimeZone }}</span>
+        </summary>
+        <div class="dv2-meta-details-body">
+          @if (m.scopeGateId) {
+            <span class="dv2-meta-chip"><bdi>{{ m.scopeGateId }}</bdi></span>
+          }
+          @if (m.range) {
+            <span class="dv2-meta-chip"
+              ><bdi>{{ m.range.fromUtc }} — {{ m.range.toUtc }}</bdi></span
+            >
+          }
+          <span class="dv2-meta-chip"
+            >{{ l.t('legacyFallbackCount') }}: {{ m.legacyFallbackCount }}</span
+          >
+          @for (f of l.filters(r.appliedFilters); track f[0]) {
+            <span class="dv2-meta-chip"
+              >{{ l.t(f[0]) }}: <bdi>{{ l.t(f[1]) }}</bdi></span
+            >
+          }
+        </div>
+      </details>
+      @for (w of m.warnings; track $index) {
+        <div class="notice" role="status">
+          <i class="bi bi-exclamation-triangle-fill"></i>
+          <span>{{ l.t(w) }}</span>
+        </div>
+      }
+      @if (m.dataStatus === 'Unavailable') {
+        <p class="dv2-unavailable-note">{{ l.t('Unavailable') }}</p>
+      }
+    }
+    @if (view(); as v) {
+      @if (v.changed) {
+        <p class="notice" role="status">
+          <i class="bi bi-arrow-repeat"></i>
+          <span>{{ l.t('changed') }}</span>
+        </p>
+      }
+      @if (v.capacity; as c) {
+        <div
+          class="capacity"
+          [class.warning]="!c.isFull && !c.isOverCapacity && c.capacityStatus === 'NearlyFull'"
+          [class.danger]="c.isFull || c.isOverCapacity || !c.isCapacityConfigured"
+        >
+          <div class="dv2-capacity-head">
+            <a [routerLink]="v.r.navigation['capacityStatus'] | destination" class="dv2-capacity-status">
+              <i
+                class="bi"
+                [class.bi-shield-exclamation]="c.isFull || c.isOverCapacity || !c.isCapacityConfigured"
+                [class.bi-check-circle-fill]="!c.isFull && !c.isOverCapacity && c.isCapacityConfigured"
+              ></i>
+              <strong>{{
+                l.t(
+                  c.isOverCapacity
+                    ? 'capacityException'
+                    : c.isFull
+                      ? 'noAdmission'
+                      : c.capacityStatus
+                )
+              }}</strong>
+            </a>
+            <a
+              class="dv2-capacity-pct"
+              [routerLink]="
+                c.occupancyPercentage !== null
+                  ? (v.r.navigation['occupancyPercentage'] | destination)
+                  : null
+              "
+              [state]="back()"
+              >{{ l.t('occupancyPercentage') }} ·
+              <bdi>{{ l.format('occupancyPercentage', c.occupancyPercentage) }}</bdi></a
+            >
+          </div>
+          @if (c.occupancyPercentage !== null) {
+            <progress
+              [value]="c.occupancyPercentage"
+              max="100"
+              [attr.aria-label]="l.t('occupancyPercentage')"
+            ></progress>
+          }
+        </div>
+      }
+      @if (['Gate', 'Gates', 'GateOperation', 'GateOperations'].includes(section())) {
+        <p class="dv2-hint-strip">
+          <i class="bi bi-info-circle-fill"></i>
+          <span>{{ l.t('ackNote') }}</span>
+        </p>
+      }
+      @if (v.extra.length) {
+        <div class="dv2-extra-actions">
+          @for (a of v.extra; track a.key) {
+            <a class="dv2-action-pill" [routerLink]="a | destination" [state]="back()">
+              <span>{{ l.t(a.key) }}</span>
+              <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+            </a>
+          }
+        </div>
+      }
+      @if (section() === 'Membership' && state().id) {
+        @defer (on interaction) {
+          <np-ledger [id]="state().id!" />
+        } @placeholder {
+          <button class="dv2-action-pill dv2-action-pill--btn" type="button">
+            <i class="bi bi-journal-text"></i>
+            <span>{{ l.t('ledger') }}</span>
+          </button>
+        }
+      }
+      @if (v.chart) {
+        @defer (on immediate) {
+          <np-charts [section]="section()" [data]="v.r.data" [parent]="back()" />
+        }
+      }
+      @if (v.table; as table) {
+        @if (v.r.pagination; as p) {
+          @if (section() === 'EmployeeBalances') {
+            <h3 class="dv2-section-heading mb-2">
+              {{
+                l.t(request().params['view'] === 'Period' ? 'paymentCohort' : 'outstandingAmount')
+              }}
+            </h3>
+          }
+          @if (comparison(); as c) {
+            <div
+              class="dv2-comparison"
+              role="status"
+              [class.is-match]="c.status === 'totalsMatch'"
+              [class.is-mismatch]="c.status !== 'totalsMatch'"
+            >
+              <strong>{{ l.t('Finance') }} · {{ l.t(c.status) }}</strong>
+              @if (c.summary; as summary) {
+                · <bdi>{{ l.format('totalAmount', summary.amount) }}</bdi> ·
+                {{ l.t('transactionCount') }} {{ summary.count }} ·
+                {{ l.t(summary.metadata.dataStatus) }} ·
+                {{ l.format('generatedAtUtc', summary.metadata.generatedAtUtc) }}
+                @for (warning of summary.metadata.warnings; track $index) {
+                  <div>{{ l.t(warning) }}</div>
+                }
+              }
+            </div>
+          }
+          <div class="dv2-table-summary">
+            <div class="dv2-summary-stats">
+              <span class="dv2-count-pill">{{ p.totalItems }} {{ l.t('records') }}</span>
+              @if (v.r.totals; as totals) {
+                <span class="dv2-stat-chip"
+                  >{{ l.t('transactionCount') }}: <strong>{{ totals.transactionCount }}</strong></span
+                >
+              }
+              @if (v.r.totalAmount != null) {
+                <span class="dv2-amount-pill"
+                  ><bdi>{{ l.format('totalAmount', v.r.totalAmount) }}</bdi></span
+                >
+              }
+            </div>
+            @if (secondary()) {
+              <a class="dv2-show-all" routerLink="/overview/Alerts" [queryParams]="state().q">
+                <span>{{ l.t('showAll') }}</span>
+                <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+              </a>
+            }
+          </div>
+          <div class="dv2-table-wrap">
+            <div class="table-responsive">
+              <table class="table dv2-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>{{ l.t('inspect') }}</th>
+                    @for (k of table.columns; track k) {
+                      <th>{{ l.t(k) }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of table.records; track $index) {
+                    <tr [class.table-warning]="row.critical">
+                      <td>
+                        <div class="dv2-row-actions">
+                          @for (a of row.actions; track a.key) {
+                            <a
+                              class="dv2-row-link"
+                              [routerLink]="a | destination"
+                              [state]="back()"
+                              >{{ l.t(a.key === 'drillDown' ? a.target.resource : a.key) }} ↗</a
+                            >
+                          }
+                        </div>
+                      </td>
+                      @for (cell of row.cells; track cell.key) {
+                        <td>
+                          @if (cell.action; as a) {
+                            <a class="dv2-cell-link" [routerLink]="a | destination" [state]="back()"
+                              ><bdi>{{ l.format(cell.key, cell.value) }}</bdi></a
+                            >
+                          } @else {
+                            <bdi>{{ l.format(cell.key, cell.value) }}</bdi>
+                          }
+                        </td>
+                      }
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td [attr.colspan]="table.columns.length + 1" class="dv2-empty-cell">
+                        <i class="bi bi-inbox"></i>
+                        <span>{{ l.t('empty') }}</span>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+          @if (!secondary() && (p.totalPages > 1 || p.pageNumber > 1)) {
+            <div class="dv2-pagination">
+              <button
+                class="dv2-page-btn"
+                type="button"
+                [disabled]="p.pageNumber <= 1"
+                (click)="change(p.pageNumber - 1)"
+              >
+                {{ l.t('previous') }}
+              </button>
+              <span class="dv2-page-indicator"><bdi>{{ p.pageNumber }} / {{ p.totalPages }}</bdi></span>
+              <button
+                class="dv2-page-btn"
+                type="button"
+                [disabled]="p.pageNumber >= p.totalPages"
+                (click)="change(p.pageNumber + 1)"
+              >
+                {{ l.t('next') }}
+              </button>
+            </div>
+          }
+        }
+      }
+      @for (itemGroup of v.items; track $index) {
+        @let group = itemGroup.group;
+        <section class="dv2-group">
+          <div class="dv2-group-head">
+            @if (group.title !== section()) {
+              <h3 class="dv2-section-heading">
+                @if (group.context) {
+                  <span class="dv2-group-context">{{ l.t(group.context) }} ·</span>
+                }
+                {{ l.t(group.title) }}
+              </h3>
+            }
+            @for (a of group.actions; track a.key) {
+              <a class="dv2-group-link" [routerLink]="a | destination" [state]="back()"
+                >{{ l.t(a.key) }} ↗</a
+              >
+            }
+          </div>
+          @if (itemGroup.rows.length) {
+            <div class="dv2-table-wrap">
+              <div class="table-responsive">
+                <table class="table table-sm dv2-table align-middle mb-0">
+                  <thead>
+                    <tr>
+                      @for (m of group.metrics; track m.key) {
+                        <th>{{ l.t(m.key) }}</th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (g of itemGroup.rows; track $index) {
+                      <tr>
+                        @for (m of g.metrics; track m.key) {
+                          <td>
+                            <a
+                              class="dv2-cell-link"
+                              [routerLink]="m.links[0] | destination"
+                              [state]="back()"
+                              ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
+                            >
+                          </td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          } @else {
+            <div class="metrics">
+              @for (item of group.metrics; track item.key) {
+                @let single = item.links.length === 1 ? item.links[0] : null;
+                <div class="metric" [class.is-clickable]="!!(single | destination)">
+                  <a [routerLink]="single | destination" [state]="back()">
+                    <span class="metric-label"
+                      >{{ l.t(item.key) }}
+                      @if (single | destination) {
+                        <i class="bi bi-arrow-up-right metric-arrow"></i>
+                      }
+                    </span>
+                    <strong [class.identifier]="l.isId(item.key, item.value)"
+                      ><bdi>{{
+                        l.format(
+                          item.key,
+                          item.value,
+                          section() === 'FinanceTrends' && group.context === 'comparison'
+                        )
+                      }}</bdi></strong
+                    >
+                  </a>
+                  @if (item.links.length > 1) {
+                    <div class="dv2-sublinks">
+                      @for (a of item.links; track a.key) {
+                        <a class="dv2-sublink" [routerLink]="a | destination" [state]="back()">{{
+                          l.t(a.key)
+                        }}</a>
+                      }
+                    </div>
+                  }
+                  @if (item.key === 'pricingSchemeId' && item.value && auth.hasPermission('Read')) {
+                    <div class="dv2-sublinks">
+                      <a
+                        class="dv2-sublink"
+                        routerLink="/Altaeriffa"
+                        [queryParams]="{ pricingSchemeId: item.value, plan: planName(group.metrics) }"
+                        >{{ l.t('plan') }} ↗</a
+                      >
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+    }
+  </div>
+</article>

@@ -218,7 +218,7 @@
               <td class="col-index num-cell" dir="ltr">
                 {{ (page() - 1) * pageSize() + (i + 1) }}
               </td>
-              <td class="name-cell">{{ r.name }}</td>
+              <td class="name-cell"><i *ngIf="r.id === linkedPlanId" class="bi bi-pin-angle-fill text-primary"></i> {{ r.name }}</td>
               <td>
                 <div class="type-badges">
                   <span
@@ -286,7 +286,7 @@
         >
           <div class="mobile-scheme-card__top">
             <div>
-              <h3 class="mobile-scheme-card__name">{{ r.name }}</h3>
+              <h3 class="mobile-scheme-card__name"><i *ngIf="r.id === linkedPlanId" class="bi bi-pin-angle-fill text-primary"></i> {{ r.name }}</h3>
               <small>{{ r.categoryName || t('standalone') }}</small>
               <div class="type-badges">
                 <span

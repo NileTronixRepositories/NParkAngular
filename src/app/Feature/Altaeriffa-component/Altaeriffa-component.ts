@@ -4,7 +4,7 @@ import { Component, DestroyRef, OnDestroy, OnInit, computed, inject, signal } fr
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, Validators, ReactiveFormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import {
   DurationType,
@@ -267,7 +267,9 @@ export class AltaeriffaComponent implements OnInit, OnDestroy {
   loadError = signal<string | null>(null);
   saving = signal(false);
   rows = signal<PricingSchemaRow[]>([]);
-  query = signal<string>('');
+  private readonly planLink = inject(ActivatedRoute, { optional: true })?.snapshot?.queryParamMap;
+  query = signal(this.planLink?.get('plan') ?? '');
+  readonly linkedPlanId = this.planLink?.get('pricingSchemeId');
   activeTypeFilter = signal<PricingSchemeType | null>(null);
 
   selectedType = signal<PricingSchemeType>(PricingSchemeType.Entrance);

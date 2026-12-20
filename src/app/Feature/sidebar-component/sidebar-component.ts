@@ -124,6 +124,9 @@ export class SidebarComponent implements OnDestroy {
     return this.auth.role;
   }
 
+  get canViewDashboard():boolean { return this.auth.canViewDashboard; }
+  get canReadSettings():boolean {return this.isAdmin && this.auth.hasPermission('Read');}
+
   get isAdmin(): boolean {
     return this.role === 'Admin';
   }

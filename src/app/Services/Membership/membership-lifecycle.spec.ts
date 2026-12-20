@@ -11,7 +11,6 @@ import { authGuard } from '../../interceptors/Guard/auth.guard';
 import { Registrationservice } from '../registration/registrationservice';
 import { MembershipFinanceService } from './membership-finance.service';
 import { MembershipRecoveryService } from './membership-recovery.service';
-import { OverviewServices } from '../OverView/overview-services';
 import { ToastServices } from '../Toster/toast-services';
 import { LanguageService } from '../i18n/language-service';
 import {
@@ -118,7 +117,6 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
   let httpMock: HttpTestingController;
   let registrationSvc: Registrationservice;
   let financeSvc: MembershipFinanceService;
-  let overviewSvc: OverviewServices;
   let authSvc: AuthService;
   let toastSvc: ToastServices;
   let langSvc: LanguageService;
@@ -226,7 +224,6 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     httpMock = TestBed.inject(HttpTestingController);
     registrationSvc = TestBed.inject(Registrationservice);
     financeSvc = TestBed.inject(MembershipFinanceService);
-    overviewSvc = TestBed.inject(OverviewServices);
     authSvc = TestBed.inject(AuthService);
     toastSvc = TestBed.inject(ToastServices);
     langSvc = TestBed.inject(LanguageService);
@@ -865,7 +862,7 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     });
   });
 
-  // ==================== 7. HISTORY, AUTH GUARDS, DASHBOARD, REPORTS & ERROR MAPPING ====================
+  // ==================== 7. HISTORY, AUTH GUARDS, REPORTS & ERROR MAPPING ====================
 
   it('loads paginated history and renders legacy empty state in Arabic and English (FE-HIS-001..007)', () => {
     const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
@@ -940,39 +937,6 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
     const loginFixture = TestBed.createComponent(LoginComponent);
     loginFixture.componentInstance.navigateAfterLogin();
     expect(router.navigate).toHaveBeenCalledWith(['/supervisor/workspace-selection']);
-  });
-
-  it('maps all 9 dashboard membership revenue totals without double-counting totalRevenue (FE-REV-001..006)', () => {
-    let dto: any = null;
-    overviewSvc.getDashboard('2026-12-01', '2026-12-14').subscribe((res) => (dto = res));
-
-    const req = httpMock.expectOne(
-      (r) =>
-        r.url === `${environment.baseUrl}/dashboard` &&
-        r.params.get('from') === '2026-12-01' &&
-        r.params.get('to') === '2026-12-14',
-    );
-    req.flush({
-      totalRevenue: 45000,
-      collectedRevenue: 30000,
-      pendingRevenue: 15000,
-      ticketBaseRevenue: 15000,
-      totalExceedRevenue: 5000,
-      membershipRelatedRevenue: 4000,
-      totalMembershipRevenue: 25000,
-      newMembershipRevenue: 15000,
-      membershipRenewalRevenue: 10000,
-      settledMembershipRevenue: 12000,
-      unsettledMembershipRevenue: 13000,
-      newMembershipTransactionsCount: 5,
-      renewalTransactionsCount: 4,
-      settledMembershipTransactionsCount: 4,
-      unsettledMembershipTransactionsCount: 5,
-    });
-
-    expect(dto.totalRevenue).toBe(45000);
-    expect(dto.totalMembershipRevenue).toBe(25000);
-    expect(dto.membershipRelatedRevenue).toBe(4000);
   });
 
   it('denies MembershipReportsSectionComponent when ViewMembershipFinance is absent and localizes ProblemDetails codes', () => {

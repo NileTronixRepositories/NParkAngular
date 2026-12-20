@@ -388,9 +388,13 @@ describe('PR #10 — ACK-Based Ticket Issuance & Entry Workflow Contracts', () =
     expect(toastService.getReasonMessage('GateAckTimeout')).toContain('ACK');
     expect(toastService.getReasonMessage('EntryAttemptInProgress')).toContain('already in progress');
     expect(toastService.getReasonMessage('EntryResourceReserved')).toContain('reserved');
+    expect(toastService.getReasonMessage('ParkingFull')).toContain('Parking full');
+    expect(toastService.getReasonMessage('EntryCapacityBusy')).toContain('same request');
+    expect(toastService.getReasonMessage('EntryCapacityUnavailable')).toContain('cannot be verified');
 
     langService.set('ar');
     expect(toastService.getReasonMessage('GateAckTimeout')).toContain('ACK');
     expect(toastService.getReasonMessage('EntrySubscriberIdentityMismatch')).toContain('المشترك');
+    expect(toastService.getReasonMessage('ParkingFull')).toContain('ممتلئ');
   });
 });

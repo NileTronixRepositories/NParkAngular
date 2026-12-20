@@ -38,7 +38,7 @@ export class HeaderComponent {
     if (this.auth.role === 'ExitCashier') {
       return '/tickets/exit';
     }
-    return '/overview';
+    return this.auth.adminHome;
   }
 
   onToggleMenu(): void {
