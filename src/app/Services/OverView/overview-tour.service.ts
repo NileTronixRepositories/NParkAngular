@@ -178,97 +178,64 @@ export class OverviewTourService {
         titleAr: 'البحث السريع عن التذاكر',
         titleEn: 'Quick Ticket Search',
         textAr:
-          'ابحث فورًا عن أي تذكرة باستخدام رقم التذكرة أو رقم اللوحة أو الكارت، واضغط على النتيجة لعرض تفاصيلها الكاملة.',
+          'ابحث فورًا عن أي تذكرة برقم التذكرة أو رقم اللوحة أو الكارت، واضغط على النتيجة لعرض تفاصيلها.',
         textEn:
-          'Search instantly for any ticket by ticket number, plate, or card, then click a result to inspect its full details.',
+          'Search instantly for any ticket by ticket number, plate, or card, then click a result to view its details.',
         attachTo: '.header-search-main',
         position: 'bottom',
       },
       {
         id: 'overview-date-range',
-        titleAr: 'فلتر الفترة الزمنية',
+        titleAr: 'اختيار الفترة الزمنية',
         titleEn: 'Date Range Filter',
         textAr:
-          'حدد تاريخ البداية والنهاية ثم اضغط «عرض» لتحديث جميع الإحصائيات والإيرادات وأداء البوابات لهذه الفترة.',
+          'اختر تاريخ البداية والنهاية ثم اضغط «عرض» لتحديث الإيرادات والحركة وأداء البوابات لهذه الفترة.',
         textEn:
-          'Choose a start and end date and click Apply to refresh all metrics, revenue figures, and gate stats for that period.',
+          'Choose a start and end date and click Apply to refresh revenue, traffic, and gate performance for that period.',
         attachTo: '.dashboard-date-range',
         position: 'bottom',
       },
       {
         id: 'overview-kpis',
-        titleAr: 'المؤشرات الرئيسية (KPIs)',
-        titleEn: 'Primary KPIs',
+        titleAr: 'الملخص السريع',
+        titleEn: 'Quick Summary',
         textAr:
-          'ملخص فوري لأهم 4 مؤشرات: إجمالي الإيرادات، معدل الإشغال، التذاكر الصادرة، والاشتراكات النشطة — ويمكنك الضغط على المؤشرات التفاعلية لعرض التفاصيل.',
+          'أهم 4 أرقام في نظرة واحدة: إجمالي الإيرادات، السيارات الموجودة بالداخل الآن، حركة الدخول والخروج، والاشتراكات النشطة — اضغط على أي رقم تفاعلي لعرض القائمة التفصيلية.',
         textEn:
-          'Instant summary of the 4 core KPIs: Total Revenue, Occupancy Rate, Issued Tickets, and Active Subscriptions — click interactive items to drill down.',
+          'The 4 core numbers at a glance: Total Revenue, Vehicles Inside Now, Entry & Exit movement, and Active Subscriptions — click interactive items to drill down.',
         attachTo: '.overview-kpi-section',
         position: 'bottom',
       },
       {
-        id: 'overview-live',
-        titleAr: 'حركة الدخول والخروج المباشرة',
-        titleEn: 'Live Entry & Exit Activity',
-        textAr:
-          'يعرض مقارنة فورية بين دخول اليوم، خروج اليوم، والمركبات التي دخلت سابقًا ولم تخرج بعد، مع تحديث لحظي عبر SignalR.',
-        textEn:
-          'Compares today’s entries, exits, and prior vehicles still inside in real time via SignalR updates.',
-        attachTo: '.live-card',
-        position: 'bottom',
-      },
-      {
-        id: 'overview-occupancy',
-        titleAr: 'حالة الموقف ونسبة الإشغال',
-        titleEn: 'Parking Occupancy',
-        textAr:
-          'يوضح نسبة الإشغال الحالية، عدد الأماكن المشغولة والمتاحة وإجمالي السعة، مع زر سريع لعرض السيارات الموجودة بالداخل الآن.',
-        textEn:
-          'Displays current occupancy percentage, occupied vs. available spaces, and total capacity with quick access to parked vehicles.',
-        attachTo: '.occupancy-panel',
-        position: 'bottom',
-      },
-      {
         id: 'overview-financial',
-        titleAr: 'التحليل المالي',
-        titleEn: 'Financial Breakdown',
+        titleAr: 'مصادر الإيرادات',
+        titleEn: 'Revenue Sources',
         textAr:
-          'يفصل إيرادات التذاكر الأساسية وإجمالي الغرامات والإيراد الكلي، مع توضيح المبالغ المحصّلة والمعلّقة ونسبة التحصيل.',
+          'يوضح توزيع الإيرادات بين تذاكر الدخول، والغرامات، والاشتراكات مع بيان المبالغ المحصّلة والمعلّقة لكل مصدر.',
         textEn:
-          'Breaks down base ticket revenue, fine revenue, and total revenue with collected vs. pending amounts and collection rate.',
+          'Shows how total revenue splits across entry tickets, fines, and subscriptions, with collected vs. pending amounts.',
         attachTo: '.overview-revenue-summary-section',
         position: 'bottom',
       },
       {
         id: 'overview-gates',
-        titleAr: 'أداء البوابات (الدخول والخروج)',
+        titleAr: 'أداء البوابات',
         titleEn: 'Gate Performance',
         textAr:
-          'تنقّل بسهولة بين تبويب بوابات الدخول، بوابات الخروج، أو الكل لمتابعة عدد التذاكر والمحصّل وغير المحصّل وأداء المحصّلين والمشرفين.',
+          'تنقّل بين بوابات الدخول، بوابات الخروج، أو الكل لمتابعة التذاكر والمحصّل والمعلّق وأداء المحصّلين والمشرفين.',
         textEn:
-          'Switch between Entry Gates, Exit Gates, or All to review ticket counts, collected/pending totals, collectors, and supervisors.',
+          'Switch between Entry Gates, Exit Gates, or All to review tickets, collected/pending totals, collectors, and supervisors.',
         attachTo: '.gate-performance-card',
         position: 'top',
       },
       {
-        id: 'overview-customers',
-        titleAr: 'الاشتراكات والعملاء',
-        titleEn: 'Subscriptions & Customers',
-        textAr:
-          'يعرض توزيع الإيرادات والتذاكر بين المشتركين والزوار، مع اختصارات فورية لقوائم الاشتراكات النشطة وغير النشطة والمنتهية خلال 7 أيام.',
-        textEn:
-          'Shows revenue and ticket distribution between subscribers and walk-ins, plus quick access to active, inactive, and expiring memberships.',
-        attachTo: '.overview-revenue-card',
-        position: 'top',
-      },
-      {
         id: 'overview-additional',
-        titleAr: 'مؤشرات إضافية',
-        titleEn: 'Additional Metrics',
+        titleAr: 'تفاصيل وإحصائيات إضافية',
+        titleEn: 'Additional Details & Insights',
         textAr:
-          'شريط مدمج يجمع متوسط وأقصى مدة وقوف، أكثر بوابة نشاطًا، أفضل محصّل، أفضل مشرف غرامات، ومتوسط الغرامات في مكان واحد.',
+          'اضغط هنا في أي وقت لفتح التفاصيل الأعمق مثل تفاصيل تجديد الاشتراكات، مقارنة الزوار والمشتركين، مدة الوقوف، وأفضل الأداء.',
         textEn:
-          'A compact strip consolidating average/max parking duration, busiest gate, top collector, top fine supervisor, and fine averages.',
+          'Click here anytime to expand deeper metrics including subscription renewals, walk-in vs. subscriber revenue, stay duration, and top performers.',
         attachTo: '.additional-metrics-panel',
         position: 'top',
       },
