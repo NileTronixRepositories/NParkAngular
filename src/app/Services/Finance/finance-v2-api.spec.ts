@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 
+import { isPaymentSelectableForParkingSettlement } from '../../Domain/finance/finance.models';
 import { FinanceService } from './finance.service';
 import { TicketsServices } from '../Tickets/tickets-services';
 import { AuthService } from '../Auth/auth-service';
@@ -36,105 +37,85 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
   it('requests all dates, asserts the gate and rejects cross-gate balances', () => {
     const error = jasmine.createSpy();
     financeSvc.getGateOutstandingBalance('a', 2, 'cashier').subscribe({ error });
-    const req = httpMock.expectOne(r => r.url.endsWith('/Finance/gate-outstanding-balance'));
+    const req = httpMock.expectOne((r) => r.url.endsWith('/Finance/gate-outstanding-balance'));
     expect(req.request.method).toBe('GET');
-    expect(req.request.params.toString()).toBe('gateId=a&pageNumber=2&pageSize=25&employeeUserId=cashier');
+    expect(req.request.params.toString()).toBe(
+      'gateId=a&pageNumber=2&pageSize=25&employeeUserId=cashier',
+    );
     req.flush({ gateId: 'b', totalOutstandingAmount: 100 });
     expect(error).toHaveBeenCalled();
   });
 
-  it('calls GET /api/Finance/payments, /unsettled, and /employees with exact filter parameters and normalizes totals', () => {
-    let paymentsPage: any = null;
-    financeSvc
-      .getPayments({
-        from: '2026-12-14',
-        to: '2026-12-15',
-        category: 'Base',
-        gateId: 'gate-1',
-        employeeUserId: 'emp-1',
-        pageNumber: 2,
-        pageSize: 50,
-      })
-      .subscribe((res) => (paymentsPage = res));
+  it('requests current parking balances and restricts dated cohorts to unsettled sources', () => {
+    const gateId = 'gate-a';
+    for (const dated of [false, true]) {
+      financeSvc
+        .getEmployeeBalances(
+          { gateId, from: dated ? '2026-12-01' : undefined },
+          { token: 'isolated' },
+        )
+        .subscribe((page) => expect(page.pagination.totalItems).toBe(75));
+      const req = httpMock.expectOne((r) => r.url.endsWith('/Finance/balances'));
+      const q = req.request.params;
+      expect(q.get('parkingOnly')).toBe('true');
+      expect(q.get('paymentGateId')).toBe(gateId);
+      expect(q.get('view')).toBe(dated ? 'Period' : 'Current');
+      expect(q.get('settlementStatus')).toBe(dated ? 'Unsettled' : null);
+      expect(req.request.headers.get('Authorization')).toBe('Bearer isolated');
+      req.flush({
+        metadata: { dataStatus: 'Partial', accessScope: 'Gate', scopeGateId: gateId },
+        data: [],
+        pagination: { totalItems: 75 },
+        totals: { unsettledAmount: 120 },
+      });
+    }
+  });
 
-    const req1 = httpMock.expectOne((r) => r.url.endsWith('/Finance/payments'));
-    expect(req1.request.method).toBe('GET');
-    expect(req1.request.params.get('from')).toBe('2026-12-14');
-    expect(req1.request.params.get('to')).toBe('2026-12-15');
-    expect(req1.request.params.get('category')).toBe('Base');
-    expect(req1.request.params.get('gateId')).toBe('gate-1');
-    expect(req1.request.params.get('employeeUserId')).toBe('emp-1');
-    expect(req1.request.params.get('pageNumber')).toBe('2');
-    expect(req1.request.params.get('pageSize')).toBe('50');
-
-    req1.flush({
-      pageNumber: 2,
-      pageSize: 50,
-      totalItems: 75,
-      totals: {
-        baseCount: 60,
-        baseAmount: 1200,
-        sanctionCount: 10,
-        sanctionAmount: 250,
-        membershipCount: 5,
-        membershipAmount: 1500,
-        transactionCount: 75,
-        confirmedRevenue: 2950,
-        settledRevenue: 2000,
-        unsettledRevenue: 950,
-      },
-      data: [
-        {
-          category: 'Base',
-          sourceRecordId: 'ticket-1',
-          source: 'Archive',
-          referenceId: 'ticket-1',
-          amount: 30,
-          employeeUserId: 'emp-1',
-          gateId: 'gate-1',
-          paymentConfirmedAtUtc: '2026-12-14T22:15:00Z',
-          businessDate: '2026-12-15',
-          legacyDate: false,
-          pricingMode: 'Exit',
-          settled: false,
-          settlementId: null,
-          ambiguous: false,
-        },
-      ],
+  it('blocks unresolved and ambiguous selections and permits undated sources to reach preview', () => {
+    financeSvc.getUnsettledPayments({ employeeUserId: 'a' }).subscribe((page) => {
+      expect(page.data.map((row) => isPaymentSelectableForParkingSettlement(row))).toEqual([
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(page.data[0].paymentConfirmedAtUtc).toBeNull();
     });
-
-    expect(paymentsPage.totals.confirmedRevenue).toBe(2950);
-    expect(paymentsPage.totals.settledRevenue + paymentsPage.totals.unsettledRevenue).toBe(2950);
-    expect(paymentsPage.data[0].source).toBe('Archive');
-
-    // Unsettled & employees
-    financeSvc.getUnsettledPayments().subscribe();
-    const req2 = httpMock.expectOne((r) => r.url.endsWith('/Finance/unsettled'));
-    expect(req2.request.params.has('from')).toBeFalse();
-    expect(req2.request.params.has('to')).toBeFalse();
-    req2.flush({ pageNumber: 1, pageSize: 25, totalItems: 0, totals: {}, data: [] });
-
-    financeSvc.getEmployeeBalances().subscribe();
-    const req3 = httpMock.expectOne((r) => r.url.endsWith('/Finance/employees'));
-    expect(req3.request.params.has('from')).toBeFalse();
-    req3.flush({ pageNumber: 1, pageSize: 25, totalItems: 0, totals: {}, data: [] });
+    const req = httpMock.expectOne((r) => r.url.endsWith('/Finance/payments/explorer'));
+    expect(req.request.params.get('cashierId')).toBe('a');
+    expect(req.request.params.get('settlementStatus')).toBe('Unsettled');
+    req.flush({
+      metadata: { dataStatus: 'Partial' },
+      pagination: { totalItems: 4 },
+      totals: { unsettledAmount: 50 },
+      data: ['Unsettled', 'Unresolved', 'Settled', 'Unsettled'].map((settlementStatus, i) => ({
+        category: 'Base',
+        sourceRecordId: String(i),
+        cashierId: 'a',
+        paymentGateId: 'b',
+        amount: 20,
+        ambiguous: i === 3,
+        confirmedAtUtc: null,
+        settlementStatus,
+      })),
+    });
   });
 
   it('validates date range (from <= to, to < 9999-12-31) and page bounds before issuing HTTP requests', () => {
     let err1: any = null;
-    financeSvc.getPayments({ from: '2026-12-16', to: '2026-12-15' }).subscribe({
+    financeSvc.getUnsettledPayments({ from: '2026-12-16', to: '2026-12-15' }).subscribe({
       error: (e) => (err1 = e),
     });
     expect(err1).toBeTruthy();
 
     let err2: any = null;
-    financeSvc.getPayments({ to: '9999-12-31' }).subscribe({
+    financeSvc.getUnsettledPayments({ to: '9999-12-31' }).subscribe({
       error: (e) => (err2 = e),
     });
     expect(err2).toBeTruthy();
 
     let err3: any = null;
-    financeSvc.getPayments({ pageSize: 101 }).subscribe({
+    financeSvc.getUnsettledPayments({ pageSize: 101 }).subscribe({
       error: (e) => (err3 = e),
     });
     expect(err3).toBeTruthy();
@@ -205,17 +186,28 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
       items: [],
     });
 
-    financeSvc.getSettlements({ from: '2026-12-15', to: '2026-12-15' }, { token: tempToken }).subscribe();
+    financeSvc
+      .getSettlements({ from: '2026-12-15', to: '2026-12-15' }, { token: tempToken })
+      .subscribe();
     const listReq = httpMock.expectOne((r) => r.url.endsWith('/Finance/settlements'));
     expect(listReq.request.method).toBe('GET');
-    listReq.flush({ pageNumber: 1, pageSize: 25, totalItems: 1, totalAmount: 30, transactionCount: 1, data: [] });
+    listReq.flush({
+      pageNumber: 1,
+      pageSize: 25,
+      totalItems: 1,
+      totalAmount: 30,
+      transactionCount: 1,
+      data: [],
+    });
 
     financeSvc.getSettlementById('set-1', { token: tempToken }).subscribe();
     const idReq = httpMock.expectOne((r) => r.url.endsWith('/Finance/settlements/set-1'));
     idReq.flush({ settlementId: 'set-1', requestId: 'req-uuid-1', items: [] });
 
     financeSvc.getSettlementByRequestId('req-uuid-1', { token: tempToken }).subscribe();
-    const byReq = httpMock.expectOne((r) => r.url.endsWith('/Finance/settlements/by-request/req-uuid-1'));
+    const byReq = httpMock.expectOne((r) =>
+      r.url.endsWith('/Finance/settlements/by-request/req-uuid-1'),
+    );
     byReq.flush({ settlementId: 'set-1', requestId: 'req-uuid-1', items: [] });
 
     // Cashier session remained untouched
@@ -225,16 +217,22 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
   it('rejects an expired temporary supervisor token without touching the cashier', () => {
     sessionStorage.setItem('auth_token', 'cashier-jwt-token');
     const error = jasmine.createSpy();
-    financeSvc.authenticateSupervisorForGate({
-      userName: 'SupervisorOne',
-      password: 'test-only',
-      gateType: GateType.Exit,
-      gateNumber: 2,
-    }).subscribe({ error });
+    financeSvc
+      .authenticateSupervisorForGate({
+        userName: 'SupervisorOne',
+        password: 'test-only',
+        gateType: GateType.Exit,
+        gateNumber: 2,
+      })
+      .subscribe({ error });
     const payload = btoa(JSON.stringify({ userId: 'sup-1', exp: 1, gateId: 'g1' }));
-    httpMock.expectOne((r) => r.url.endsWith('/auth/SuperVisorLogin')).flush({
-      token: `test.${payload}.sig`, roleName: 'Supervisor', permissions: [],
-    });
+    httpMock
+      .expectOne((r) => r.url.endsWith('/auth/SuperVisorLogin'))
+      .flush({
+        token: `test.${payload}.sig`,
+        roleName: 'Supervisor',
+        permissions: [],
+      });
     expect(error).toHaveBeenCalled();
     expect(authSvc.token).toBe('cashier-jwt-token');
   });
@@ -288,7 +286,10 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
     expect(freeForm.get('ClientRequestId')).toBe('req-free-1');
     expect(freeForm.get('PricingSchemaId')).toBe('free-schema-1');
     expect(freeForm.get('ExpectedBasePrice')).toBe('0');
-    freeReq.flush({ entryRequestId: 'er-1', status: 'Pending', entryStatus: 'InProgress' }, { status: 202, statusText: 'Accepted' });
+    freeReq.flush(
+      { entryRequestId: 'er-1', status: 'Pending', entryStatus: 'InProgress' },
+      { status: 202, statusText: 'Accepted' },
+    );
 
     // 2. Entrance Pricing with whole number and decimal amounts
     ticketsSvc
@@ -303,7 +304,10 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
 
     const wholeReq = httpMock.expectOne((r) => r.url.endsWith('/Ticket/AddTicketV2'));
     expect((wholeReq.request.body as FormData).get('ExpectedBasePrice')).toBe('10');
-    wholeReq.flush({ entryRequestId: 'er-whole', status: 'Pending', entryStatus: 'InProgress' }, { status: 202, statusText: 'Accepted' });
+    wholeReq.flush(
+      { entryRequestId: 'er-whole', status: 'Pending', entryStatus: 'InProgress' },
+      { status: 202, statusText: 'Accepted' },
+    );
 
     ticketsSvc
       .addTicketV2({
@@ -317,7 +321,10 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
 
     const fracReq = httpMock.expectOne((r) => r.url.endsWith('/Ticket/AddTicketV2'));
     expect((fracReq.request.body as FormData).get('ExpectedBasePrice')).toBe('10.25');
-    fracReq.flush({ entryRequestId: 'er-frac', status: 'Pending', entryStatus: 'InProgress' }, { status: 202, statusText: 'Accepted' });
+    fracReq.flush(
+      { entryRequestId: 'er-frac', status: 'Pending', entryStatus: 'InProgress' },
+      { status: 202, statusText: 'Accepted' },
+    );
 
     // 3. Exit Pricing omits PricingSchemaId and ExpectedBasePrice
     ticketsSvc
@@ -332,7 +339,10 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
     const exitForm = exitReq.request.body as FormData;
     expect(exitForm.get('PricingSchemaId')).toBeNull();
     expect(exitForm.get('ExpectedBasePrice')).toBeNull();
-    exitReq.flush({ entryRequestId: 'er-2', status: 'Pending', entryStatus: 'InProgress' }, { status: 202, statusText: 'Accepted' });
+    exitReq.flush(
+      { entryRequestId: 'er-2', status: 'Pending', entryStatus: 'InProgress' },
+      { status: 202, statusText: 'Accepted' },
+    );
   });
 
   it('CollectCashierV2 handles HTTP 204 and explicit zero, rejects negative/overprecision amounts, and VerifyBasePayment normalizes Archive receipts', () => {
@@ -372,15 +382,22 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
     expect(receipt.amount).toBe(30);
   });
 
-  it('requires 204 and rejects incomplete confirmation evidence',()=>{
+  it('requires 204 and rejects incomplete confirmation evidence', () => {
     const failure = jasmine.createSpy('unconfirmed');
-    ticketsSvc.collectCashierV2('target',25).subscribe({error:failure});
-    httpMock.expectOne(r=>r.url.endsWith('/CollectCashierV2')).flush({});
-    ticketsSvc.verifyBasePayment('target',25).subscribe({error:failure});
-    httpMock.expectOne(r=>r.url.endsWith('/VerifyBasePayment')).flush({
-      ticketId:'target',amount:25,source:'Ticket',cashierId:'user',gateId:'gate',pricingMode:'Exit',
-      paymentConfirmedAtUtc:'2026-12-15T07:00:00Z',
-    });
+    ticketsSvc.collectCashierV2('target', 25).subscribe({ error: failure });
+    httpMock.expectOne((r) => r.url.endsWith('/CollectCashierV2')).flush({});
+    ticketsSvc.verifyBasePayment('target', 25).subscribe({ error: failure });
+    httpMock
+      .expectOne((r) => r.url.endsWith('/VerifyBasePayment'))
+      .flush({
+        ticketId: 'target',
+        amount: 25,
+        source: 'Ticket',
+        cashierId: 'user',
+        gateId: 'gate',
+        pricingMode: 'Exit',
+        paymentConfirmedAtUtc: '2026-12-15T07:00:00Z',
+      });
     expect(failure).toHaveBeenCalledTimes(2);
   });
 });

@@ -114,7 +114,7 @@ function redirectSafely(
 export function getRoleDefaultRoute(auth: AuthService, role: string | null): string {
   switch (role) {
     case 'Admin':
-      return '/overview';
+      return auth.adminHome;
     case 'Supervisor': {
       if (auth.hasGateScope()) {
         const gateType = Number(auth.getGateData()?.gateType ?? 0);

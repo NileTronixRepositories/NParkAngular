@@ -1,0 +1,183 @@
+@if (access().length) {
+  <div class="dv2-shell">
+    <header class="page-header dv2-header">
+      <div class="dv2-header-inner">
+        <div class="dv2-header-identity">
+          <div class="header-icon-wrapper dv2-header-icon" aria-hidden="true">
+            <i
+              class="header-icon bi"
+              [class.bi-cash-coin]="finance"
+              [class.bi-speedometer2]="!finance"
+            ></i>
+          </div>
+          <div class="dv2-header-titles">
+            <div class="dv2-breadcrumb">
+              <span class="dv2-brand"><span class="dv2-brand-n">N</span>Park</span>
+              <span class="dv2-breadcrumb-sep">/</span>
+              @if (parent && parentLabel) {
+                <a class="dv2-breadcrumb-link" [routerLink]="router.parseUrl(parent)">{{
+                  l.t(parentLabel)
+                }}</a>
+                <span class="dv2-breadcrumb-sep">/</span>
+              }
+              <span>{{ l.t(finance ? 'reconciliation' : 'dashboard') }}</span>
+            </div>
+            <h1 class="page-title dv2-page-title">{{ l.t(section) }}</h1>
+          </div>
+        </div>
+
+        <div class="dv2-header-controls">
+          @if (auth.canViewDashboard) {
+            @let status = refresh.hub.state();
+            <small
+              role="status"
+              class="dv2-conn-pill"
+              [class.is-connected]="status === 'Connected'"
+              [class.is-disconnected]="status !== 'Connected'"
+            >
+              <span class="dv2-conn-dot" aria-hidden="true"></span>
+              <i class="bi bi-broadcast"></i>
+              <span>{{ l.t(status) }} {{ status !== 'Connected' ? l.t('stale') : '' }}</span>
+            </small>
+          }
+          @if (hasPeriod()) {
+            <select
+              class="form-select dv2-period-select"
+              [attr.aria-label]="l.t('period')"
+              [ngModel]="state().preset"
+              (ngModelChange)="choose($event)"
+            >
+              @for (p of periods; track p) {
+                <option [value]="p">{{ l.t(p) }}</option>
+              }
+            </select>
+          }
+          <button class="dv2-refresh-btn" type="button" (click)="reload()">
+            <i class="bi bi-arrow-clockwise"></i>
+            <span>{{ l.t('refresh') }}</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <nav class="dv2-nav" [attr.aria-label]="l.t('dashboard')">
+      <div class="dv2-tabs">
+        @for (s of sections; track s) {
+          @if (api.allowed(s)) {
+            <a
+              class="dv2-tab"
+              [class.is-active]="section === s"
+              [attr.aria-current]="section === s ? 'page' : null"
+              [routerLink]="routeFor(s)"
+              [queryParams]="carry(s)"
+              >{{ l.t(s) }}</a
+            >
+          }
+        }
+      </div>
+      <select
+        class="form-select form-select-sm dv2-explore-select"
+        [attr.aria-label]="l.t('records')"
+        [ngModel]="explorers.includes(section) ? section : ''"
+        (ngModelChange)="router.navigateByUrl(routeFor($event))"
+      >
+        <option value="" disabled>{{ l.t('explore') }}</option>
+        @for (s of explorers; track s) {
+          @if (api.allowed(s)) {
+            <option [value]="s">{{ l.t(s) }}</option>
+          }
+        }
+      </select>
+    </nav>
+
+    @if (fields().length || hasPeriod()) {
+      <details class="dv2-filters" [open]="state().q['period'] === 'custom'">
+        <summary class="dv2-filters-summary">
+          <span class="dv2-filters-title">
+            <i class="bi bi-funnel"></i>
+            <span>{{ l.t('filters') }}</span>
+          </span>
+          @let q = state().q;
+          @let start = q['from'] || q['fromUtc'];
+          @let end = q['to'] || q['toUtc'];
+          @if (start || end) {
+            <span class="dv2-filter-chip dv2-filter-chip--range">
+              <i class="bi bi-calendar3"></i>
+              <bdi
+                >{{ start || end }}
+                @if (start && end && start !== end) {
+                  — {{ end }}
+                }
+              </bdi>
+              <span class="dv2-tz-tag">{{ q['fromUtc'] ? 'UTC' : 'Africa/Cairo' }}</span>
+            </span>
+          }
+          @for (f of activeFilters(); track f.key) {
+            <span class="dv2-filter-chip text-wrap text-break"
+              >{{ l.t(f.key) }} · <bdi>{{ f.options ? l.t(q[f.key]) : q[f.key] }}</bdi></span
+            >
+          }
+          <i class="bi bi-chevron-down dv2-filters-chevron" aria-hidden="true"></i>
+        </summary>
+        <form class="dv2-filters-form row g-2" (ngSubmit)="apply()">
+          @for (field of fields(); track field.key) {
+            <label class="col-12 col-sm-6 col-lg-3 dv2-field"
+              ><span class="dv2-field-label">{{ l.t(field.key) }}</span>
+              @if (field.options) {
+                <select
+                  class="form-select form-select-sm dv2-input"
+                  [name]="field.key"
+                  [ngModel]="value(field.key)"
+                  (ngModelChange)="edit(field.key, $event)"
+                >
+                  <option value="">—</option>
+                  @for (opt of field.options; track opt) {
+                    <option [value]="opt">{{ l.t(opt) }}</option>
+                  }
+                </select>
+              } @else {
+                <input
+                  class="form-control form-control-sm dv2-input"
+                  [type]="field.type"
+                  [name]="field.key"
+                  [ngModel]="value(field.key)"
+                  (ngModelChange)="edit(field.key, $event ?? '')"
+                  maxlength="128"
+                />
+              }
+            </label>
+          }
+          <div class="d-flex gap-2 align-items-end col-auto dv2-filter-actions">
+            <button class="dv2-btn dv2-btn-primary">{{ l.t('apply') }}</button>
+            <button class="dv2-btn dv2-btn-outline" type="button" (click)="apply(true)">
+              {{ l.t('reset') }}
+            </button>
+          </div>
+        </form>
+      </details>
+    }
+
+    @if (!valid(state().q)) {
+      <p class="dv2-warning-banner" role="status">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <span>{{ l.t('invalidRange') }}</span>
+      </p>
+    }
+
+    @for (session of access(); track session) {
+      @for (s of panels(); track s) {
+        <np-panel
+          [section]="s"
+          [state]="state()"
+          [secondary]="s !== section"
+          (page)="navigate($event)"
+        />
+      }
+    }
+  </div>
+} @else {
+  <p role="alert" class="dv2-denied-banner">
+    <i class="bi bi-shield-lock-fill"></i>
+    <span>{{ l.t('403') }}</span>
+  </p>
+}

@@ -3075,7 +3075,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     const message =
       code && keys[code]
         ? this.t(keys[code])
-        : this.errorExtractor.extractErrorMessage(err, this.t('create_ticket_failed'));
+        : this.toast.getReasonMessage(code, this.errorExtractor.extractErrorMessage(err, this.t('create_ticket_failed')));
 
     this.currentIssuedQr = null;
     this.currentIssuedQrType = null;
@@ -3096,7 +3096,13 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
     if (err?.status !== 409) return;
     if (code === 'EntryPaidRequestPending') this.refreshBalance();
-    if (code === 'EntryPaidRequestPending' || code === 'EntryResourceReserved') {
+    if (
+      code === 'EntryPaidRequestPending' ||
+      code === 'EntryResourceReserved' ||
+      code === 'ParkingFull' ||
+      code === 'EntryCapacityBusy' ||
+      code === 'EntryCapacityUnavailable'
+    ) {
       const id = err.error?.entryRequestId ?? this.recoverableEntryRequestRef?.entryRequestId;
       if (typeof id === 'string' && id.trim()) {
         this.rememberEntry(id.trim());

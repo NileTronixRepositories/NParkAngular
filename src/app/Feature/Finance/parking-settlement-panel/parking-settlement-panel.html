@@ -211,7 +211,6 @@
             <option value="">{{ 'allCategories' | t }}</option>
             <option value="Base">{{ 'catBase' | t }}</option>
             <option value="Sanction">{{ 'catSanction' | t }}</option>
-            <option *ngIf="canReadMemberships" value="Membership">{{ 'catMembership' | t }}</option>
           </select>
         </div>
 
@@ -250,7 +249,7 @@
 
   <!-- ==================== TAB 1: EMPLOYEE OUTSTANDING BALANCES ==================== -->
   <section *ngIf="activeTab() === 'employees'" class="fin-section">
-    <div class="kpi-strip kpi-strip--4" *ngIf="employeesTotals() as totals">
+    <div class="kpi-strip kpi-strip--3" *ngIf="employeesTotals() as totals">
       <div class="kpi-cell kpi-cell--navy">
         <div class="kpi-cell__head">
           <span class="kpi-cell__label">{{ 'totalOutstanding' | t }}</span>
@@ -258,7 +257,7 @@
         </div>
         <div class="kpi-cell__value-row kpi-cell__value-row--split">
           <strong class="kpi-cell__value kpi-cell__value--navy num-isolate" dir="ltr">
-            {{ formatMoneyValue(totals.unsettledRevenue) }}
+            {{ formatMoneyValue(totals.unsettledAmount) }}
           </strong>
           <span class="quota-pill mono">{{ totals.transactionCount }} {{ 'txUnit' | t }}</span>
         </div>
@@ -290,18 +289,6 @@
         </div>
       </div>
 
-      <div class="kpi-cell kpi-cell--muted">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'visiblePageSubtotal' | t }}</span>
-          <span class="kpi-icon kpi-icon--green"><i class="fa-solid fa-table-cells"></i></span>
-        </div>
-        <div class="kpi-cell__value-row kpi-cell__value-row--split">
-          <strong class="kpi-cell__value num-isolate" dir="ltr">
-            {{ formatMoneyValue(employeesVisibleSubtotal()) }}
-          </strong>
-          <span class="quota-pill mono">{{ employees().length }} / {{ employeesTotalItems() ?? 0 }}</span>
-        </div>
-      </div>
     </div>
 
     <div class="card fin-card fin-table-card">
@@ -338,7 +325,6 @@
               <th>{{ 'colGate' | t }}</th>
               <th class="text-end">{{ 'colBase' | t }}</th>
               <th class="text-end">{{ 'colSanction' | t }}</th>
-              <th class="text-end">{{ 'colMembership' | t }}</th>
               <th class="text-end">{{ 'colTotal' | t }}</th>
               <th class="text-center">{{ 'colActions' | t }}</th>
             </tr>
@@ -365,10 +351,6 @@
                 {{ formatMoneyValue(emp.sanctionAmount) }}
                 <small class="text-muted d-block">({{ emp.sanctionCount }})</small>
               </td>
-              <td class="text-end mono num-isolate" dir="ltr">
-                {{ formatMoneyValue(emp.membershipAmount) }}
-                <small class="text-muted d-block">({{ emp.membershipCount }})</small>
-              </td>
               <td class="text-end">
                 <span class="amount-pill mono num-isolate" dir="ltr">
                   {{ formatMoneyValue(emp.totalAmount) }}
@@ -387,7 +369,7 @@
               </td>
             </tr>
             <tr *ngIf="employees().length === 0">
-              <td colspan="7">
+              <td colspan="6">
                 <div class="fin-empty-state">
                   <span class="fin-empty-icon"><i class="fa-regular fa-user"></i></span>
                   <span>{{ 'noEmployees' | t }}</span>
@@ -437,7 +419,7 @@
         </div>
         <div class="kpi-cell__value-row kpi-cell__value-row--split">
           <strong class="kpi-cell__value kpi-cell__value--navy num-isolate" dir="ltr">
-            {{ formatMoneyValue(totals.unsettledRevenue) }}
+            {{ formatMoneyValue(totals.unsettledAmount) }}
           </strong>
           <span class="quota-pill mono">{{ totals.transactionCount }} {{ 'txUnit' | t }}</span>
         </div>
@@ -446,7 +428,7 @@
       <div class="kpi-cell" [class.kpi-cell--active-batch]="selectedCount() > 0">
         <div class="kpi-cell__head">
           <span class="kpi-cell__label">
-            {{ 'visiblePageSubtotal' | t }}
+            {{ 'selectedCountLabel' | t }}
             <span class="text-emerald fw-bold" *ngIf="selectedEmployeeId() as selEmp">
               · {{ employeeLabel(selEmp) }}
             </span>
@@ -455,10 +437,10 @@
         </div>
         <div class="kpi-cell__value-row kpi-cell__value-row--split">
           <strong class="kpi-cell__value num-isolate" dir="ltr">
-            {{ formatMoneyValue(unsettledVisibleSubtotal()) }}
+            {{ selectedCount() }}
           </strong>
           <span class="quota-pill mono">
-            {{ 'selectedCountLabel' | t }}: {{ selectedCount() }} / {{ maxSelectionItems }}
+            / {{ maxSelectionItems }}
           </span>
         </div>
       </div>
@@ -600,8 +582,8 @@
                   <span *ngIf="row.ambiguous" class="fin-pill fin-pill--danger">
                     {{ 'badgeAmbiguous' | t }}
                   </span>
-                  <span *ngIf="row.legacyDate" class="fin-pill fin-pill--amber">
-                    {{ 'badgeLegacyDate' | t }}
+                  <span *ngIf="!row.paymentConfirmedAtUtc" class="fin-pill fin-pill--amber">
+                    {{ 'missingConfirmation' | t }}
                   </span>
                   <span *ngIf="row.category === 'Membership'" class="fin-pill fin-pill--indigo">
                     {{ 'badgeMembershipExcluded' | t }}
@@ -610,7 +592,7 @@
                     {{ 'badgeUnknownOwner' | t }}
                   </span>
                   <span
-                    *ngIf="!row.ambiguous && !row.legacyDate && row.category !== 'Membership' && row.employeeUserId && row.gateId"
+                    *ngIf="!row.ambiguous && row.paymentConfirmedAtUtc && row.category !== 'Membership' && row.employeeUserId && row.gateId"
                     class="clean-flag"
                   >
                     <i class="fa-solid fa-check"></i>

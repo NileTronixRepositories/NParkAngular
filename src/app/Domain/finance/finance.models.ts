@@ -1,3 +1,4 @@
+import type { DashboardMetadata, FinancialTotals, Pagination } from '../DashboardV2/contracts';
 export type FinanceUUID = string;
 export type FinanceDateOnly = string; // YYYY-MM-DD (Africa/Cairo)
 export type FinanceUtcIso = string; // ISO 8601 UTC with Z
@@ -53,18 +54,11 @@ export interface FinanceBreakdown {
   transactionCount: number;
 }
 
-export interface FinanceRevenue extends FinanceBreakdown {
-  confirmedRevenue: FinanceMoney;
-  settledRevenue: FinanceMoney;
-  unsettledRevenue: FinanceMoney;
-}
-
 export interface FinancePage<T> {
-  pageNumber: number;
-  pageSize: number;
-  totalItems: number;
-  totals: FinanceRevenue;
+  pagination: Pagination;
+  totals: FinancialTotals;
   data: T[];
+  metadata: DashboardMetadata;
 }
 
 export interface EmployeeBalance extends FinanceBreakdown {
@@ -76,7 +70,7 @@ export interface EmployeeBalance extends FinanceBreakdown {
 export interface FinancePaymentLine {
   category: PaymentCategory;
   sourceRecordId: FinanceUUID;
-  source: PaymentSourceRepresentation;
+  source: PaymentSourceRepresentation | null;
   referenceId: FinanceUUID;
   amount: FinanceMoney;
   employeeUserId: FinanceUUID | null;
@@ -244,7 +238,7 @@ export function isPaymentSelectableForParkingSettlement(
   selectedGateId?: string | null,
 ): boolean {
   if (!line || !isParkingCategory(line.category)) return false;
-  if (line.settled || line.ambiguous) return false;
+  if (line.settled || line.settlementId || line.ambiguous) return false;
   if (!line.employeeUserId || !line.gateId) return false;
   if (!line.sourceRecordId || !isPositiveMoney(line.amount)) return false;
 

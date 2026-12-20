@@ -16,6 +16,8 @@ export class DashboardHubService extends SessionHub {
   protected get url() {
     return environment.hubUrl;
   }
+  private readonly invalidated = new Subject<{eventId: string; occurredAtUtc: string; affectedSections: string[]}>();
+  readonly invalidated$ = this.invalidated.asObservable();
   private readonly balance = new Subject<void>();
   private readonly active = new Subject<void>();
   readonly gateBalanceChanged$ = this.balance.asObservable();
@@ -31,6 +33,9 @@ export class DashboardHubService extends SessionHub {
   readonly gateOperationStatusChanged$: Observable<GateOperationResponse> =
     this.gateOperationStatusChangedSubject.asObservable();
   protected register(on: (name: string, listener: (data: any) => void) => void): void {
+    on('DashboardInvalidated', data => {
+      if (Array.isArray(data?.affectedSections)) this.invalidated.next(data);
+    });
     on('GateBalanceChanged', () => this.balance.next());
     on('ActiveTicketsChanged', () => this.active.next());
     on('TicketAdded', (data: any) => {

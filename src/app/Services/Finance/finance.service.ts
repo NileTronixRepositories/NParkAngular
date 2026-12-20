@@ -1,3 +1,4 @@
+import type { BalanceRow, DashboardResponse, Money } from '../../Domain/DashboardV2/contracts';
 import {
   HttpBackend,
   HttpClient,
@@ -16,14 +17,12 @@ import {
   DEFAULT_FINANCE_PAGE_SIZE,
   EmployeeBalance,
   GateOutstandingBalance,
-  FinanceBreakdown,
   FinanceFilter,
   FinancePage,
   FinancePaymentFilter,
   FinancePaymentKey,
   FinancePaymentLine,
   FinancePricingMode,
-  FinanceRevenue,
   MAX_FINANCE_PAGE_SIZE,
   MAX_INT32,
   MAX_PARKING_SETTLEMENT_ITEMS,
@@ -116,34 +115,38 @@ export class FinanceService {
   // ==================== READ ENDPOINTS ====================
 
   getGateOutstandingBalance(
-    gateId: string, pageNumber = 1, employeeUserId?: string,
+    gateId: string,
+    pageNumber = 1,
+    employeeUserId?: string,
   ): Observable<GateOutstandingBalance> {
-    let params = new HttpParams().set('gateId', gateId).set('pageNumber', pageNumber).set('pageSize', 25);
+    let params = new HttpParams()
+      .set('gateId', gateId)
+      .set('pageNumber', pageNumber)
+      .set('pageSize', 25);
     if (employeeUserId) params = params.set('employeeUserId', employeeUserId);
     return this.requestGet<GateOutstandingBalance>(
-      `${this.financeBase}/gate-outstanding-balance`, params, { skipErrorToast: true },
-    ).pipe(map(balance => {
-      if (balance?.gateId?.toLowerCase() !== gateId.toLowerCase() ||
-          !Array.isArray(balance.employees) || !Array.isArray(balance.transactions?.data) ||
-          ![balance.totalOutstandingAmount, balance.totalPaymentCount, balance.reviewAmount,
-            balance.settlementEligibleAmount, balance.transactions.filteredOutstandingAmount,
-            balance.transactions.totalItems].every(Number.isFinite)) {
-        throw new Error('Invalid gate balance');
-      }
-      return balance;
-    }));
-  }
-
-  getPayments(
-    filter: FinancePaymentFilter = {},
-    options: FinanceRequestOptions = {},
-  ): Observable<FinancePage<FinancePaymentLine>> {
-    const validationErr = this.validateFilterError(filter);
-    if (validationErr) return throwError(() => validationErr);
-
-    const params = this.buildPaymentFilterParams(filter);
-    return this.requestGet<any>(`${this.financeBase}/payments`, params, options).pipe(
-      map((res) => this.normalizePage(res, (item) => this.normalizePaymentLine(item))),
+      `${this.financeBase}/gate-outstanding-balance`,
+      params,
+      { skipErrorToast: true },
+    ).pipe(
+      map((balance) => {
+        if (
+          balance?.gateId?.toLowerCase() !== gateId.toLowerCase() ||
+          !Array.isArray(balance.employees) ||
+          !Array.isArray(balance.transactions?.data) ||
+          ![
+            balance.totalOutstandingAmount,
+            balance.totalPaymentCount,
+            balance.reviewAmount,
+            balance.settlementEligibleAmount,
+            balance.transactions.filteredOutstandingAmount,
+            balance.transactions.totalItems,
+          ].every(Number.isFinite)
+        ) {
+          throw new Error('Invalid gate balance');
+        }
+        return balance;
+      }),
     );
   }
 
@@ -151,12 +154,26 @@ export class FinanceService {
     filter: FinancePaymentFilter = {},
     options: FinanceRequestOptions = {},
   ): Observable<FinancePage<FinancePaymentLine>> {
-    const validationErr = this.validateFilterError(filter);
-    if (validationErr) return throwError(() => validationErr);
-
-    const params = this.buildPaymentFilterParams(filter);
-    return this.requestGet<any>(`${this.financeBase}/unsettled`, params, options).pipe(
-      map((res) => this.normalizePage(res, (item) => this.normalizePaymentLine(item))),
+    return this.parkingPage<Money, FinancePaymentLine>(
+      'payments/explorer',
+      filter,
+      options,
+      (row) => ({
+        sourceRecordId: row.sourceRecordId,
+        category: row.category,
+        referenceId: row.referenceId,
+        source: row.source,
+        amount: row.amount,
+        employeeUserId: row.cashierId,
+        gateId: row.paymentGateId,
+        businessDate: row.businessDate,
+        paymentConfirmedAtUtc: row.confirmedAtUtc,
+        legacyDate: row.confirmedAtUtc == null,
+        pricingMode: row.pricingMode,
+        settled: row.settlementStatus !== 'Unsettled',
+        settlementId: row.settlementId,
+        ambiguous: row.ambiguous || row.unattributed || row.settlementStatus === 'Unresolved',
+      }),
     );
   }
 
@@ -164,12 +181,53 @@ export class FinanceService {
     filter: FinancePaymentFilter = {},
     options: FinanceRequestOptions = {},
   ): Observable<FinancePage<EmployeeBalance>> {
-    const validationErr = this.validateFilterError(filter);
-    if (validationErr) return throwError(() => validationErr);
+    return this.parkingPage<BalanceRow, EmployeeBalance>('balances', filter, options, (row) => ({
+      ...row,
+      employeeUserId: row.cashierId,
+      gateId: row.paymentGateId,
+    }));
+  }
 
-    const params = this.buildPaymentFilterParams(filter);
-    return this.requestGet<any>(`${this.financeBase}/employees`, params, options).pipe(
-      map((res) => this.normalizePage(res, (item) => this.normalizeEmployeeBalance(item))),
+  private parkingPage<T, R>(
+    path: 'payments/explorer' | 'balances',
+    filter: FinancePaymentFilter,
+    options: FinanceRequestOptions,
+    adapt: (row: T) => R,
+  ): Observable<FinancePage<R>> {
+    const error = this.validateFilterError(filter);
+    if (error) return throwError(() => error);
+    if (filter.category === 'Membership')
+      return throwError(() => new Error('Use membership collection'));
+    const { employeeUserId, gateId, category, ...page } = filter;
+    const dated = !!(page.from || page.to);
+    let params = this.buildBaseFilterParams(page).set('parkingOnly', true);
+    if (path === 'balances') params = params.set('view', dated ? 'Period' : 'Current');
+    if (dated || path === 'payments/explorer') params = params.set('settlementStatus', 'Unsettled');
+    if (employeeUserId) params = params.set('cashierId', employeeUserId);
+    if (gateId) params = params.set('paymentGateId', gateId);
+    if (category) params = params.set('paymentCategory', category);
+    return this.requestGet<DashboardResponse<T[]>>(
+      `${this.financeBase}/${path}`,
+      params,
+      options,
+    ).pipe(
+      map((response) => {
+        const { data, pagination, totals, metadata } = response;
+        if (
+          !pagination ||
+          !totals ||
+          !metadata ||
+          metadata.dataStatus === 'Unavailable' ||
+          (gateId &&
+            (metadata.accessScope !== 'Gate' ||
+              metadata.scopeGateId?.toLowerCase() !== gateId.toLowerCase())) ||
+          !Array.isArray(data) ||
+          !Number.isFinite(pagination.totalItems) ||
+          !Number.isFinite(totals.unsettledAmount)
+        )
+          throw new Error('Invalid parking collection response');
+        return { data: data.map(adapt), pagination, totals, metadata };
+      }),
     );
   }
 
@@ -192,11 +250,9 @@ export class FinanceService {
     }
 
     const body: ParkingSettlementSelection = { employeeUserId, items };
-    return this.requestPost<any>(
-      `${this.financeBase}/settlements/preview`,
-      body,
-      options,
-    ).pipe(map((res) => this.normalizePreview(res)));
+    return this.requestPost<any>(`${this.financeBase}/settlements/preview`, body, options).pipe(
+      map((res) => this.normalizePreview(res)),
+    );
   }
 
   confirmSettlement(
@@ -374,14 +430,6 @@ export class FinanceService {
     return params;
   }
 
-  private buildPaymentFilterParams(filter: FinancePaymentFilter): HttpParams {
-    let params = this.buildBaseFilterParams(filter);
-    if (filter.category) {
-      params = params.set('category', filter.category);
-    }
-    return params;
-  }
-
   private deduplicateParkingKeys(keys: FinancePaymentKey[]): FinancePaymentKey[] {
     const seen = new Set<string>();
     const result: FinancePaymentKey[] = [];
@@ -398,47 +446,6 @@ export class FinanceService {
   }
 
   // ==================== DTO NORMALIZERS ====================
-
-  private normalizePage<T>(raw: any, mapItem: (item: any) => T): FinancePage<T> {
-    const rows = this.arr(raw, 'data', 'Data');
-    return {
-      pageNumber: this.num(raw, 'pageNumber', 'PageNumber') || 1,
-      pageSize: this.num(raw, 'pageSize', 'PageSize') || DEFAULT_FINANCE_PAGE_SIZE,
-      totalItems: this.num(raw, 'totalItems', 'TotalItems'),
-      totals: this.normalizeRevenue(raw?.totals ?? raw?.Totals ?? {}),
-      data: rows.map(mapItem),
-    };
-  }
-
-  private normalizeBreakdown(raw: any): FinanceBreakdown {
-    return {
-      baseCount: this.num(raw, 'baseCount', 'BaseCount'),
-      baseAmount: this.num(raw, 'baseAmount', 'BaseAmount'),
-      sanctionCount: this.num(raw, 'sanctionCount', 'SanctionCount'),
-      sanctionAmount: this.num(raw, 'sanctionAmount', 'SanctionAmount'),
-      membershipCount: this.num(raw, 'membershipCount', 'MembershipCount'),
-      membershipAmount: this.num(raw, 'membershipAmount', 'MembershipAmount'),
-      transactionCount: this.num(raw, 'transactionCount', 'TransactionCount'),
-    };
-  }
-
-  private normalizeRevenue(raw: any): FinanceRevenue {
-    return {
-      ...this.normalizeBreakdown(raw),
-      confirmedRevenue: this.num(raw, 'confirmedRevenue', 'ConfirmedRevenue'),
-      settledRevenue: this.num(raw, 'settledRevenue', 'SettledRevenue'),
-      unsettledRevenue: this.num(raw, 'unsettledRevenue', 'UnsettledRevenue'),
-    };
-  }
-
-  private normalizeEmployeeBalance(raw: any): EmployeeBalance {
-    return {
-      ...this.normalizeBreakdown(raw),
-      employeeUserId: this.nullableStr(raw, 'employeeUserId', 'EmployeeUserId'),
-      gateId: this.nullableStr(raw, 'gateId', 'GateId'),
-      totalAmount: this.num(raw, 'totalAmount', 'TotalAmount'),
-    };
-  }
 
   private normalizePaymentLine(raw: any): FinancePaymentLine {
     return {
@@ -464,7 +471,8 @@ export class FinanceService {
   }
 
   private normalizePaymentKey(raw: any): FinancePaymentKey {
-    const category = this.normalizeParkingCategory(this.pick(raw, 'category', 'Category')) ?? 'Base';
+    const category =
+      this.normalizeParkingCategory(this.pick(raw, 'category', 'Category')) ?? 'Base';
     return {
       category,
       sourceRecordId: this.str(raw, 'sourceRecordId', 'SourceRecordId'),
@@ -489,7 +497,8 @@ export class FinanceService {
   }
 
   private normalizeSettlementItem(raw: any): ParkingSettlementItem {
-    const category = this.normalizeParkingCategory(this.pick(raw, 'category', 'Category')) ?? 'Base';
+    const category =
+      this.normalizeParkingCategory(this.pick(raw, 'category', 'Category')) ?? 'Base';
     return {
       category,
       sourceRecordId: this.str(raw, 'sourceRecordId', 'SourceRecordId'),
@@ -532,14 +541,18 @@ export class FinanceService {
   }
 
   private normalizeCategory(raw: unknown): PaymentCategory {
-    const val = String(raw ?? '').trim().toLowerCase();
+    const val = String(raw ?? '')
+      .trim()
+      .toLowerCase();
     if (val === 'sanction' || val === '2') return 'Sanction';
     if (val === 'membership' || val === '3') return 'Membership';
     return 'Base';
   }
 
   private normalizeParkingCategory(raw: unknown): ParkingPaymentCategory | null {
-    const val = String(raw ?? '').trim().toLowerCase();
+    const val = String(raw ?? '')
+      .trim()
+      .toLowerCase();
     if (val === 'base' || val === '1') return 'Base';
     if (val === 'sanction' || val === '2') return 'Sanction';
     return null;
@@ -554,7 +567,9 @@ export class FinanceService {
   }
 
   private normalizePaymentSource(raw: unknown): PaymentSourceRepresentation {
-    const val = String(raw ?? '').trim().toLowerCase();
+    const val = String(raw ?? '')
+      .trim()
+      .toLowerCase();
     if (val === 'pendingentry' || val === 'pendingentrypayment') return 'PendingEntry';
     if (val === 'archive' || val === 'ticketarchive') return 'Archive';
     if (val === 'sanction' || val === 'ticketexceedtransaction') return 'Sanction';
@@ -563,7 +578,9 @@ export class FinanceService {
   }
 
   private normalizeSettlementItemSource(raw: unknown): SettlementItemSource {
-    const val = String(raw ?? '').trim().toLowerCase();
+    const val = String(raw ?? '')
+      .trim()
+      .toLowerCase();
     if (val === 'pendingentrypayment' || val === 'pendingentry') return 'PendingEntryPayment';
     if (val === 'ticketarchive' || val === 'archive') return 'TicketArchive';
     if (val === 'ticketexceedtransaction' || val === 'sanction') return 'TicketExceedTransaction';

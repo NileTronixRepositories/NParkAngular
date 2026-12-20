@@ -12,7 +12,6 @@ import { environment } from '../../Shared/environment/environment';
 import {
   EmployeeBalance,
   FinancePaymentLine,
-  FinanceRevenue,
   MAX_PARKING_SETTLEMENT_ITEMS,
   ParkingSettlementPreview,
   ParkingSettlementReceipt,
@@ -41,10 +40,10 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     getGateId: jasmine.Spy;
   };
 
-  const zeroRevenue: FinanceRevenue = {
+  const zeroRevenue = {
     confirmedRevenue: 0,
-    settledRevenue: 0,
-    unsettledRevenue: 0,
+    settledAmount: 0,
+    unsettledAmount: 0,
     baseAmount: 0,
     sanctionAmount: 0,
     membershipAmount: 0,
@@ -53,6 +52,34 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     sanctionCount: 0,
     membershipCount: 0,
   };
+
+  function parkingPage(
+    rows: (EmployeeBalance | FinancePaymentLine)[],
+    pageNumber: number,
+    pageSize: number,
+    totalItems: number,
+  ) {
+    return {
+      data: rows.map(explorerRow),
+      pagination: { pageNumber, pageSize, totalItems },
+      metadata: { dataStatus: 'Complete', accessScope: 'Gate', scopeGateId: gateId },
+      totals: zeroRevenue,
+    };
+  }
+
+  function explorerRow(row: EmployeeBalance | FinancePaymentLine) {
+    return {
+      ...row,
+      cashierId: row.employeeUserId,
+      paymentGateId: row.gateId,
+      ...('settled' in row
+        ? {
+            settlementStatus: row.settled ? 'Settled' : 'Unsettled',
+            confirmedAtUtc: row.paymentConfirmedAtUtc,
+          }
+        : {}),
+    };
+  }
 
   function makeLine(overrides: Partial<FinancePaymentLine>): FinancePaymentLine {
     return {
@@ -103,16 +130,10 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
   }
 
   function flushInitialEmployees(rows: EmployeeBalance[] = []): void {
-    const req = httpMock.expectOne((r) => r.url === `${baseUrl}/employees`);
+    const req = httpMock.expectOne((r) => r.url === `${baseUrl}/balances`);
     expect(req.request.params.has('from')).toBeFalse();
     expect(req.request.params.has('to')).toBeFalse();
-    req.flush({
-      data: rows,
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: rows.length,
-      totals: zeroRevenue,
-    });
+    req.flush(parkingPage(rows, 1, 25, rows.length));
   }
 
   beforeEach(() => {
@@ -130,7 +151,9 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       userName: 'supervisor-a',
       role: 'Supervisor',
       isSupervisor: true,
-      hasPermission: jasmine.createSpy('hasPermission').and.callFake((p: string) => p === 'CollectTickets'),
+      hasPermission: jasmine
+        .createSpy('hasPermission')
+        .and.callFake((p: string) => p === 'CollectTickets'),
       getGateId: jasmine.createSpy('getGateId').and.returnValue(gateId),
     };
 
@@ -271,30 +294,22 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     flushInitialEmployees();
 
     component.switchTab('unsettled');
-    const page1Req = httpMock.expectOne((r) => r.url === `${baseUrl}/unsettled` && r.params.get('pageNumber') === '1');
+    const page1Req = httpMock.expectOne(
+      (r) => r.url === `${baseUrl}/payments/explorer` && r.params.get('pageNumber') === '1',
+    );
     const page1Row = makeLine({ sourceRecordId: '10000000-0000-0000-0000-000000000001' });
-    page1Req.flush({
-      data: [page1Row],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 30,
-      totals: zeroRevenue,
-    });
+    page1Req.flush(parkingPage([page1Row], 1, 25, 30));
 
     component.toggleRowSelection(page1Row);
     expect(component.selectedCount()).toBe(1);
 
     // Navigate to page 2
     component.onUnsettledPageChange(2);
-    const page2Req = httpMock.expectOne((r) => r.url === `${baseUrl}/unsettled` && r.params.get('pageNumber') === '2');
+    const page2Req = httpMock.expectOne(
+      (r) => r.url === `${baseUrl}/payments/explorer` && r.params.get('pageNumber') === '2',
+    );
     const page2Row = makeLine({ sourceRecordId: '10000000-0000-0000-0000-000000000002' });
-    page2Req.flush({
-      data: [page2Row],
-      pageNumber: 2,
-      pageSize: 25,
-      totalItems: 30,
-      totals: zeroRevenue,
-    });
+    page2Req.flush(parkingPage([page2Row], 2, 25, 30));
 
     component.toggleRowSelection(page2Row);
     expect(component.selectedCount()).toBe(2);
@@ -304,9 +319,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     // Fill up to 100 items and verify 101st is blocked
     for (let i = 3; i <= MAX_PARKING_SETTLEMENT_ITEMS + 2; i++) {
       const hex = i.toString().padStart(12, '0');
-      component.toggleRowSelection(
-        makeLine({ sourceRecordId: `10000000-0000-0000-0000-${hex}` }),
-      );
+      component.toggleRowSelection(makeLine({ sourceRecordId: `10000000-0000-0000-0000-${hex}` }));
     }
 
     expect(component.selectedCount()).toBe(MAX_PARKING_SETTLEMENT_ITEMS);
@@ -342,7 +355,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 70,
       transactionCount: 2,
-      items: [rowA,rowB],
+      items: [rowA, rowB],
       unavailable: [],
       alreadySettled: [],
     };
@@ -390,7 +403,10 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
 
     // Simulate another supervisor settling concurrently -> 409 Finance.AlreadySettled
     confirmReq.flush(
-      { code: 'Finance.AlreadySettled', description: 'One or more selected items were already settled.' },
+      {
+        code: 'Finance.AlreadySettled',
+        description: 'One or more selected items were already settled.',
+      },
       { status: 409, statusText: 'Conflict' },
     );
 
@@ -401,20 +417,10 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     expect(recoverySvc.getPendingSettlementsForScope({ actorId: supA, gateId }).length).toBe(0);
 
     // Authoritative refresh triggered for employees & unsettled
-    httpMock.expectOne((r) => r.url === `${baseUrl}/employees`).flush({
-      data: [],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 0,
-      totals: zeroRevenue,
-    });
-    httpMock.expectOne((r) => r.url === `${baseUrl}/unsettled`).flush({
-      data: [],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 0,
-      totals: zeroRevenue,
-    });
+    httpMock.expectOne((r) => r.url === `${baseUrl}/balances`).flush(parkingPage([], 1, 25, 0));
+    httpMock
+      .expectOne((r) => r.url === `${baseUrl}/payments/explorer`)
+      .flush(parkingPage([], 1, 25, 0));
   });
 
   it('persists exact request before dispatch, freezes on network interruption, survives reload, treats by-request 404 as non-final, and replays exact original UUID excluding newly arrived payments', () => {
@@ -440,7 +446,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 55,
       transactionCount: 2,
-      items: [rowA,rowB],
+      items: [rowA, rowB],
       unavailable: [],
       alreadySettled: [],
     });
@@ -518,28 +524,20 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     expect(recoverySvc.getPendingSettlementsForScope({ actorId: supA, gateId }).length).toBe(0);
 
     // Flush post-confirmation refreshes (employees, unsettled, history)
-    httpMock.expectOne((r) => r.url === `${baseUrl}/employees`).flush({
-      data: [],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 0,
-      totals: zeroRevenue,
-    });
-    httpMock.expectOne((r) => r.url === `${baseUrl}/unsettled`).flush({
-      data: [],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 0,
-      totals: zeroRevenue,
-    });
-    httpMock.expectOne((r) => r.url === `${baseUrl}/settlements`).flush({
-      data: [],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 0,
-      totalAmount: 0,
-      transactionCount: 0,
-    });
+    httpMock.expectOne((r) => r.url === `${baseUrl}/balances`).flush(parkingPage([], 1, 25, 0));
+    httpMock
+      .expectOne((r) => r.url === `${baseUrl}/payments/explorer`)
+      .flush(parkingPage([], 1, 25, 0));
+    httpMock
+      .expectOne((r) => r.url === `${baseUrl}/settlements`)
+      .flush({
+        data: [],
+        pageNumber: 1,
+        pageSize: 25,
+        totalItems: 0,
+        totalAmount: 0,
+        transactionCount: 0,
+      });
   });
 
   it('freezes for investigation on Finance.RequestConflict and blocks automatic replay', () => {
@@ -564,7 +562,10 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     component.confirmSettlement();
     const req = httpMock.expectOne(`${baseUrl}/settlements`);
     req.flush(
-      { code: 'Finance.RequestConflict', description: 'RequestId was already used with a different payload.' },
+      {
+        code: 'Finance.RequestConflict',
+        description: 'RequestId was already used with a different payload.',
+      },
       { status: 409, statusText: 'Conflict' },
     );
 
@@ -669,8 +670,8 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     // Unsettled payments auto-loaded for preferred employee emp1 with pageSize=100
     const unsettledReq = httpMock.expectOne(
       (r) =>
-        r.url === `${baseUrl}/unsettled` &&
-        r.params.get('employeeUserId') === emp1 &&
+        r.url === `${baseUrl}/payments/explorer` &&
+        r.params.get('cashierId') === emp1 &&
         r.params.get('pageSize') === String(MAX_PARKING_SETTLEMENT_ITEMS),
     );
     const row1 = makeLine({
@@ -678,13 +679,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       employeeUserId: emp1,
       amount: 20,
     });
-    unsettledReq.flush({
-      data: [row1],
-      pageNumber: 1,
-      pageSize: MAX_PARKING_SETTLEMENT_ITEMS,
-      totalItems: 1,
-      totals: zeroRevenue,
-    });
+    unsettledReq.flush(parkingPage([row1], 1, MAX_PARKING_SETTLEMENT_ITEMS, 1));
 
     // Auto-selected and auto-previewed
     expect(component.selectedCount()).toBe(1);
@@ -720,13 +715,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     );
 
     // Post-confirm refreshes employees only (no history call in gateQuickMode)
-    httpMock.expectOne((r) => r.url === `${baseUrl}/employees`).flush({
-      data: [],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 0,
-      totals: zeroRevenue,
-    });
+    httpMock.expectOne((r) => r.url === `${baseUrl}/balances`).flush(parkingPage([], 1, 25, 0));
 
     fixture.detectChanges();
     expect(component.isQuickReceiptView()).toBeTrue();
@@ -777,14 +766,8 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     });
 
     httpMock
-      .expectOne((r) => r.url === `${baseUrl}/unsettled`)
-      .flush({
-        data: [row1, row2],
-        pageNumber: 1,
-        pageSize: MAX_PARKING_SETTLEMENT_ITEMS,
-        totalItems: 2,
-        totals: zeroRevenue,
-      });
+      .expectOne((r) => r.url === `${baseUrl}/payments/explorer`)
+      .flush(parkingPage([row1, row2], 1, MAX_PARKING_SETTLEMENT_ITEMS, 2));
 
     httpMock.expectOne(`${baseUrl}/settlements/preview`).flush({
       employeeUserId: emp1,
@@ -792,7 +775,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       eligible: true,
       totalAmount: 130,
       transactionCount: 2,
-      items: [row1,row2],
+      items: [row1, row2],
       unavailable: [],
       alreadySettled: [],
     });
@@ -808,13 +791,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     confirmReq.flush(receipt);
 
     // Post-confirm refreshes employees
-    httpMock.expectOne((r) => r.url === `${baseUrl}/employees`).flush({
-      data: [],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 0,
-      totals: zeroRevenue,
-    });
+    httpMock.expectOne((r) => r.url === `${baseUrl}/balances`).flush(parkingPage([], 1, 25, 0));
 
     // Thermal print job sent automatically to local print service
     expect(component.receiptPrintState()).toBe('printing');
@@ -860,14 +837,8 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       amount: 25,
     });
     httpMock
-      .expectOne((r) => r.url === `${baseUrl}/unsettled`)
-      .flush({
-        data: [row1],
-        pageNumber: 1,
-        pageSize: MAX_PARKING_SETTLEMENT_ITEMS,
-        totalItems: 1,
-        totals: zeroRevenue,
-      });
+      .expectOne((r) => r.url === `${baseUrl}/payments/explorer`)
+      .flush(parkingPage([row1], 1, MAX_PARKING_SETTLEMENT_ITEMS, 1));
 
     httpMock.expectOne(`${baseUrl}/settlements/preview`).flush({
       employeeUserId: emp1,
@@ -890,13 +861,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
       ]),
     );
 
-    httpMock.expectOne((r) => r.url === `${baseUrl}/employees`).flush({
-      data: [],
-      pageNumber: 1,
-      pageSize: 25,
-      totalItems: 0,
-      totals: zeroRevenue,
-    });
+    httpMock.expectOne((r) => r.url === `${baseUrl}/balances`).flush(parkingPage([], 1, 25, 0));
 
     httpMock.expectNone(`${environment.printBaseUrl}/Print/html`);
     expect(component.isQuickReceiptView()).toBeTrue();
@@ -916,9 +881,7 @@ describe('Finance V2 — Parking Settlement Preview, Confirmation & Recovery (WP
     ]);
 
     component.openHistoryDetails(histReceipt.settlementId);
-    httpMock
-      .expectOne(`${baseUrl}/settlements/${histReceipt.settlementId}`)
-      .flush(histReceipt);
+    httpMock.expectOne(`${baseUrl}/settlements/${histReceipt.settlementId}`).flush(histReceipt);
 
     // History detail view must NOT auto-print
     httpMock.expectNone(`${environment.printBaseUrl}/Print/html`);

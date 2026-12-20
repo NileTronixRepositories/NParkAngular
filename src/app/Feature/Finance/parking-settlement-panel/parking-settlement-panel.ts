@@ -1,3 +1,4 @@
+import type { FinancialTotals } from '../../../Domain/DashboardV2/contracts';
 import { CommonModule } from '@angular/common';
 import {
   Component,
@@ -21,7 +22,6 @@ import {
   FinanceOperationState,
   FinancePaymentKey,
   FinancePaymentLine,
-  FinanceRevenue,
   MAX_PARKING_SETTLEMENT_ITEMS,
   ParkingSettlementConfirmation,
   ParkingSettlementPreview,
@@ -114,30 +114,23 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   employeesLoading = signal(false);
   employeesError = signal<string | null>(null);
   employees = signal<EmployeeBalance[]>([]);
-  employeesTotals = signal<FinanceRevenue | null>(null);
+  employeesTotals = signal<FinancialTotals | null>(null);
   employeesPage = signal(1);
   employeesPageSize = signal(25);
   employeesTotalItems = signal<number | null>(null);
   employeesTotalPages = computed(() =>
     Math.max(1, Math.ceil((this.employeesTotalItems() ?? 0) / this.employeesPageSize())),
   );
-  employeesVisibleSubtotal = computed(() =>
-    sumMoneyAmounts(this.employees().map((e) => e.totalAmount)),
-  );
-
   // ==================== UNSETTLED PAYMENTS TAB ====================
   unsettledLoading = signal(false);
   unsettledError = signal<string | null>(null);
   unsettledRows = signal<FinancePaymentLine[]>([]);
-  unsettledTotals = signal<FinanceRevenue | null>(null);
+  unsettledTotals = signal<FinancialTotals | null>(null);
   unsettledPage = signal(1);
   unsettledPageSize = signal(25);
   unsettledTotalItems = signal<number | null>(null);
   unsettledTotalPages = computed(() =>
     Math.max(1, Math.ceil((this.unsettledTotalItems() ?? 0) / this.unsettledPageSize())),
-  );
-  unsettledVisibleSubtotal = computed(() =>
-    sumMoneyAmounts(this.unsettledRows().map((r) => r.amount)),
   );
 
   // Filters (default to ALL outstanding dates per WP G)
@@ -252,7 +245,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     if (this.supervisorToken) {
       return String(this.gateId ?? '').trim();
     }
-    return String(this.gateId ?? this.auth.getGateId() ?? '').trim();
+    return String(this.auth.getGateId() ?? '').trim();
   }
 
   get canSubmitParkingSettlement(): boolean {
@@ -338,14 +331,8 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['supervisorToken'] || changes['supervisorUserId'] || changes['gateId']) {
-      if (
-        !changes['supervisorToken']?.firstChange ||
-        !changes['supervisorUserId']?.firstChange ||
-        !changes['gateId']?.firstChange
-      ) {
-        this.onScopeChanged();
-      }
+    if (['supervisorToken','supervisorUserId','gateId'].some(key => changes[key] && !changes[key].firstChange)) {
+      this.onScopeChanged();
     }
   }
 
@@ -367,6 +354,15 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   private onScopeChanged(): void {
     this.activeContextVersion += 1;
     this.cancelInFlightReads();
+    this.employees.set([]);
+    this.employeesTotals.set(null);
+    this.employeesTotalItems.set(null);
+    this.unsettledRows.set([]);
+    this.unsettledTotals.set(null);
+    this.unsettledTotalItems.set(null);
+    this.historyRows.set([]);
+    this.historyTotalAmount.set(null);
+    this.historyTotalItems.set(null);
     this.clearSelectionAndPreview();
     this.confirmedReceipt.set(null);
     this.showReceiptModal.set(false);
@@ -475,7 +471,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           if (ctxVer !== this.activeContextVersion) return;
           this.employees.set(page.data);
           this.employeesTotals.set(page.totals);
-          this.employeesTotalItems.set(page.totalItems);
+          this.employeesTotalItems.set(page.pagination.totalItems);
           if (this.gateQuickMode) {
             this.syncQuickModeEmployeeSelection(page.data);
           }
@@ -562,7 +558,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           if (ctxVer !== this.activeContextVersion) return;
           this.unsettledRows.set(page.data);
           this.unsettledTotals.set(page.totals);
-          this.unsettledTotalItems.set(page.totalItems);
+          this.unsettledTotalItems.set(page.pagination.totalItems);
           if (this.gateQuickMode && this.quickAutoSelectPending) {
             this.quickAutoSelectPending = false;
             if (!this.isSelectionFrozen && !this.pendingRecovery() && page.data.length > 0) {
@@ -1506,7 +1502,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     return this.t('catMembership');
   }
 
-  sourceLabel(source: string): string {
+  sourceLabel(source: string | null): string {
     switch (source) {
       case 'PendingEntry':
       case 'PendingEntryPayment':
@@ -1522,7 +1518,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
       case 'Membership':
         return this.t('srcMembership');
       default:
-        return source;
+        return source ?? this.t('unavailableValue');
     }
   }
 
