@@ -49,7 +49,7 @@
   </div>
 
   <!-- ==========================
-       Section A — Unified NPark Dark Navy Page Header & Toolbar
+       Section A — Clean Dark Navy Header & Toolbar
        ========================== -->
   <header class="overview-header command-header">
     <div class="command-header__identity">
@@ -59,19 +59,15 @@
       <div class="command-header__titles">
         <div class="command-title-row">
           <h1 class="command-title">{{ 'commandCenterTitle' | t }}</h1>
-          <span class="command-breadcrumb" aria-label="Breadcrumb">
-            <span class="breadcrumb-brand" dir="ltr">
-              <span class="brand-n">N</span><span>Park</span>
-            </span>
-            <span class="breadcrumb-sep" aria-hidden="true">/</span>
-            <span class="breadcrumb-current">{{ 'overview' | t }}</span>
+          <span class="live-header-pill">
+            <span class="live-dot live-dot--header" aria-hidden="true"></span>
+            {{ 'liveStatus' | t }}
           </span>
           <span class="refresh-pill" *ngIf="refreshing()">
             <span class="refresh-spinner" aria-hidden="true"></span>
             {{ 'refreshing' | t }}
           </span>
         </div>
-        <p class="command-subtitle">{{ 'commandCenterSubtitle' | t }}</p>
       </div>
     </div>
 
@@ -223,17 +219,11 @@
       </div>
     </div>
 
-    <div class="skeleton-ops-grid">
-      <div class="skeleton-panel" *ngFor="let item of [1, 2, 3]">
+    <div class="skeleton-core-grid">
+      <div class="skeleton-panel" *ngFor="let item of [1, 2]">
         <div class="skeleton-line skeleton-line--md"></div>
         <div class="skeleton-block"></div>
       </div>
-    </div>
-
-    <div class="skeleton-panel skeleton-panel--wide">
-      <div class="skeleton-line skeleton-line--md"></div>
-      <div class="skeleton-line skeleton-line--full"></div>
-      <div class="skeleton-line skeleton-line--full"></div>
     </div>
   </div>
 
@@ -255,266 +245,208 @@
   </div>
 
   <!-- ==========================
-       Dashboard Command Center Body
+       Simplified Dashboard Body
        ========================== -->
   <div *ngIf="dashboard() && !errorMessage()" class="command-body">
-    <!-- Section B — Primary KPI Strip (4 Columns) -->
-    <section class="overview-kpi-section kpi-grid" aria-label="Primary KPIs">
+    <!-- Section B — 4 Clear Summary Cards (Answer the 4 key questions in 5 seconds) -->
+    <section class="overview-kpi-section summary-grid" aria-label="Primary Summary">
       <!-- 1. Total Revenue -->
-      <app-overview-kpi-card
-        [label]="'totalRevenue' | t"
-        [value]="formatCurrency(totalRevenue())"
-        [unit]="'egp' | t"
-        icon="fa-solid fa-money-bill-wave"
-        tone="navy"
-      >
-        <span class="meta-chip meta-chip--success">
-          <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
-          {{ 'collected' | t }}:
-          <strong dir="ltr">{{ formatCurrency(collectedRevenue()) }}</strong>
-        </span>
-        <span class="meta-chip meta-chip--warning">
-          <i class="fa-solid fa-clock" aria-hidden="true"></i>
-          {{ 'pending' | t }}:
-          <strong dir="ltr">{{ formatCurrency(pendingRevenue()) }}</strong>
-        </span>
-      </app-overview-kpi-card>
-
-      <!-- 2. Occupancy Rate -->
-      <app-overview-kpi-card
-        class="occupancy-card"
-        [label]="'occupancy' | t"
-        [value]="(occupancyPercentage() | number: '1.0-1') + '%'"
-        icon="fa-solid fa-car"
-        [tone]="occupancyTone()"
-        [clickable]="true"
-        (cardClick)="showOccupancyDetails()"
-      >
-        <span class="meta-chip">
-          <i class="fa-solid fa-circle-arrow-down" aria-hidden="true"></i>
-          {{ 'inside' | t }}: <strong dir="ltr">{{ currentVehiclesInside() }}</strong>
-        </span>
-        <span class="meta-chip">
-          <i class="fa-regular fa-square-check" aria-hidden="true"></i>
-          {{ 'free' | t }}: <strong dir="ltr">{{ estimatedFreeSlots() }}</strong>
-        </span>
-      </app-overview-kpi-card>
-
-      <!-- 3. Issued Tickets / Ticket Flow -->
-      <app-overview-kpi-card
-        class="tickets-today-card"
-        [label]="'ticketsToday' | t"
-        [value]="ticketFlowCount()"
-        icon="fa-solid fa-ticket"
-        tone="blue"
-      >
-        <button
-          type="button"
-          class="meta-chip meta-chip--interactive"
-          (click)="showTicketsTodayDetails('entry')"
-        >
-          <i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i>
-          {{ 'ticketEnterToday' | t }}: <strong dir="ltr">{{ ticketEnterToday() }}</strong>
-        </button>
-
-        <span class="meta-chip">
-          <i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>
-          {{ 'ticketEnterNotTodayButNotExitYet' | t }}:
-          <strong dir="ltr">{{ ticketEnterNotTodayButNotExitYet() }}</strong>
-        </span>
-
-        <button
-          type="button"
-          class="meta-chip meta-chip--interactive"
-          (click)="showTicketsTodayDetails('exit')"
-        >
-          <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
-          {{ 'exitTicketsCount' | t }}: <strong dir="ltr">{{ exitTicketsCount() }}</strong>
-        </button>
-      </app-overview-kpi-card>
-
-      <!-- 4. Active Subscriptions -->
-      <app-overview-kpi-card
-        class="membership-card"
-        [label]="'memberships' | t"
-        [value]="activeSubscriptionCount()"
-        [unit]="'/ ' + subscriptionCount()"
-        icon="fa-solid fa-id-badge"
-        tone="amber"
-      >
-        <button
-          type="button"
-          class="meta-chip meta-chip--success meta-chip--interactive"
-          (click)="openMembershipModal('active')"
-        >
-          {{ 'active' | t }}: <strong dir="ltr">{{ activeSubscriptionCount() }}</strong>
-        </button>
-
-        <button
-          type="button"
-          class="meta-chip meta-chip--interactive"
-          (click)="openMembershipModal('inactive')"
-        >
-          {{ 'inactive' | t }}: <strong dir="ltr">{{ inactiveSubscriptionCount() }}</strong>
-        </button>
-
-        <button
-          *ngIf="membershipsExpiringNext7Days() > 0"
-          type="button"
-          class="meta-chip meta-chip--warning meta-chip--interactive"
-          (click)="openMembershipModal('expiring')"
-        >
-          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-          {{ 'expiringNext7Days' | t }}:
-          <strong dir="ltr">{{ membershipsExpiringNext7Days() }}</strong>
-        </button>
-      </app-overview-kpi-card>
-    </section>
-
-    <!-- Section C — Core Operations Grid (3 Columns) -->
-    <section class="ops-grid" aria-label="Core Operations">
-      <!-- Panel 1: Live Entry / Exit Activity -->
-      <article class="panel-card live-card">
-        <div class="panel-header">
-          <div class="panel-title-group">
-            <h2 class="panel-title">{{ 'liveInOut' | t }}</h2>
-            <span class="live-badge">
-              <span class="live-dot" aria-hidden="true"></span>
-              LIVE
+      <article class="summary-card">
+        <div class="summary-card__head">
+          <span class="summary-card__title">{{ 'totalRevenue' | t }}</span>
+          <div class="summary-card__head-end">
+            <span class="summary-badge summary-badge--success" dir="ltr">
+              {{ 'collectionRate' | t }} {{ collectedPercent() | number: '1.0-0' }}%
+            </span>
+            <span class="summary-icon summary-icon--navy" aria-hidden="true">
+              <i class="fa-solid fa-money-bill-wave"></i>
             </span>
           </div>
-          <span class="panel-counter" dir="ltr">
-            {{ ticketEnterToday() + exitTicketsCount() }}
+        </div>
+
+        <div class="summary-card__metric">
+          <strong class="summary-card__value" dir="ltr">{{ formatCurrency(totalRevenue()) }}</strong>
+          <span class="summary-card__unit">{{ 'egp' | t }}</span>
+        </div>
+
+        <div class="summary-card__footer">
+          <span class="meta-chip meta-chip--success">
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+            {{ 'collected' | t }}:
+            <strong dir="ltr">{{ formatCurrency(collectedRevenue()) }}</strong>
+          </span>
+          <span class="meta-chip meta-chip--warning">
+            <i class="fa-solid fa-clock" aria-hidden="true"></i>
+            {{ 'pending' | t }}:
+            <strong dir="ltr">{{ formatCurrency(pendingRevenue()) }}</strong>
+          </span>
+        </div>
+      </article>
+
+      <!-- 2. Vehicles Inside Now (Occupancy) -->
+      <article
+        class="summary-card summary-card--clickable occupancy-card"
+        role="button"
+        tabindex="0"
+        (click)="showOccupancyDetails()"
+        (keydown.enter)="showOccupancyDetails()"
+        (keydown.space)="$event.preventDefault(); showOccupancyDetails()"
+      >
+        <div class="summary-card__head">
+          <span class="summary-card__title">{{ 'vehiclesInsideNow' | t }}</span>
+          <div class="summary-card__head-end">
+            <span
+              class="summary-badge"
+              [ngClass]="'summary-badge--' + occupancyTone()"
+              dir="ltr"
+            >
+              {{ occupancyPercentage() | number: '1.0-0' }}%
+            </span>
+            <span
+              class="summary-icon"
+              [ngClass]="'summary-icon--' + occupancyTone()"
+              aria-hidden="true"
+            >
+              <i class="fa-solid fa-car"></i>
+            </span>
+          </div>
+        </div>
+
+        <div class="summary-card__metric">
+          <strong class="summary-card__value" dir="ltr">{{ currentVehiclesInside() }}</strong>
+          <span class="summary-card__unit">{{ 'vehicleUnit' | t }}</span>
+        </div>
+
+        <div class="progress-track progress-track--sm" aria-hidden="true">
+          <div
+            class="progress-fill"
+            [ngClass]="'progress-fill--' + occupancyTone()"
+            [style.width.%]="Math.min(100, Math.max(0, occupancyPercentage()))"
+          ></div>
+        </div>
+
+        <div class="summary-card__footer summary-card__footer--between">
+          <span class="meta-chip">
+            {{ 'availableOfTotal' | t }}:
+            <strong dir="ltr">{{ estimatedFreeSlots() }}</strong>
+            <ng-container *ngIf="totalCapacity() > 0">
+              {{ 'outOf' | t }} <strong dir="ltr">{{ totalCapacity() }}</strong>
+            </ng-container>
+          </span>
+          <span class="summary-card__link-cue">
+            {{ 'viewDetails' | t }}
+            <i
+              class="fa-solid"
+              [ngClass]="lang.isRTL() ? 'fa-chevron-left' : 'fa-chevron-right'"
+              aria-hidden="true"
+            ></i>
+          </span>
+        </div>
+      </article>
+
+      <!-- 3. Entry & Exit Movement -->
+      <article class="summary-card tickets-today-card live-card">
+        <div class="summary-card__head">
+          <span class="summary-card__title">{{ 'liveInOut' | t }}</span>
+          <span class="summary-icon summary-icon--blue" aria-hidden="true">
+            <i class="fa-solid fa-right-left"></i>
           </span>
         </div>
 
-        <div class="panel-body activity-bars">
-          <!-- Entry Row -->
-          <div class="bar-metric">
-            <div class="bar-metric__head">
-              <button
-                type="button"
-                class="bar-metric__label bar-metric__label--btn"
-                (click)="showTicketsTodayDetails('entry')"
-              >
-                <span class="legend-dot legend-dot--blue"></span>
-                <span>{{ 'ticketEnterToday' | t }}</span>
-              </button>
-              <strong class="bar-metric__value" dir="ltr">{{ ticketEnterToday() }}</strong>
-            </div>
-            <div class="progress-track">
-              <div
-                class="progress-fill progress-fill--blue"
-                [style.width.%]="barPercent(ticketEnterToday(), liveMaxCount())"
-              ></div>
-            </div>
-          </div>
+        <div class="movement-split">
+          <button
+            type="button"
+            class="movement-stat movement-stat--entry"
+            (click)="showTicketsTodayDetails('entry')"
+          >
+            <span class="movement-stat__label">
+              <i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i>
+              {{ 'ticketEnterToday' | t }}
+            </span>
+            <strong class="movement-stat__value" dir="ltr">{{ ticketEnterToday() }}</strong>
+          </button>
 
-          <!-- Exit Row -->
-          <div class="bar-metric">
-            <div class="bar-metric__head">
-              <button
-                type="button"
-                class="bar-metric__label bar-metric__label--btn"
-                (click)="showTicketsTodayDetails('exit')"
-              >
-                <span class="legend-dot legend-dot--navy"></span>
-                <span>{{ 'exitTicketsCount' | t }}</span>
-              </button>
-              <strong class="bar-metric__value" dir="ltr">{{ exitTicketsCount() }}</strong>
-            </div>
-            <div class="progress-track">
-              <div
-                class="progress-fill progress-fill--navy"
-                [style.width.%]="barPercent(exitTicketsCount(), liveMaxCount())"
-              ></div>
-            </div>
-          </div>
-
-          <!-- Prior Entries Still Inside -->
-          <div class="bar-metric">
-            <div class="bar-metric__head">
-              <span class="bar-metric__label">
-                <span class="legend-dot legend-dot--amber"></span>
-                <span>{{ 'ticketEnterNotTodayButNotExitYet' | t }}</span>
-              </span>
-              <strong class="bar-metric__value" dir="ltr">
-                {{ ticketEnterNotTodayButNotExitYet() }}
-              </strong>
-            </div>
-            <div class="progress-track">
-              <div
-                class="progress-fill progress-fill--amber"
-                [style.width.%]="barPercent(ticketEnterNotTodayButNotExitYet(), liveMaxCount())"
-              ></div>
-            </div>
-          </div>
-        </div>
-      </article>
-
-      <!-- Panel 2: Parking Occupancy -->
-      <article class="panel-card occupancy-panel">
-        <div class="panel-header">
-          <h2 class="panel-title">{{ 'parkingStatus' | t }}</h2>
-          <button type="button" class="panel-link-btn" (click)="showOccupancyDetails()">
-            {{ 'viewDetails' | t }}
+          <button
+            type="button"
+            class="movement-stat movement-stat--exit"
+            (click)="showTicketsTodayDetails('exit')"
+          >
+            <span class="movement-stat__label">
+              <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
+              {{ 'exitTicketsCount' | t }}
+            </span>
+            <strong class="movement-stat__value" dir="ltr">{{ exitTicketsCount() }}</strong>
           </button>
         </div>
 
-        <div class="panel-body occupancy-body">
-          <div class="gauge-wrap">
-            <svg viewBox="0 0 140 140" class="occupancy-gauge" aria-hidden="true">
-              <circle cx="70" cy="70" [attr.r]="occupancyGaugeRadius" class="gauge-track"></circle>
-              <circle
-                cx="70"
-                cy="70"
-                [attr.r]="occupancyGaugeRadius"
-                class="gauge-progress"
-                [ngClass]="'gauge-progress--' + occupancyTone()"
-                [attr.stroke-dasharray]="occupancyGaugeCirc"
-                [attr.stroke-dashoffset]="occupancyGaugeOffset()"
-                transform="rotate(-90 70 70)"
-              ></circle>
-            </svg>
-            <div class="gauge-center">
-              <strong class="gauge-percent" dir="ltr">
-                {{ occupancyPercentage() | number: '1.0-1' }}%
-              </strong>
-              <span class="gauge-caption">{{ 'occupancy' | t }}</span>
-            </div>
-          </div>
-
-          <div class="occupancy-metrics">
-            <div class="occupancy-stat">
-              <span class="occupancy-stat__label">
-                <span class="legend-dot legend-dot--green"></span>
-                {{ 'occupiedSpaces' | t }}
-              </span>
-              <strong class="occupancy-stat__value" dir="ltr">{{ currentVehiclesInside() }}</strong>
-            </div>
-
-            <div class="occupancy-stat">
-              <span class="occupancy-stat__label">
-                <span class="legend-dot legend-dot--muted"></span>
-                {{ 'availableSpaces' | t }}
-              </span>
-              <strong class="occupancy-stat__value" dir="ltr">{{ estimatedFreeSlots() }}</strong>
-            </div>
-
-            <div class="occupancy-stat occupancy-stat--total" *ngIf="totalCapacity() > 0">
-              <span class="occupancy-stat__label">{{ 'totalCapacity' | t }}</span>
-              <strong class="occupancy-stat__value" dir="ltr">{{ totalCapacity() }}</strong>
-            </div>
-          </div>
+        <div class="summary-card__footer">
+          <span
+            *ngIf="ticketEnterNotTodayButNotExitYet() > 0"
+            class="meta-chip meta-chip--warning"
+          >
+            <i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>
+            {{ 'ticketEnterNotTodayButNotExitYet' | t }}:
+            <strong dir="ltr">{{ ticketEnterNotTodayButNotExitYet() }}</strong>
+          </span>
+          <span *ngIf="ticketEnterNotTodayButNotExitYet() === 0" class="summary-card__hint">
+            {{ 'movementHint' | t }}
+          </span>
         </div>
       </article>
 
-      <!-- Panel 3: Financial Breakdown -->
+      <!-- 4. Active Subscriptions -->
+      <article class="summary-card membership-card">
+        <div class="summary-card__head">
+          <span class="summary-card__title">{{ 'memberships' | t }}</span>
+          <span class="summary-icon summary-icon--amber" aria-hidden="true">
+            <i class="fa-solid fa-id-badge"></i>
+          </span>
+        </div>
+
+        <div class="summary-card__metric">
+          <strong class="summary-card__value" dir="ltr">{{ activeSubscriptionCount() }}</strong>
+          <span class="summary-card__unit" dir="ltr">/ {{ subscriptionCount() }}</span>
+        </div>
+
+        <div class="summary-card__footer">
+          <button
+            type="button"
+            class="meta-chip meta-chip--success meta-chip--interactive"
+            (click)="openMembershipModal('active')"
+          >
+            {{ 'active' | t }}: <strong dir="ltr">{{ activeSubscriptionCount() }}</strong>
+          </button>
+
+          <button
+            type="button"
+            class="meta-chip meta-chip--interactive"
+            (click)="openMembershipModal('inactive')"
+          >
+            {{ 'inactive' | t }}: <strong dir="ltr">{{ inactiveSubscriptionCount() }}</strong>
+          </button>
+
+          <button
+            *ngIf="membershipsExpiringNext7Days() > 0"
+            type="button"
+            class="meta-chip meta-chip--warning meta-chip--interactive"
+            (click)="openMembershipModal('expiring')"
+          >
+            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+            {{ 'expiringNext7Days' | t }}:
+            <strong dir="ltr">{{ membershipsExpiringNext7Days() }}</strong>
+          </button>
+        </div>
+      </article>
+    </section>
+
+    <!-- Section C — Core Workspace (2 Balanced Panels: Revenue Sources + Gate Performance) -->
+    <section class="core-grid" aria-label="Revenue and Gate Performance">
+      <!-- Panel 1: Revenue Sources -->
       <article class="panel-card overview-revenue-summary-section">
         <div class="panel-header">
           <h2 class="panel-title">{{ 'financialBreakdown' | t }}</h2>
-          <span class="collection-pill" dir="ltr">
-            {{ 'collectionRate' | t }}: {{ collectedPercent() | number: '1.0-0' }}%
+          <span class="panel-counter" dir="ltr">
+            {{ formatCurrency(totalRevenue()) }} {{ 'egp' | t }}
           </span>
         </div>
 
@@ -522,7 +454,10 @@
           <!-- Ticket Base Revenue -->
           <div class="fin-row">
             <div class="fin-row__top">
-              <span class="fin-row__label">{{ 'ticketBaseRevenue' | t }}</span>
+              <span class="fin-row__label">
+                <span class="legend-dot legend-dot--navy"></span>
+                {{ 'ticketBaseRevenue' | t }}
+              </span>
               <strong class="fin-row__amount" dir="ltr">
                 {{ formatCurrency(ticketBaseRevenue()) }} {{ 'egp' | t }}
               </strong>
@@ -535,10 +470,12 @@
             </div>
             <div class="fin-row__sub">
               <span class="text-success-ink">
-                {{ 'collected' | t }}: {{ formatCurrency(collectedTicketBaseRevenue()) }}
+                {{ 'collected' | t }}:
+                <strong dir="ltr">{{ formatCurrency(collectedTicketBaseRevenue()) }}</strong>
               </span>
               <span class="text-warning-ink">
-                {{ 'pending' | t }}: {{ formatCurrency(pendingTicketBaseRevenue()) }}
+                {{ 'pending' | t }}:
+                <strong dir="ltr">{{ formatCurrency(pendingTicketBaseRevenue()) }}</strong>
               </span>
             </div>
           </div>
@@ -546,7 +483,10 @@
           <!-- Fine / Exceed Revenue -->
           <div class="fin-row">
             <div class="fin-row__top">
-              <span class="fin-row__label">{{ 'totalExceedRevenue' | t }}</span>
+              <span class="fin-row__label">
+                <span class="legend-dot legend-dot--red"></span>
+                {{ 'totalExceedRevenue' | t }}
+              </span>
               <strong class="fin-row__amount" dir="ltr">
                 {{ formatCurrency(totalExceedRevenue()) }} {{ 'egp' | t }}
               </strong>
@@ -559,18 +499,23 @@
             </div>
             <div class="fin-row__sub">
               <span class="text-success-ink">
-                {{ 'collected' | t }}: {{ formatCurrency(collectedExceedRevenue()) }}
+                {{ 'collected' | t }}:
+                <strong dir="ltr">{{ formatCurrency(collectedExceedRevenue()) }}</strong>
               </span>
               <span class="text-warning-ink">
-                {{ 'pending' | t }}: {{ formatCurrency(pendingExceedRevenue()) }}
+                {{ 'pending' | t }}:
+                <strong dir="ltr">{{ formatCurrency(pendingExceedRevenue()) }}</strong>
               </span>
             </div>
           </div>
 
-          <!-- Membership Subscription Revenue (already included in totalRevenue) -->
+          <!-- Membership Subscription Revenue -->
           <div class="fin-row">
             <div class="fin-row__top">
-              <span class="fin-row__label">{{ 'totalMembershipRevenue' | t }}</span>
+              <span class="fin-row__label">
+                <span class="legend-dot legend-dot--green"></span>
+                {{ 'totalMembershipRevenue' | t }}
+              </span>
               <strong class="fin-row__amount" dir="ltr">
                 {{ formatCurrency(totalMembershipRevenue()) }} {{ 'egp' | t }}
               </strong>
@@ -584,115 +529,19 @@
             <div class="fin-row__sub">
               <span class="text-success-ink">
                 {{ 'settledMembershipRevenue' | t }}:
-                {{ formatCurrency(settledMembershipRevenue()) }}
+                <strong dir="ltr">{{ formatCurrency(settledMembershipRevenue()) }}</strong>
               </span>
               <span class="text-warning-ink">
                 {{ 'unsettledMembershipRevenue' | t }}:
-                {{ formatCurrency(unsettledMembershipRevenue()) }}
-              </span>
-            </div>
-          </div>
-
-          <!-- Total Revenue Summary -->
-          <div class="fin-row fin-row--total">
-            <div class="fin-row__top">
-              <span class="fin-row__label">{{ 'totalRevenue' | t }}</span>
-              <strong class="fin-row__amount" dir="ltr">
-                {{ formatCurrency(totalRevenue()) }} {{ 'egp' | t }}
-              </strong>
-            </div>
-            <div class="progress-track progress-track--sm">
-              <div
-                class="progress-fill progress-fill--green"
-                [style.width.%]="collectedPercent()"
-              ></div>
-            </div>
-            <div class="fin-row__sub">
-              <span class="text-success-ink">
-                {{ 'collected' | t }}: {{ formatCurrency(collectedRevenue()) }}
-              </span>
-              <span class="text-warning-ink">
-                {{ 'pending' | t }}: {{ formatCurrency(pendingRevenue()) }}
+                <strong dir="ltr">{{ formatCurrency(unsettledMembershipRevenue()) }}</strong>
               </span>
             </div>
           </div>
         </div>
       </article>
-    </section>
 
-    <!-- Section C.5 — Membership Financial Overview -->
-    <section
-      class="panel-card membership-finance-panel"
-      aria-label="Membership Financial Overview"
-    >
-      <div class="panel-header panel-header--wrap">
-        <div class="panel-title-group">
-          <h2 class="panel-title">{{ 'membershipFinancialOverview' | t }}</h2>
-          <span class="muted-inline">{{ 'membershipIncludedNote' | t }}</span>
-        </div>
-        <span class="panel-counter" dir="ltr">
-          {{ formatCurrency(totalMembershipRevenue()) }} {{ 'egp' | t }}
-        </span>
-      </div>
-
-      <div class="membership-finance-grid">
-        <div class="mf-stat-cell mf-stat-cell--primary">
-          <span class="mf-stat-label">{{ 'totalMembershipRevenue' | t }}</span>
-          <strong class="mf-stat-value" dir="ltr">
-            {{ formatCurrency(totalMembershipRevenue()) }} {{ 'egp' | t }}
-          </strong>
-          <span class="mf-stat-sub" dir="ltr">
-            {{ newMembershipTransactionsCount() + renewalTransactionsCount() }}
-            {{ 'transactions' | t }}
-          </span>
-        </div>
-
-        <div class="mf-stat-cell">
-          <span class="mf-stat-label">{{ 'newMembershipRevenue' | t }}</span>
-          <strong class="mf-stat-value" dir="ltr">
-            {{ formatCurrency(newMembershipRevenue()) }} {{ 'egp' | t }}
-          </strong>
-          <span class="mf-stat-sub" dir="ltr">
-            {{ 'newMembershipTransactions' | t }}: {{ newMembershipTransactionsCount() }}
-          </span>
-        </div>
-
-        <div class="mf-stat-cell">
-          <span class="mf-stat-label">{{ 'membershipRenewalRevenue' | t }}</span>
-          <strong class="mf-stat-value" dir="ltr">
-            {{ formatCurrency(membershipRenewalRevenue()) }} {{ 'egp' | t }}
-          </strong>
-          <span class="mf-stat-sub" dir="ltr">
-            {{ 'renewalTransactions' | t }}: {{ renewalTransactionsCount() }}
-          </span>
-        </div>
-
-        <div class="mf-stat-cell mf-stat-cell--success">
-          <span class="mf-stat-label">{{ 'settledMembershipRevenue' | t }}</span>
-          <strong class="mf-stat-value text-success-ink" dir="ltr">
-            {{ formatCurrency(settledMembershipRevenue()) }} {{ 'egp' | t }}
-          </strong>
-          <span class="mf-stat-sub" dir="ltr">
-            {{ 'settledTransactions' | t }}: {{ settledMembershipTransactionsCount() }}
-          </span>
-        </div>
-
-        <div class="mf-stat-cell mf-stat-cell--warning">
-          <span class="mf-stat-label">{{ 'unsettledMembershipRevenue' | t }}</span>
-          <strong class="mf-stat-value text-warning-ink" dir="ltr">
-            {{ formatCurrency(unsettledMembershipRevenue()) }} {{ 'egp' | t }}
-          </strong>
-          <span class="mf-stat-sub" dir="ltr">
-            {{ 'unsettledTransactions' | t }}: {{ unsettledMembershipTransactionsCount() }}
-          </span>
-        </div>
-      </div>
-    </section>
-
-    <!-- Section D — Secondary Operational Grid (Gates + Customers/Subscriptions) -->
-    <section class="secondary-grid overview-gates-section" aria-label="Operational Details">
-      <!-- Gate Performance (Tabbed Entry / Exit / All) -->
-      <article class="panel-card gate-performance-card">
+      <!-- Panel 2: Gate Performance (Tabbed Entry / Exit / All) -->
+      <article class="panel-card gate-performance-card overview-gates-section">
         <div class="panel-header panel-header--wrap">
           <h2 class="panel-title">{{ 'gatePerformance' | t }}</h2>
 
@@ -751,7 +600,7 @@
                 <thead>
                   <tr>
                     <th>{{ 'gateNumber' | t }}</th>
-                    <th>{{ 'tickets' | t }}</th>
+                    <th>{{ 'ticketsHeader' | t }}</th>
                     <th>{{ 'totalPrice' | t }}</th>
                     <th>{{ 'collected' | t }}</th>
                     <th>{{ 'pendingPrice' | t }}</th>
@@ -761,8 +610,8 @@
                 <tbody>
                   <tr *ngFor="let gate of entryGates()">
                     <td>
-                      <span class="gate-badge gate-badge--entry" dir="ltr">
-                        Gate {{ gate.gateNumber }}
+                      <span class="gate-badge gate-badge--entry">
+                        {{ 'gatePrefix' | t }} {{ gate.gateNumber }}
                       </span>
                     </td>
                     <td class="num-cell" dir="ltr">{{ gate.ticketsCount }}</td>
@@ -778,9 +627,10 @@
                         <div class="party-list">
                           <div class="party-item" *ngFor="let collector of gate.collectors">
                             <strong>{{ formatName(collector.collectorName) }}</strong>
-                            <span dir="ltr">
+                            <span>
                               {{ collector.ticketsCount }} {{ 'tickets' | t }} ·
-                              {{ formatCurrency(collector.collectedAmount) }}
+                              <span dir="ltr">{{ formatCurrency(collector.collectedAmount) }}</span>
+                              {{ 'egp' | t }}
                             </span>
                           </div>
                         </div>
@@ -807,12 +657,12 @@
                   (click)="toggleGateRow('entry-' + gate.gateNumber)"
                   [attr.aria-expanded]="expandedGateKey() === 'entry-' + gate.gateNumber"
                 >
-                  <span class="gate-badge gate-badge--entry" dir="ltr">
-                    Gate {{ gate.gateNumber }}
+                  <span class="gate-badge gate-badge--entry">
+                    {{ 'gatePrefix' | t }} {{ gate.gateNumber }}
                   </span>
-                  <span class="mobile-gate-kpi" dir="ltr">
+                  <span class="mobile-gate-kpi">
                     {{ gate.ticketsCount }} {{ 'tickets' | t }} ·
-                    <strong>{{ formatCurrency(gate.totalPrice) }}</strong>
+                    <strong dir="ltr">{{ formatCurrency(gate.totalPrice) }}</strong>
                   </span>
                   <i
                     class="fa-solid"
@@ -847,9 +697,9 @@
                       <div class="party-list">
                         <div class="party-item" *ngFor="let collector of gate.collectors">
                           <strong>{{ formatName(collector.collectorName) }}</strong>
-                          <span dir="ltr">
-                            {{ collector.ticketsCount }} ·
-                            {{ formatCurrency(collector.collectedAmount) }}
+                          <span>
+                            {{ collector.ticketsCount }} {{ 'tickets' | t }} ·
+                            <span dir="ltr">{{ formatCurrency(collector.collectedAmount) }}</span>
                           </span>
                         </div>
                       </div>
@@ -891,8 +741,8 @@
                 <tbody>
                   <tr *ngFor="let gate of exitGates()">
                     <td>
-                      <span class="gate-badge gate-badge--exit" dir="ltr">
-                        Gate {{ gate.gateNumber }}
+                      <span class="gate-badge gate-badge--exit">
+                        {{ 'gatePrefix' | t }} {{ gate.gateNumber }}
                       </span>
                     </td>
                     <td class="num-cell" dir="ltr">{{ gate.exitedTicketsCount }}</td>
@@ -916,9 +766,10 @@
                         <div class="party-list">
                           <div class="party-item" *ngFor="let supervisor of gate.supervisors">
                             <strong>{{ formatName(supervisor.supervisorName) }}</strong>
-                            <span dir="ltr">
+                            <span>
                               {{ supervisor.transactionsCount }} {{ 'transactions' | t }} ·
-                              {{ formatCurrency(supervisor.collectedAmount) }}
+                              <span dir="ltr">{{ formatCurrency(supervisor.collectedAmount) }}</span>
+                              {{ 'egp' | t }}
                             </span>
                           </div>
                         </div>
@@ -945,12 +796,12 @@
                   (click)="toggleGateRow('exit-' + gate.gateNumber)"
                   [attr.aria-expanded]="expandedGateKey() === 'exit-' + gate.gateNumber"
                 >
-                  <span class="gate-badge gate-badge--exit" dir="ltr">
-                    Gate {{ gate.gateNumber }}
+                  <span class="gate-badge gate-badge--exit">
+                    {{ 'gatePrefix' | t }} {{ gate.gateNumber }}
                   </span>
-                  <span class="mobile-gate-kpi" dir="ltr">
+                  <span class="mobile-gate-kpi">
                     {{ gate.exitedTicketsCount }} ·
-                    <strong>{{ formatCurrency(gate.totalExceedAmount) }}</strong>
+                    <strong dir="ltr">{{ formatCurrency(gate.totalExceedAmount) }}</strong>
                   </span>
                   <i
                     class="fa-solid"
@@ -993,9 +844,9 @@
                       <div class="party-list">
                         <div class="party-item" *ngFor="let supervisor of gate.supervisors">
                           <strong>{{ formatName(supervisor.supervisorName) }}</strong>
-                          <span dir="ltr">
-                            {{ supervisor.transactionsCount }} ·
-                            {{ formatCurrency(supervisor.collectedAmount) }}
+                          <span>
+                            {{ supervisor.transactionsCount }} {{ 'transactions' | t }} ·
+                            <span dir="ltr">{{ formatCurrency(supervisor.collectedAmount) }}</span>
                           </span>
                         </div>
                       </div>
@@ -1016,110 +867,6 @@
           <ng-template #noSupervisors>
             <span class="muted-inline">{{ 'noCollectionsYet' | t }}</span>
           </ng-template>
-        </div>
-      </article>
-
-      <!-- Customers & Subscriptions Panel -->
-      <article class="panel-card overview-revenue-card">
-        <div class="panel-header">
-          <h2 class="panel-title">{{ 'customersAndSubscriptions' | t }}</h2>
-          <span class="panel-counter" dir="ltr"> {{ subscriptionCount() }} {{ 'total' | t }} </span>
-        </div>
-
-        <div class="panel-body customers-body">
-          <!-- Explicit Financial Sub-section: Revenue by Customer Type -->
-          <div class="customers-subsection">
-            <div class="subsection-label">{{ 'revenueByCustomerType' | t }}</div>
-            <div class="customer-split">
-              <div class="mini-donut-wrap">
-                <svg viewBox="0 0 120 120" class="mini-donut" aria-hidden="true">
-                  <circle
-                    cx="60"
-                    cy="60"
-                    [attr.r]="customerDonutRadius"
-                    class="gauge-track"
-                  ></circle>
-                  <circle
-                    cx="60"
-                    cy="60"
-                    [attr.r]="customerDonutRadius"
-                    class="donut-seg donut-seg--navy"
-                    [attr.stroke-dasharray]="customerDonutCirc"
-                    [attr.stroke-dashoffset]="customerDonutCirc - membershipStroke()"
-                    transform="rotate(-90 60 60)"
-                  ></circle>
-                  <circle
-                    cx="60"
-                    cy="60"
-                    [attr.r]="customerDonutRadius"
-                    class="donut-seg donut-seg--blue"
-                    [attr.stroke-dasharray]="customerDonutCirc"
-                    [attr.stroke-dashoffset]="customerDonutCirc - walkInStroke()"
-                    [attr.transform]="'rotate(' + walkInRotateDeg() + ' 60 60)'"
-                  ></circle>
-                </svg>
-                <div class="mini-donut-center">
-                  <strong dir="ltr">{{ formatCurrency(totalRevenue()) }}</strong>
-                  <span>{{ 'egp' | t }}</span>
-                </div>
-              </div>
-
-              <div class="customer-breakdown">
-                <div class="customer-type-row">
-                  <span class="customer-type-label">
-                    <span class="legend-dot legend-dot--navy"></span>
-                    {{ 'membershipRevenue' | t }}
-                  </span>
-                  <div class="customer-type-val" dir="ltr">
-                    <strong
-                      >{{ formatCurrency(membershipRelatedRevenue()) }} {{ 'egp' | t }}</strong
-                    >
-                    <span>{{ membershipTicketsCount() }} {{ 'tickets' | t }}</span>
-                  </div>
-                </div>
-
-                <div class="customer-type-row">
-                  <span class="customer-type-label">
-                    <span class="legend-dot legend-dot--green"></span>
-                    {{ 'walkInRevenue' | t }}
-                  </span>
-                  <div class="customer-type-val" dir="ltr">
-                    <strong>{{ formatCurrency(walkInRevenue()) }} {{ 'egp' | t }}</strong>
-                    <span>{{ walkInTicketsCount() }} {{ 'tickets' | t }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Explicit Subscription Counts Sub-section -->
-          <div class="customers-subsection customers-subsection--counts">
-            <div class="subsection-label">{{ 'subscriptionStatus' | t }}</div>
-            <div class="subscription-strip">
-              <button
-                type="button"
-                class="sub-pill sub-pill--success"
-                (click)="openMembershipModal('active')"
-              >
-                <span>{{ 'active' | t }}</span>
-                <strong dir="ltr">{{ activeSubscriptionCount() }}</strong>
-              </button>
-
-              <button type="button" class="sub-pill" (click)="openMembershipModal('inactive')">
-                <span>{{ 'inactive' | t }}</span>
-                <strong dir="ltr">{{ inactiveSubscriptionCount() }}</strong>
-              </button>
-
-              <button
-                type="button"
-                class="sub-pill sub-pill--warning"
-                (click)="openMembershipModal('expiring')"
-              >
-                <span>{{ 'expiringNext7Days' | t }}</span>
-                <strong dir="ltr">{{ membershipsExpiringNext7Days() }}</strong>
-              </button>
-            </div>
-          </div>
         </div>
       </article>
     </section>
@@ -1168,90 +915,251 @@
       </div>
     </section>
 
-    <!-- Section E — Additional Operational Metrics (Inline Strip, No Nested Card Clutter) -->
-    <section class="panel-card additional-metrics-panel" aria-label="Additional Metrics">
-      <div class="panel-header">
-        <h2 class="panel-title">{{ 'additionalMetrics' | t }}</h2>
-      </div>
-
-      <div class="metrics-strip">
-        <!-- Duration Metrics -->
-        <div class="metric-cell overview-duration-card">
-          <span class="metric-accent metric-accent--teal" aria-hidden="true">
-            <i class="fa-regular fa-clock"></i>
+    <!-- Section D — Collapsible Additional Details (Closed by Default to Keep Overview Clean) -->
+    <section
+      class="panel-card details-accordion additional-metrics-panel"
+      [class.is-open]="additionalDetailsOpen()"
+      aria-label="Additional Details"
+    >
+      <button
+        type="button"
+        class="details-accordion__trigger"
+        (click)="toggleAdditionalDetails()"
+        [attr.aria-expanded]="additionalDetailsOpen()"
+      >
+        <div class="details-accordion__lead">
+          <span class="details-accordion__icon" aria-hidden="true">
+            <i class="fa-solid fa-sliders"></i>
           </span>
-          <div class="metric-cell__body">
-            <span class="metric-cell__label"
-              >{{ 'avgDuration' | t }} / {{ 'maxDuration' | t }}</span
-            >
-            <strong class="metric-cell__value" dir="ltr">
-              {{ formatDuration(averageDurationMinutes()) }}
-              <span class="muted-inline">/ {{ formatDuration(maxDurationMinutes()) }}</span>
-            </strong>
+          <div class="details-accordion__text">
+            <span class="details-accordion__title">{{ 'additionalDetailsTitle' | t }}</span>
+            <span class="details-accordion__subtitle">{{ 'additionalDetailsSubtitle' | t }}</span>
           </div>
         </div>
 
-        <!-- Busiest Gate -->
-        <div class="metric-cell overview-top-performers-card">
-          <span class="metric-accent metric-accent--navy" aria-hidden="true">
-            <i class="fa-solid fa-trophy"></i>
-          </span>
-          <div class="metric-cell__body">
-            <span class="metric-cell__label">{{ 'busiestGate' | t }}</span>
-            <strong class="metric-cell__value" dir="ltr">
-              Gate {{ busiestGateNumber() }}
-              <span class="muted-inline"
-                >· {{ busiestGateTicketsCount() }} {{ 'tickets' | t }}</span
-              >
-            </strong>
+        <span class="details-accordion__action">
+          <span>{{ (additionalDetailsOpen() ? 'hideDetails' : 'showDetails') | t }}</span>
+          <i
+            class="fa-solid"
+            [ngClass]="additionalDetailsOpen() ? 'fa-chevron-up' : 'fa-chevron-down'"
+            aria-hidden="true"
+          ></i>
+        </span>
+      </button>
+
+      <div class="details-accordion__body" *ngIf="additionalDetailsOpen()">
+        <!-- Block 1: Subscription Revenue Breakdown + Walk-in vs Subscriber Comparison -->
+        <div class="details-top-grid">
+          <!-- Subscription Breakdown -->
+          <div class="details-subpanel membership-finance-panel">
+            <div class="details-subpanel__head">
+              <h3 class="details-subpanel__title">{{ 'membershipFinancialOverview' | t }}</h3>
+              <span class="panel-counter" dir="ltr">
+                {{ formatCurrency(totalMembershipRevenue()) }} {{ 'egp' | t }}
+              </span>
+            </div>
+
+            <div class="membership-finance-grid">
+              <div class="mf-stat-cell">
+                <span class="mf-stat-label">{{ 'newMembershipRevenue' | t }}</span>
+                <strong class="mf-stat-value" dir="ltr">
+                  {{ formatCurrency(newMembershipRevenue()) }} {{ 'egp' | t }}
+                </strong>
+                <span class="mf-stat-sub">
+                  {{ 'newMembershipTransactions' | t }}:
+                  <strong dir="ltr">{{ newMembershipTransactionsCount() }}</strong>
+                </span>
+              </div>
+
+              <div class="mf-stat-cell">
+                <span class="mf-stat-label">{{ 'membershipRenewalRevenue' | t }}</span>
+                <strong class="mf-stat-value" dir="ltr">
+                  {{ formatCurrency(membershipRenewalRevenue()) }} {{ 'egp' | t }}
+                </strong>
+                <span class="mf-stat-sub">
+                  {{ 'renewalTransactions' | t }}:
+                  <strong dir="ltr">{{ renewalTransactionsCount() }}</strong>
+                </span>
+              </div>
+
+              <div class="mf-stat-cell mf-stat-cell--success">
+                <span class="mf-stat-label">{{ 'settledMembershipRevenue' | t }}</span>
+                <strong class="mf-stat-value text-success-ink" dir="ltr">
+                  {{ formatCurrency(settledMembershipRevenue()) }} {{ 'egp' | t }}
+                </strong>
+                <span class="mf-stat-sub">
+                  {{ 'settledTransactions' | t }}:
+                  <strong dir="ltr">{{ settledMembershipTransactionsCount() }}</strong>
+                </span>
+              </div>
+
+              <div class="mf-stat-cell mf-stat-cell--warning">
+                <span class="mf-stat-label">{{ 'unsettledMembershipRevenue' | t }}</span>
+                <strong class="mf-stat-value text-warning-ink" dir="ltr">
+                  {{ formatCurrency(unsettledMembershipRevenue()) }} {{ 'egp' | t }}
+                </strong>
+                <span class="mf-stat-sub">
+                  {{ 'unsettledTransactions' | t }}:
+                  <strong dir="ltr">{{ unsettledMembershipTransactionsCount() }}</strong>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Customer Type Comparison (Walk-in vs Subscriber Parking Tickets) -->
+          <div class="details-subpanel overview-revenue-card">
+            <div class="details-subpanel__head">
+              <h3 class="details-subpanel__title">{{ 'revenueByCustomerType' | t }}</h3>
+              <span class="panel-counter" dir="ltr">
+                {{ formatCurrency(ticketCustomerRevenueTotal()) }} {{ 'egp' | t }}
+              </span>
+            </div>
+
+            <div class="customer-compare-list">
+              <div class="fin-row">
+                <div class="fin-row__top">
+                  <span class="fin-row__label">
+                    <span class="legend-dot legend-dot--green"></span>
+                    {{ 'walkInRevenue' | t }}
+                  </span>
+                  <strong class="fin-row__amount" dir="ltr">
+                    {{ formatCurrency(walkInRevenue()) }} {{ 'egp' | t }}
+                  </strong>
+                </div>
+                <div class="progress-track progress-track--sm">
+                  <div
+                    class="progress-fill progress-fill--green"
+                    [style.width.%]="walkInRevenuePercent()"
+                  ></div>
+                </div>
+                <div class="fin-row__sub">
+                  <span class="muted-inline">
+                    {{ walkInTicketsCount() }} {{ 'tickets' | t }}
+                  </span>
+                  <span class="muted-inline" dir="ltr">
+                    {{ walkInRevenuePercent() | number: '1.0-0' }}%
+                  </span>
+                </div>
+              </div>
+
+              <div class="fin-row">
+                <div class="fin-row__top">
+                  <span class="fin-row__label">
+                    <span class="legend-dot legend-dot--navy"></span>
+                    {{ 'membershipRevenue' | t }}
+                  </span>
+                  <strong class="fin-row__amount" dir="ltr">
+                    {{ formatCurrency(membershipRelatedRevenue()) }} {{ 'egp' | t }}
+                  </strong>
+                </div>
+                <div class="progress-track progress-track--sm">
+                  <div
+                    class="progress-fill progress-fill--navy"
+                    [style.width.%]="membershipRevenuePercent()"
+                  ></div>
+                </div>
+                <div class="fin-row__sub">
+                  <span class="muted-inline">
+                    {{ membershipTicketsCount() }} {{ 'tickets' | t }}
+                  </span>
+                  <span class="muted-inline" dir="ltr">
+                    {{ membershipRevenuePercent() | number: '1.0-0' }}%
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Top Collector -->
-        <div class="metric-cell">
-          <span class="metric-accent metric-accent--blue" aria-hidden="true">
-            <i class="fa-solid fa-user-check"></i>
-          </span>
-          <div class="metric-cell__body">
-            <span class="metric-cell__label">{{ 'topCollector' | t }}</span>
-            <strong class="metric-cell__value">{{ formatName(topCollectorName()) }}</strong>
-            <span class="metric-cell__sub" dir="ltr">
-              {{ formatCurrency(topCollectorAmount()) }} {{ 'egp' | t }} ·
-              {{ topCollectorTicketsCount() }} {{ 'tickets' | t }}
-            </span>
+        <!-- Block 2: Performance & Duration Insights -->
+        <div class="details-subpanel details-subpanel--strip">
+          <div class="details-subpanel__head">
+            <h3 class="details-subpanel__title">{{ 'additionalMetrics' | t }}</h3>
           </div>
-        </div>
 
-        <!-- Top Exceed Supervisor -->
-        <div class="metric-cell">
-          <span class="metric-accent metric-accent--amber" aria-hidden="true">
-            <i class="fa-solid fa-shield-halved"></i>
-          </span>
-          <div class="metric-cell__body">
-            <span class="metric-cell__label">{{ 'topExceedCollector' | t }}</span>
-            <strong class="metric-cell__value">{{ formatName(topExceedCollectorName()) }}</strong>
-            <span class="metric-cell__sub" dir="ltr">
-              {{ formatCurrency(topExceedCollectorAmount()) }} {{ 'egp' | t }} ·
-              {{ topExceedCollectorTransactionsCount() }} {{ 'transactions' | t }}
-            </span>
-          </div>
-        </div>
+          <div class="metrics-strip">
+            <!-- Duration Metrics -->
+            <div class="metric-cell overview-duration-card">
+              <span class="metric-accent metric-accent--teal" aria-hidden="true">
+                <i class="fa-regular fa-clock"></i>
+              </span>
+              <div class="metric-cell__body">
+                <span class="metric-cell__label">{{ 'avgDuration' | t }}</span>
+                <strong class="metric-cell__value">
+                  {{ formatDuration(averageDurationMinutes()) }}
+                </strong>
+                <span class="metric-cell__sub">
+                  {{ 'maxDuration' | t }}: {{ formatDuration(maxDurationMinutes()) }}
+                </span>
+              </div>
+            </div>
 
-        <!-- Exceed / Fine Analytics -->
-        <div class="metric-cell overview-exceed-analytics-card">
-          <span class="metric-accent metric-accent--red" aria-hidden="true">
-            <i class="fa-solid fa-circle-exclamation"></i>
-          </span>
-          <div class="metric-cell__body">
-            <span class="metric-cell__label">{{ 'exceededTickets' | t }}</span>
-            <strong class="metric-cell__value" dir="ltr">
-              {{ exceededTicketsCount() }}
-              <span class="muted-inline">/ {{ exceedTransactionsCount() }}</span>
-            </strong>
-            <span class="metric-cell__sub" dir="ltr">
-              {{ 'avgPerTicket' | t }}: {{ formatCurrency(averageExceedPerTicket()) }} /
-              {{ formatCurrency(averageExceedPerTransaction()) }} {{ 'egp' | t }}
-            </span>
+            <!-- Busiest Gate -->
+            <div class="metric-cell overview-top-performers-card">
+              <span class="metric-accent metric-accent--navy" aria-hidden="true">
+                <i class="fa-solid fa-trophy"></i>
+              </span>
+              <div class="metric-cell__body">
+                <span class="metric-cell__label">{{ 'busiestGate' | t }}</span>
+                <strong class="metric-cell__value">
+                  {{ 'gatePrefix' | t }} {{ busiestGateNumber() }}
+                </strong>
+                <span class="metric-cell__sub">
+                  {{ busiestGateTicketsCount() }} {{ 'tickets' | t }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Top Collector -->
+            <div class="metric-cell">
+              <span class="metric-accent metric-accent--blue" aria-hidden="true">
+                <i class="fa-solid fa-user-check"></i>
+              </span>
+              <div class="metric-cell__body">
+                <span class="metric-cell__label">{{ 'topCollector' | t }}</span>
+                <strong class="metric-cell__value">{{ formatName(topCollectorName()) }}</strong>
+                <span class="metric-cell__sub">
+                  <span dir="ltr">{{ formatCurrency(topCollectorAmount()) }}</span>
+                  {{ 'egp' | t }} · {{ topCollectorTicketsCount() }} {{ 'tickets' | t }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Top Exceed Supervisor -->
+            <div class="metric-cell">
+              <span class="metric-accent metric-accent--amber" aria-hidden="true">
+                <i class="fa-solid fa-shield-halved"></i>
+              </span>
+              <div class="metric-cell__body">
+                <span class="metric-cell__label">{{ 'topExceedCollector' | t }}</span>
+                <strong class="metric-cell__value">
+                  {{ formatName(topExceedCollectorName()) }}
+                </strong>
+                <span class="metric-cell__sub">
+                  <span dir="ltr">{{ formatCurrency(topExceedCollectorAmount()) }}</span>
+                  {{ 'egp' | t }} · {{ topExceedCollectorTransactionsCount() }}
+                  {{ 'transactions' | t }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Exceed / Fine Analytics -->
+            <div class="metric-cell overview-exceed-analytics-card">
+              <span class="metric-accent metric-accent--red" aria-hidden="true">
+                <i class="fa-solid fa-circle-exclamation"></i>
+              </span>
+              <div class="metric-cell__body">
+                <span class="metric-cell__label">{{ 'exceededTickets' | t }}</span>
+                <strong class="metric-cell__value">
+                  {{ exceededTicketsCount() }} {{ 'tickets' | t }}
+                </strong>
+                <span class="metric-cell__sub">
+                  {{ 'avgPerTicket' | t }}:
+                  <span dir="ltr">{{ formatCurrency(averageExceedPerTicket()) }}</span>
+                  {{ 'egp' | t }}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

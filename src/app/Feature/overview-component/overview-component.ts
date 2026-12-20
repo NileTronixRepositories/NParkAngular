@@ -22,7 +22,6 @@ import { ReportTicketsResponse } from '../../Domain/Reports/reports.model';
 import { TicketDto } from '../../Domain/tickets/tickets.model';
 import { FormsModule } from '@angular/forms';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
-import { OverviewKpiCardComponent } from './components/kpi-card/overview-kpi-card.component';
 import { CommonModule } from '@angular/common';
 import {
   Component,
@@ -70,7 +69,6 @@ interface UiNotification {
     TranslatePipePipe,
     FormsModule,
     TicketDetailsModalBlockComponent,
-    OverviewKpiCardComponent,
   ],
   templateUrl: './overview-component.html',
   styleUrls: ['./overview-component.css'],
@@ -111,6 +109,7 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
   activeGateTab = signal<GateTabType>('entry');
   mobileFiltersOpen = signal<boolean>(false);
   expandedGateKey = signal<string | null>(null);
+  additionalDetailsOpen = signal<boolean>(false);
 
   // Tickets lists
   ticketsInside = signal<TicketInsideParkDto[]>([]);
@@ -210,6 +209,9 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
 
   membershipRelatedRevenue = computed(() => this.dashboard()?.membershipRelatedRevenue ?? 0);
   walkInRevenue = computed(() => this.dashboard()?.walkInRevenue ?? 0);
+  ticketCustomerRevenueTotal = computed(
+    () => this.membershipRelatedRevenue() + this.walkInRevenue(),
+  );
   ticketBaseRevenue = computed(() => this.dashboard()?.ticketBaseRevenue ?? 0);
   collectedTicketBaseRevenue = computed(() => this.dashboard()?.collectedTicketBaseRevenue ?? 0);
   pendingTicketBaseRevenue = computed(() => this.dashboard()?.pendingTicketBaseRevenue ?? 0);
@@ -324,6 +326,10 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
     this.mobileFiltersOpen.update((open) => !open);
   }
 
+  toggleAdditionalDetails(): void {
+    this.additionalDetailsOpen.update((open) => !open);
+  }
+
   // ===== Lifecycle =====
   ngOnInit(): void {
     this.loadDashboard();
@@ -366,66 +372,45 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
     this.gsapCtx = gsap.context(() => {
       const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
 
-      tl.from('app-overview-kpi-card', {
-        y: 18,
+      tl.from('.summary-card', {
+        y: 16,
         opacity: 0,
-        duration: 0.45,
+        duration: 0.42,
         stagger: 0.06,
         clearProps: 'transform,opacity',
       })
         .from(
-          '.ops-grid > .panel-card',
+          '.core-grid > .panel-card',
           {
-            y: 20,
+            y: 18,
             opacity: 0,
-            duration: 0.48,
+            duration: 0.44,
             stagger: 0.08,
             clearProps: 'transform,opacity',
           },
-          '-=0.25',
+          '-=0.22',
         )
         .from(
           '.progress-fill',
           {
             scaleX: 0,
             transformOrigin: origin,
-            duration: 0.65,
+            duration: 0.6,
             stagger: 0.05,
             ease: 'power2.out',
             clearProps: 'transform',
           },
-          '-=0.3',
+          '-=0.28',
         )
         .from(
-          '.gauge-progress',
-          {
-            attr: { 'stroke-dashoffset': this.occupancyGaugeCirc },
-            duration: 0.8,
-            ease: 'power2.out',
-          },
-          '-=0.55',
-        )
-        .from(
-          '.secondary-grid > .panel-card',
-          {
-            y: 16,
-            opacity: 0,
-            duration: 0.44,
-            stagger: 0.08,
-            clearProps: 'transform,opacity',
-          },
-          '-=0.45',
-        )
-        .from(
-          '.metric-cell',
+          '.details-accordion',
           {
             y: 12,
             opacity: 0,
             duration: 0.36,
-            stagger: 0.045,
             clearProps: 'transform,opacity',
           },
-          '-=0.25',
+          '-=0.35',
         );
     }, root);
   }
@@ -437,12 +422,12 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
 
     gsap.context(() => {
       gsap.fromTo(
-        '.kpi-value, .bar-metric__value, .fin-row__amount, .gauge-percent',
+        '.summary-card__value, .movement-stat__value, .fin-row__amount',
         { y: 6, opacity: 0.45 },
         {
           y: 0,
           opacity: 1,
-          duration: 0.34,
+          duration: 0.32,
           stagger: 0.02,
           ease: 'power2.out',
           clearProps: 'transform,opacity',
@@ -454,7 +439,7 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
         { scaleX: 0.15, transformOrigin: origin },
         {
           scaleX: 1,
-          duration: 0.5,
+          duration: 0.48,
           stagger: 0.03,
           ease: 'power2.out',
           clearProps: 'transform',
@@ -673,9 +658,16 @@ export class OverviewComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   formatDuration(minutes: number): string {
-    const hours = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    if (hours > 0) return `${hours}h ${mins}m`;
+    const safeMinutes = Math.max(0, Math.round(minutes || 0));
+    const hours = Math.floor(safeMinutes / 60);
+    const mins = safeMinutes % 60;
+    if (this.lang.isRTL()) {
+      if (hours > 0 && mins > 0) return `${hours} س ${mins} د`;
+      if (hours > 0) return `${hours} س`;
+      return `${mins} د`;
+    }
+    if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
+    if (hours > 0) return `${hours}h`;
     return `${mins}m`;
   }
 
