@@ -23,6 +23,7 @@ import {
   LinearScale,
   LineController,
   LineElement,
+  Plugin,
   PointElement,
   Tooltip,
 } from 'chart.js';
@@ -91,7 +92,12 @@ function hexToRgba(hex: string, alpha: number): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="dv2-cb">
-      @if (title() || subtitle() || (allowTypeToggle() && (kind() === 'bar' || kind() === 'line')) || (effectiveKind() !== 'doughnut' && effectiveKind() !== 'gauge' && datasets().length > 1)) {
+      @if (
+        title() ||
+        subtitle() ||
+        (allowTypeToggle() && (kind() === 'bar' || kind() === 'line')) ||
+        (effectiveKind() !== 'doughnut' && effectiveKind() !== 'gauge' && datasets().length > 1)
+      ) {
         <div class="dv2-cb-head">
           <div class="dv2-cb-titles">
             @if (title()) {
@@ -100,7 +106,12 @@ function hexToRgba(hex: string, alpha: number): string {
             @if (subtitle()) {
               <span class="dv2-cb-sub">{{ subtitle() }}</span>
             }
-            @if (!title() && effectiveKind() !== 'doughnut' && effectiveKind() !== 'gauge' && datasets().length > 1) {
+            @if (
+              !title() &&
+              effectiveKind() !== 'doughnut' &&
+              effectiveKind() !== 'gauge' &&
+              datasets().length > 1
+            ) {
               <div class="dv2-cb-legend">
                 @for (ds of datasets(); track ds.key) {
                   <button
@@ -151,7 +162,12 @@ function hexToRgba(hex: string, alpha: number): string {
         </div>
       }
 
-      @if (title() && effectiveKind() !== 'doughnut' && effectiveKind() !== 'gauge' && datasets().length > 1) {
+      @if (
+        title() &&
+        effectiveKind() !== 'doughnut' &&
+        effectiveKind() !== 'gauge' &&
+        datasets().length > 1
+      ) {
         <div class="dv2-cb-legend">
           @for (ds of datasets(); track ds.key) {
             <button
@@ -191,7 +207,9 @@ function hexToRgba(hex: string, alpha: number): string {
                   ><bdi>{{ centerValue() }}</bdi></strong
                 >
                 @if (centerLabel()) {
-                  <span class="dv2-cb-gauge-lbl"><bdi>{{ centerLabel() }}</bdi></span>
+                  <span class="dv2-cb-gauge-lbl"
+                    ><bdi>{{ centerLabel() }}</bdi></span
+                  >
                 }
               </div>
             }
@@ -206,26 +224,22 @@ function hexToRgba(hex: string, alpha: number): string {
                   [class.is-hovered]="hoveredDonutIndex() === row.index"
                   (click)="openTarget(row.target)"
                 >
-                  <span
-                    class="dv2-cb-dot"
-                    [style.background]="row.color"
-                    aria-hidden="true"
-                  ></span>
+                  <span class="dv2-cb-dot" [style.background]="row.color" aria-hidden="true"></span>
                   <span class="dv2-cb-gauge-name">{{ row.label }}</span>
-                  <strong class="dv2-cb-gauge-num"><bdi>{{ row.formatted }}</bdi></strong>
+                  <strong class="dv2-cb-gauge-num"
+                    ><bdi>{{ row.formatted }}</bdi></strong
+                  >
                 </button>
               } @else {
                 <span
                   class="dv2-cb-gauge-item"
                   [class.is-hovered]="hoveredDonutIndex() === row.index"
                 >
-                  <span
-                    class="dv2-cb-dot"
-                    [style.background]="row.color"
-                    aria-hidden="true"
-                  ></span>
+                  <span class="dv2-cb-dot" [style.background]="row.color" aria-hidden="true"></span>
                   <span class="dv2-cb-gauge-name">{{ row.label }}</span>
-                  <strong class="dv2-cb-gauge-num"><bdi>{{ row.formatted }}</bdi></strong>
+                  <strong class="dv2-cb-gauge-num"
+                    ><bdi>{{ row.formatted }}</bdi></strong
+                  >
                 </span>
               }
             }
@@ -245,9 +259,13 @@ function hexToRgba(hex: string, alpha: number): string {
                 [class.is-hidden]="hoveredDonutIndex() !== null"
                 aria-hidden="true"
               >
-                <strong class="dv2-cb-donut-val"><bdi>{{ centerValue() }}</bdi></strong>
+                <strong class="dv2-cb-donut-val"
+                  ><bdi>{{ centerValue() }}</bdi></strong
+                >
                 @if (centerLabel()) {
-                  <span class="dv2-cb-donut-lbl"><bdi>{{ centerLabel() }}</bdi></span>
+                  <span class="dv2-cb-donut-lbl"
+                    ><bdi>{{ centerLabel() }}</bdi></span
+                  >
                 }
               </div>
             }
@@ -272,8 +290,12 @@ function hexToRgba(hex: string, alpha: number): string {
                       <span class="dv2-cb-donut-name">{{ row.label }}</span>
                     </span>
                     <span class="dv2-cb-donut-row-end">
-                      <strong><bdi>{{ row.formatted }}</bdi></strong>
-                      <span class="dv2-cb-donut-pct">(<bdi>{{ row.pct }}%</bdi>)</span>
+                      <strong
+                        ><bdi>{{ row.formatted }}</bdi></strong
+                      >
+                      <span class="dv2-cb-donut-pct"
+                        >(<bdi>{{ row.pct }}%</bdi>)</span
+                      >
                     </span>
                   </button>
                 } @else {
@@ -290,8 +312,12 @@ function hexToRgba(hex: string, alpha: number): string {
                       <span class="dv2-cb-donut-name">{{ row.label }}</span>
                     </span>
                     <span class="dv2-cb-donut-row-end">
-                      <strong><bdi>{{ row.formatted }}</bdi></strong>
-                      <span class="dv2-cb-donut-pct">(<bdi>{{ row.pct }}%</bdi>)</span>
+                      <strong
+                        ><bdi>{{ row.formatted }}</bdi></strong
+                      >
+                      <span class="dv2-cb-donut-pct"
+                        >(<bdi>{{ row.pct }}%</bdi>)</span
+                      >
                     </span>
                   </div>
                 }
@@ -672,7 +698,9 @@ export class ChartBox {
   });
 
   readonly donutSize = computed(() => Math.min(168, Math.max(132, this.height() - 18)));
-  readonly gaugeWidth = computed(() => Math.min(220, Math.max(176, Math.round(this.height() * 1.28))));
+  readonly gaugeWidth = computed(() =>
+    Math.min(220, Math.max(176, Math.round(this.height() * 1.28))),
+  );
   readonly gaugeHeight = computed(() => Math.round(this.gaugeWidth() * 0.56));
 
   readonly computedHeight = computed(() => {
@@ -733,7 +761,16 @@ export class ChartBox {
 
       if (!visibleDatasets.length) return;
 
-      const config = this.buildConfig(kind, lbls, visibleDatasets, rtl, fmt, stacked, chrono, canvas);
+      const config = this.buildConfig(
+        kind,
+        lbls,
+        visibleDatasets,
+        rtl,
+        fmt,
+        stacked,
+        chrono,
+        canvas,
+      );
       const chart = new Chart(ctx, config);
       onCleanup(() => {
         this.hoveredDonutIndex.set(null);
@@ -858,14 +895,89 @@ export class ChartBox {
           )
         : 0;
 
+    const showHorizontalLabels = isHorizontal && !stacked && datasets.length === 1;
+    const showVerticalLabels =
+      !isHorizontal && chartType === 'bar' && !stacked && datasets.length === 1 && labels.length <= 10;
+
+    const valueLabelsPlugin: Plugin | null =
+      showHorizontalLabels || showVerticalLabels
+        ? {
+            id: 'dv2BarValueLabels',
+            afterDatasetsDraw: (chart) => {
+              const meta = chart.getDatasetMeta(0);
+              if (!meta || meta.hidden) return;
+              const ds = datasets[0];
+              if (!ds) return;
+              const c = chart.ctx;
+              c.save();
+              c.font = `800 11.5px ${FONT_FAMILY}`;
+              c.textBaseline = 'middle';
+
+              meta.data.forEach((el, index) => {
+                const raw = ds.values[index];
+                if (raw == null || !Number.isFinite(raw)) return;
+                if (showVerticalLabels && raw <= 0) return;
+
+                const text = this.formatValue(raw);
+                const props = el.getProps(['x', 'y', 'base'], true) as {
+                  x: number;
+                  y: number;
+                  base: number;
+                };
+
+                if (showHorizontalLabels) {
+                  const gap = 7;
+                  const textWidth = c.measureText(text).width;
+                  if (rtl) {
+                    const outX = props.x - gap;
+                    if (outX - textWidth >= 4) {
+                      c.fillStyle = '#10243b';
+                      c.textAlign = 'right';
+                      c.fillText(text, outX, props.y);
+                    } else {
+                      c.fillStyle = '#ffffff';
+                      c.textAlign = 'left';
+                      c.fillText(text, props.x + 8, props.y);
+                    }
+                  } else {
+                    const outX = props.x + gap;
+                    if (outX + textWidth <= chart.width - 4) {
+                      c.fillStyle = '#10243b';
+                      c.textAlign = 'left';
+                      c.fillText(text, outX, props.y);
+                    } else {
+                      c.fillStyle = '#ffffff';
+                      c.textAlign = 'right';
+                      c.fillText(text, props.x - 8, props.y);
+                    }
+                  }
+                } else {
+                  c.fillStyle = '#10243b';
+                  c.textAlign = 'center';
+                  c.textBaseline = 'bottom';
+                  c.fillText(text, props.x, Math.max(12, props.y - 5));
+                }
+              });
+
+              c.restore();
+            },
+          }
+        : null;
+
     return {
       type: chartType,
       data: { labels, datasets: chartDatasets },
+      plugins: valueLabelsPlugin ? [valueLabelsPlugin] : [],
       options: {
         responsive: true,
         maintainAspectRatio: false,
         indexAxis: isHorizontal ? 'y' : 'x',
         animation: { duration: 280 },
+        layout: showHorizontalLabels
+          ? { padding: rtl ? { left: 32, right: 2 } : { right: 32, left: 2 } }
+          : showVerticalLabels
+            ? { padding: { top: 16 } }
+            : undefined,
         interaction: {
           mode: chartType === 'doughnut' ? 'nearest' : 'index',
           intersect: chartType === 'doughnut' || isHorizontal,
@@ -903,8 +1015,16 @@ export class ChartBox {
             cornerRadius: 8,
             displayColors: true,
             boxPadding: 4,
-            titleFont: { family: FONT_FAMILY, size: chartType === 'doughnut' ? 11 : 12, weight: 'bold' },
-            bodyFont: { family: FONT_FAMILY, size: chartType === 'doughnut' ? 11 : 11.5, weight: 600 },
+            titleFont: {
+              family: FONT_FAMILY,
+              size: chartType === 'doughnut' ? 11 : 12,
+              weight: 'bold',
+            },
+            bodyFont: {
+              family: FONT_FAMILY,
+              size: chartType === 'doughnut' ? 11 : 11.5,
+              weight: 600,
+            },
             callbacks: {
               label: (ctx) => {
                 const parsed = ctx.parsed as
@@ -942,7 +1062,7 @@ export class ChartBox {
                       beginAtZero: true,
                       reverse: rtl,
                       stacked,
-                      grace: fmt === 'percent' ? undefined : '10%',
+                      grace: fmt === 'percent' ? '10%' : '14%',
                       border: { display: false },
                       grid: { color: '#eef2f7' },
                       ticks: {
