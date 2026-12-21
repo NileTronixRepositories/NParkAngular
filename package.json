@@ -6,6 +6,7 @@
     "start": "concurrently -k --names \"Angular,Print\" --prefix-colors \"blue,green\" \"ng serve --port 4200\" \"npm --prefix print-service start\"",
     "dev": "npm start",
     "print": "npm --prefix print-service start",
+    "prebuild": "node scripts/generate-version.mjs",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test"

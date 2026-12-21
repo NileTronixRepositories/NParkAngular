@@ -12,6 +12,7 @@ import { tokenInterceptor } from './interceptors/Auth/token.interceptor';
 import { errorInterceptor } from './interceptors/Auth/error.interceptor';
 import { languageHeaderInterceptor } from './interceptors/Lang/language-header.interceptor';
 import { GateSessionLifecycleService } from './Services/Auth/gate-session-lifecycle.service';
+import { AppVersionCheckService } from './Services/app-version-check.service';
 
 import { provideZoneChangeDetection } from '@angular/core';
 import { provideAnimations } from '@angular/platform-browser/animations';
@@ -23,6 +24,7 @@ export const appConfig: ApplicationConfig = {
     provideZoneChangeDetection({ eventCoalescing: true }),
 
     provideAppInitializer(() => inject(GateSessionLifecycleService).init()),
+    provideAppInitializer(() => inject(AppVersionCheckService).init()),
 
     provideHttpClient(
       withFetch(),
