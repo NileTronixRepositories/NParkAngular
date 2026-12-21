@@ -39,7 +39,7 @@
           <span class="spinner-border spinner-border-sm" *ngIf="cameraSnapshotLoading"></span>
         </button>
       </div>
-      <div class="p-2 bg-white">
+      <div class="p-2 bg-white scanned-preview-stage">
         <button
           *ngIf="scannedFile?.type?.startsWith('image/'); else scannedDocumentPreview"
           type="button"

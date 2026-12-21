@@ -21,8 +21,21 @@ export class ExitGateBalanceComponent extends ExitPageRead<GateOutstandingBalanc
     dateStyle: 'short',
     timeStyle: 'short',
   });
+  private userToggled = false;
   expanded = false;
   employee = '';
+
+  @Input()
+  set defaultExpanded(value: boolean) {
+    if (!this.userToggled) {
+      this.expanded = value;
+    }
+  }
+
+  toggleExpanded(): void {
+    this.userToggled = true;
+    this.expanded = !this.expanded;
+  }
 
   confirmedAt(utc: string | null): string {
     const parsed = Date.parse(utc ?? '');

@@ -1,5 +1,6 @@
 <section
   class="gb-card mb-2"
+  [class.gb-card--collapsed]="!error && (!expanded || !balance)"
   [attr.aria-busy]="loading"
   aria-labelledby="balance-title"
 >
@@ -38,7 +39,7 @@
         type="button"
         [disabled]="!balance"
         [attr.aria-expanded]="expanded"
-        (click)="expanded = !expanded"
+        (click)="toggleExpanded()"
       >
         <i class="fa-solid fa-list-check" aria-hidden="true"></i>
         <span>{{ ar() ? 'تفاصيل النقد' : 'Cash details' }}</span>
@@ -73,16 +74,17 @@
   }
 
   @if (balance; as b) {
-    @let cash = ar() ? 'ج.م' : b.currency;
-    @let eligible = ar() ? 'متاح للتسوية' : 'Eligible for settlement';
-    @let review = ar() ? 'يتطلب مراجعة' : 'Needs review';
-    @let payments = ar() ? 'المدفوعات' : 'Payments';
-    @let total = ar() ? 'إجمالي البوابة' : 'Gate total';
-    @let cashier = ar() ? 'الكاشير' : 'Cashier';
-    @let unknown = ar() ? 'غير منسوب' : 'Unattributed';
-    @let page = b.transactions;
+    @if (expanded) {
+      @let cash = ar() ? 'ج.م' : b.currency;
+      @let eligible = ar() ? 'متاح للتسوية' : 'Eligible for settlement';
+      @let review = ar() ? 'يتطلب مراجعة' : 'Needs review';
+      @let payments = ar() ? 'المدفوعات' : 'Payments';
+      @let total = ar() ? 'إجمالي البوابة' : 'Gate total';
+      @let cashier = ar() ? 'الكاشير' : 'Cashier';
+      @let unknown = ar() ? 'غير منسوب' : 'Unattributed';
+      @let page = b.transactions;
 
-    <dl class="gb-kpi-strip">
+      <dl class="gb-kpi-strip">
       <div class="gb-kpi-cell">
         <span class="gb-kpi-icon gb-kpi-icon--navy" aria-hidden="true">
           <i class="fa-solid fa-coins"></i>
@@ -143,7 +145,7 @@
         <i class="fa-regular fa-circle-check" aria-hidden="true"></i>
         <span>{{ ar() ? 'لا توجد مدفوعات مستحقة' : 'No outstanding payments' }}</span>
       </p>
-    } @else if (expanded) {
+    } @else {
       <div class="gb-details">
         <div class="gb-subcard">
           <div class="table-responsive">
@@ -296,6 +298,7 @@
           </button>
         </div>
       </div>
+    }
     }
   }
 </section>

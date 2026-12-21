@@ -420,6 +420,7 @@
         <app-exit-gate-balance
           [gateId]="gateConnectionInfo.gateId"
           [refresh]="balanceRefresh"
+          [defaultExpanded]="isSupervisor"
           (settle)="openFinanceV2SettlementModal()"
         />
       }

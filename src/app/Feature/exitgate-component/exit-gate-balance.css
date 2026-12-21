@@ -30,6 +30,14 @@
   border-bottom: 1px solid #edf2f7;
 }
 
+.egb-card--collapsed .egb-header {
+  border-bottom: 0;
+}
+
+.egb-collapsible[hidden] {
+  display: none;
+}
+
 .egb-header-title-group {
   display: flex;
   align-items: center;
@@ -341,10 +349,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-}
-
-.egb-body[hidden] {
-  display: none;
 }
 
 .egb-subcard {

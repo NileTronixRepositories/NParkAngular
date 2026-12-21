@@ -1,4 +1,9 @@
-<section class="egb-card" data-scanner-focus-stop="true" [attr.aria-busy]="loading()">
+<section
+  class="egb-card"
+  [class.egb-card--collapsed]="!(failed() && !result()) && (!expanded || !result())"
+  data-scanner-focus-stop="true"
+  [attr.aria-busy]="loading()"
+>
   <header class="egb-header">
     <div class="egb-header-title-group">
       <span class="egb-header-icon" aria-hidden="true">
@@ -41,7 +46,7 @@
         class="btn-egb-soft"
         [disabled]="!result()"
         [attr.aria-expanded]="expanded"
-        (click)="expanded = !expanded"
+        (click)="toggleExpanded()"
       >
         <i class="fa-solid fa-list-check" aria-hidden="true"></i>
         <span>{{ 'v2Details' | t }}</span>
@@ -67,7 +72,8 @@
   }
 
   @if (result(); as balance) {
-    <dl class="egb-kpi-strip">
+    <div class="egb-collapsible" [hidden]="!expanded">
+      <dl class="egb-kpi-strip">
       <div class="egb-kpi-cell">
         <span class="egb-kpi-icon egb-kpi-icon--amber" aria-hidden="true">
           <i class="fa-solid fa-coins"></i>
@@ -140,7 +146,7 @@
       </div>
     </dl>
 
-    <div class="egb-body" [hidden]="!expanded">
+    <div class="egb-body">
       <div class="egb-subcard">
         <div class="table-responsive">
           <table class="table table-sm align-middle text-nowrap egb-table">
@@ -341,6 +347,7 @@
           }
         </div>
       </details>
+    </div>
     </div>
   }
 </section>
