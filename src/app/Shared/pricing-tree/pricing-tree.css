@@ -1,21 +1,34 @@
-:host,
-.choices,
-.pricing-group {
-  display: grid;
-  gap: var(--pt-gap, 0.35rem);
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pt-section-gap, 0.65rem);
   overflow-wrap: anywhere;
+}
+
+.choices {
+  display: grid;
+  gap: var(--pt-gap, 0.45rem);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--pt-grid-min, 12rem)), 1fr));
+}
+
+/* ===== Flat Collapsible Section Header (Zero Nested Card) ===== */
+.pricing-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
 }
 
 .pricing-group__header {
   width: 100%;
-  min-height: 34px;
-  padding: 0.32rem 0.55rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: #f8fafc;
-  color: #10243b;
-  font-size: 0.77rem;
+  min-height: 32px;
+  padding: 0.25rem 0.35rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #142238;
+  font-size: 0.8rem;
   font-weight: 800;
+  line-height: 1.55;
   display: flex;
   align-items: center;
   gap: 0.42rem;
@@ -23,35 +36,39 @@
   cursor: pointer;
   transition:
     background-color 140ms ease,
-    border-color 140ms ease,
     color 140ms ease;
 }
 
 .pricing-group__header:hover {
-  background: #eff6ff;
-  border-color: #93c5fd;
-}
-
-.pricing-group__header.is-open {
-  background: #eff6ff;
-  border-color: #93c5fd;
+  background: #f1f5f9;
 }
 
 .pricing-group__chevron {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 5px;
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: transparent;
+  color: #64748b;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 0.68rem;
   flex-shrink: 0;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.pricing-group__header.is-open .pricing-group__chevron {
+  color: #10243b;
 }
 
 .pricing-group__name {
   min-width: 0;
+  color: #142238;
+  line-height: 1.6;
+  padding-block: 1px;
+  white-space: nowrap;
 }
 
 .pricing-group__count {
@@ -62,50 +79,62 @@
   height: 18px;
   padding: 0 0.36rem;
   border-radius: 999px;
-  background: #e0e7ff;
-  color: #4338ca;
+  background: #eaf0f6;
+  color: #10243b;
   font-size: 0.66rem;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pricing-group__rule {
+  flex: 1 1 16px;
+  height: 1px;
+  background: #eef2f7;
 }
 
 .pricing-group__selected-chip {
-  padding: 0.1rem 0.45rem;
+  padding: 0.1rem 0.48rem;
   border-radius: 999px;
   background: #ecfdf5;
   border: 0;
   color: #047857;
   font-size: 0.68rem;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .pricing-group__children {
-  padding-inline-start: 0.55rem;
-  border-inline-start: 2px solid #bfdbfe;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
-.choices {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--pt-grid-min, 9.5rem)), 1fr));
+.pricing-standalone.has-groups {
+  padding-top: 0.55rem;
+  border-top: 1px solid #eef2f7;
 }
 
+/* ===== Compact Single-Row Selectable Tiles ===== */
 .pricing-choice-row {
   display: flex;
-  gap: 0.3rem;
+  gap: 0.35rem;
   min-width: 0;
 }
 
 .pricing-tile {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: var(--pt-tile-min-height, 48px);
-  padding: var(--pt-tile-padding, 0.38rem 0.55rem);
-  border: 1px solid var(--pt-tile-border, #bfdbfe);
-  border-radius: var(--pt-tile-radius, 8px);
-  background: var(--pt-tile-bg, #f8fbff);
-  color: #10243b;
+  min-height: var(--pt-tile-min-height, 42px);
+  padding: var(--pt-tile-padding, 0.45rem 0.65rem);
+  border: 1px solid var(--pt-tile-border, #e6ecf3);
+  border-radius: var(--pt-tile-radius, 9px);
+  background: var(--pt-tile-bg, #f7f9fc);
+  color: #142238;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--pt-tile-gap, 0.24rem);
+  gap: var(--pt-tile-gap, 0.5rem);
   text-align: start;
   cursor: pointer;
   transition:
@@ -116,29 +145,29 @@
 }
 
 .pricing-tile:hover:not(:disabled):not(.active) {
-  border-color: var(--pt-tile-hover-border, #2563eb);
-  background: var(--pt-tile-hover-bg, #eff6ff);
-  box-shadow: var(--pt-tile-hover-shadow, 0 2px 6px rgba(37, 99, 235, 0.1));
+  border-color: var(--pt-tile-hover-border, #d3dde9);
+  background: var(--pt-tile-hover-bg, #eef3f8);
+  box-shadow: var(--pt-tile-hover-shadow, none);
 }
 
 .pricing-tile.active {
-  border-color: var(--pt-tile-active-border, #1d4ed8);
-  background: var(--pt-tile-active-bg, #1d4ed8);
+  border-color: var(--pt-tile-active-border, #10243b);
+  background: var(--pt-tile-active-bg, #10243b);
   color: #ffffff;
-  box-shadow: var(--pt-tile-active-shadow, 0 3px 10px rgba(29, 78, 216, 0.22));
+  box-shadow: var(--pt-tile-active-shadow, 0 2px 8px rgba(16, 36, 59, 0.16));
 }
 
 .pricing-tile.active:hover:not(:disabled) {
-  border-color: var(--pt-tile-active-hover-border, #1e40af);
-  background: var(--pt-tile-active-hover-bg, #1e40af);
+  border-color: var(--pt-tile-active-hover-border, #172d46);
+  background: var(--pt-tile-active-hover-bg, #172d46);
   color: #ffffff;
-  box-shadow: var(--pt-tile-active-hover-shadow, 0 4px 12px rgba(29, 78, 216, 0.28));
+  box-shadow: var(--pt-tile-active-hover-shadow, 0 3px 10px rgba(16, 36, 59, 0.22));
 }
 
 .pricing-tile:focus-visible,
 .pricing-group__header:focus-visible,
 .pricing-add-btn:focus-visible {
-  outline: 2px solid #1d4ed8;
+  outline: 2px solid #10243b;
   outline-offset: 2px;
 }
 
@@ -147,85 +176,87 @@
   cursor: not-allowed;
 }
 
-.pricing-tile__top {
+.pricing-tile__main {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.35rem;
-  width: 100%;
-}
-
-.pricing-tile__name {
-  font-size: var(--pt-tile-name-size, 0.76rem);
-  font-weight: 800;
-  color: #10243b;
-  line-height: 1.3;
-}
-
-.pricing-tile.active .pricing-tile__name {
-  color: #ffffff;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .pricing-tile__check {
-  color: var(--pt-check-color, #60a5fa);
-  font-size: var(--pt-check-size, 0.8rem);
+  color: var(--pt-check-color, #94a3b8);
+  font-size: var(--pt-check-size, 0.85rem);
   line-height: 1;
   flex-shrink: 0;
-  margin-top: 0.08rem;
   transition: color 140ms ease;
 }
 
 .pricing-tile:hover:not(:disabled):not(.active) .pricing-tile__check {
-  color: var(--pt-check-hover-color, #2563eb);
+  color: var(--pt-check-hover-color, #10243b);
 }
 
 .pricing-tile.active .pricing-tile__check {
   color: #34d399;
 }
 
-.pricing-tile__meta {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.25rem;
+.pricing-tile__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
 }
 
-.pricing-tile__amount {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--pt-amount-padding, 0.1rem 0.44rem);
-  border-radius: 6px;
-  background: #ecfdf5;
-  border: 1px solid var(--pt-amount-border, #a7f3d0);
-  color: #047857;
-  font-size: var(--pt-tile-amount-size, 0.73rem);
+.pricing-tile__name {
+  font-size: var(--pt-tile-name-size, 0.8rem);
   font-weight: 800;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
+  color: #142238;
+  line-height: 1.55;
+  padding-block: 1px;
 }
 
-.pricing-tile.active .pricing-tile__amount {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: transparent;
+.pricing-tile.active .pricing-tile__name {
   color: #ffffff;
 }
 
 .pricing-tile__duration {
   font-size: 0.68rem;
-  font-weight: 700;
-  color: #4f46e5;
+  font-weight: 600;
+  color: #64748b;
+  line-height: 1.4;
 }
 
 .pricing-tile.active .pricing-tile__duration {
-  color: #dbeafe;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.pricing-tile__amount {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: var(--pt-amount-padding, 0.14rem 0.48rem);
+  border-radius: 6px;
+  background: #ecfdf5;
+  border: 0;
+  color: #0d9488;
+  font-size: var(--pt-tile-amount-size, 0.75rem);
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pricing-tile.active .pricing-tile__amount {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
 }
 
 .pricing-add-btn {
   min-width: 34px;
   border-radius: 8px;
-  border: 1px solid #a7f3d0;
-  background: #ecfdf5;
-  color: #047857;
+  border: 1px solid #e6ecf3;
+  background: #f7f9fc;
+  color: #10243b;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -237,8 +268,8 @@
 }
 
 .pricing-add-btn:hover:not(:disabled) {
-  background: #047857;
-  border-color: #047857;
+  background: #10243b;
+  border-color: #10243b;
   color: #ffffff;
 }
 

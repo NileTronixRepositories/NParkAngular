@@ -39,7 +39,12 @@
     </div>
   </header>
 
-  <ng-template #denied><div role="alert" class="alert alert-danger">{{ t('denied') }}</div></ng-template>
+  <ng-template #denied>
+    <div role="alert" class="denied-banner">
+      <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+      <span>{{ t('denied') }}</span>
+    </div>
+  </ng-template>
   <!-- Main Responsive Split Layout (65% Table / 35% Sticky Form) -->
   <div class="pricing-grid" *ngIf="canRead; else denied">
     <!-- Table / List Section -->
@@ -74,63 +79,146 @@
           </div>
         </div>
 
-        <details class="border rounded-3 p-2">
-          <summary class="fw-semibold">{{ t('categories') }}</summary>
-          <form class="d-flex flex-wrap align-items-center gap-2 my-2" (submit)="$event.preventDefault(); saveCategory()">
-            <select #type class="form-select form-select-sm w-auto" [attr.aria-label]="t('type_label')"
-              [value]="managerType()" [disabled]="!!renaming() || saving()" (change)="managerType.set(+type.value)">
-              @for (item of types; track item) {
-                <option [value]="item">{{ typeLabel(item) }}</option>
+        <details class="cat-manager">
+          <summary class="cat-manager__summary">
+            <span class="cat-manager__summary-main">
+              <i class="fa-solid fa-layer-group cat-manager__icon" aria-hidden="true"></i>
+              <span class="cat-manager__title">{{ t('categories') }}</span>
+              @if (!categoryError() && !categoriesLoading()) {
+                <span class="cat-manager__badge" dir="ltr">{{ managedParents().length }}</span>
               }
-            </select>
-            @if (renaming() || canCreate) {
-              <input class="form-control form-control-sm w-auto flex-grow-1" maxlength="100" required
-                [formControl]="categoryName" [placeholder]="t('category_name')" [attr.aria-label]="t('category_name')" />
-              <button class="btn btn-primary btn-sm" type="submit" [disabled]="busy() || categoryName.invalid">
-                {{ t(renaming() ? 'save' : 'add') }}
-              </button>
-              @if (renaming()) {
-                <button type="button" class="btn btn-light btn-sm" [disabled]="saving()" (click)="editCategory()">
-                  {{ t('reset') }}
-                </button>
-              }
-            }
-          </form>
-          @if (!categoryError() && !categoriesLoading()) {
-            @for (category of managedParents(); track category.id) {
-              <div class="d-flex align-items-center flex-wrap gap-2 border-top py-2">
-                <bdi class="text-break flex-grow-1">{{ category.name }}</bdi>
-                <span class="badge text-bg-light">{{ t('children') }} · {{ category.childrenCount }}</span>
-                @if (canUpdate) {
-                  <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="busy()"
-                    [attr.aria-label]="t('edit') + ' ' + category.name"
-                    (click)="editCategory(category)">{{ t('edit') }}</button>
+            </span>
+            <i class="fa-solid fa-chevron-down cat-manager__chevron" aria-hidden="true"></i>
+          </summary>
+
+          <div class="cat-manager__body">
+            <form
+              class="cat-manager__form"
+              (submit)="$event.preventDefault(); saveCategory()"
+            >
+              <select
+                #type
+                class="cat-manager__select"
+                [attr.aria-label]="t('type_label')"
+                [value]="managerType()"
+                [disabled]="!!renaming() || saving()"
+                (change)="managerType.set(+type.value)"
+              >
+                @for (item of types; track item) {
+                  <option [value]="item">{{ typeLabel(item) }}</option>
                 }
-                @if (canDelete) {
-                  <button type="button" class="btn btn-sm btn-outline-danger"
-                    [disabled]="busy() || category.childrenCount !== 0"
-                    [title]="category.childrenCount !== 0 ? t('has_children') : t('delete_action')"
-                    [attr.aria-label]="(category.childrenCount !== 0 ? t('has_children') : t('delete_action')) + ' ' + category.name"
-                    (click)="removeCategory(category)">
-                    {{ t('delete_action') }}
+              </select>
+
+              @if (renaming() || canCreate) {
+                <input
+                  class="cat-manager__input"
+                  maxlength="100"
+                  required
+                  [formControl]="categoryName"
+                  [placeholder]="t('category_name')"
+                  [attr.aria-label]="t('category_name')"
+                />
+                <div class="cat-manager__form-actions">
+                  <button
+                    class="cat-manager__submit"
+                    type="submit"
+                    [disabled]="busy() || categoryName.invalid"
+                  >
+                    <i
+                      class="fa-solid"
+                      [ngClass]="renaming() ? 'fa-check' : 'fa-plus'"
+                      aria-hidden="true"
+                    ></i>
+                    <span>{{ t(renaming() ? 'save' : 'add') }}</span>
                   </button>
+                  @if (renaming()) {
+                    <button
+                      type="button"
+                      class="cat-manager__cancel"
+                      [disabled]="saving()"
+                      (click)="editCategory()"
+                    >
+                      {{ t('reset') }}
+                    </button>
+                  }
+                </div>
+              }
+            </form>
+
+            @if (!categoryError() && !categoriesLoading()) {
+              <div class="cat-manager__list">
+                @for (category of managedParents(); track category.id) {
+                  <div
+                    class="cat-manager__row"
+                    [class.is-renaming]="renaming() === category.id"
+                  >
+                    <bdi class="cat-manager__name">{{ category.name }}</bdi>
+                    <span class="cat-manager__count">
+                      {{ t('children') }} · <span dir="ltr">{{ category.childrenCount }}</span>
+                    </span>
+                    <div class="cat-manager__actions">
+                      @if (canUpdate) {
+                        <button
+                          type="button"
+                          class="cat-action-btn cat-action-btn--edit"
+                          [disabled]="busy()"
+                          [attr.aria-label]="t('edit') + ' ' + category.name"
+                          (click)="editCategory(category)"
+                        >
+                          <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+                          <span>{{ t('edit') }}</span>
+                        </button>
+                      }
+                      @if (canDelete) {
+                        <button
+                          type="button"
+                          class="cat-action-btn cat-action-btn--delete"
+                          [disabled]="busy() || category.childrenCount !== 0"
+                          [title]="category.childrenCount !== 0 ? t('has_children') : t('delete_action')"
+                          [attr.aria-label]="
+                            (category.childrenCount !== 0 ? t('has_children') : t('delete_action')) +
+                            ' ' +
+                            category.name
+                          "
+                          (click)="removeCategory(category)"
+                        >
+                          <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+                          <span>{{ t('delete_action') }}</span>
+                        </button>
+                      }
+                    </div>
+                  </div>
+                } @empty {
+                  <div class="cat-manager__empty">{{ t('no_categories') }}</div>
                 }
               </div>
-            } @empty {
-              <div class="text-muted small">{{ t('no_categories') }}</div>
+
+              @if (canDelete && managedParents().length) {
+                <p class="cat-manager__hint">
+                  <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                  <span>{{ t('has_children') }}</span>
+                </p>
+              }
             }
-            @if (canDelete && managedParents().length) {
-              <small class="text-muted">{{ t('has_children') }}</small>
-            }
-          }
+          </div>
         </details>
+
         @if (categoryError()) {
-          <div role="alert" class="text-danger">
-            {{ t('category_error') }}
-            <button type="button" class="btn btn-link btn-sm" (click)="refresh()">{{ t('retry') }}</button>
+          <div role="alert" class="cat-status cat-status--error">
+            <span class="cat-status__msg">
+              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+              <span>{{ t('category_error') }}</span>
+            </span>
+            <button type="button" class="cat-status__retry" (click)="refresh()">
+              <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+              <span>{{ t('retry') }}</span>
+            </button>
           </div>
         } @else if (categoriesLoading()) {
-          <span role="status">{{ t('loading') }}</span>
+          <div role="status" class="cat-status cat-status--loading">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>{{ t('loading') }}</span>
+          </div>
         }
 
 
@@ -170,8 +258,14 @@
             <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
             {{ t('cat_exit') }}
           </button>
-          <select #parent class="form-select form-select-sm w-auto mw-100" [attr.aria-label]="t('parent')"
-            [disabled]="busy()" [value]="parentFilter()" (change)="setParentFilter(parent.value)">
+          <select
+            #parent
+            class="filter-select"
+            [attr.aria-label]="t('parent')"
+            [disabled]="busy()"
+            [value]="parentFilter()"
+            (change)="setParentFilter(parent.value)"
+          >
             <option value="">{{ t('all_parents') }}</option>
             <option value="standalone">{{ t('standalone') }}</option>
             @for (category of filteredParents(); track category.id) {
@@ -218,7 +312,14 @@
               <td class="col-index num-cell" dir="ltr">
                 {{ (page() - 1) * pageSize() + (i + 1) }}
               </td>
-              <td class="name-cell"><i *ngIf="r.id === linkedPlanId" class="bi bi-pin-angle-fill text-primary"></i> {{ r.name }}</td>
+              <td class="name-cell">
+                <i
+                  *ngIf="r.id === linkedPlanId"
+                  class="bi bi-pin-angle-fill linked-pin-icon"
+                  aria-hidden="true"
+                ></i>
+                {{ r.name }}
+              </td>
               <td>
                 <div class="type-badges">
                   <span
@@ -233,7 +334,11 @@
                   </span>
                 </div>
               </td>
-              <td>{{ r.categoryName || t('standalone') }}</td>
+              <td>
+                <span [class]="r.categoryName ? 'parent-pill' : 'parent-standalone'">
+                  {{ r.categoryName || t('standalone') }}
+                </span>
+              </td>
               <td class="window-cell num-cell" dir="ltr">
                 {{ rowDetailsLabel(r) }}
               </td>
@@ -286,18 +391,29 @@
         >
           <div class="mobile-scheme-card__top">
             <div>
-              <h3 class="mobile-scheme-card__name"><i *ngIf="r.id === linkedPlanId" class="bi bi-pin-angle-fill text-primary"></i> {{ r.name }}</h3>
-              <small>{{ r.categoryName || t('standalone') }}</small>
-              <div class="type-badges">
-                <span
-                  class="type-badge"
-                  [class.type-badge--enter]="r.pricingSchemeType === PricingSchemeType.Entrance"
-                  [class.type-badge--subscription]="
-                    r.pricingSchemeType === PricingSchemeType.Subscription
-                  "
-                  [class.type-badge--exit]="r.pricingSchemeType === PricingSchemeType.Exit"
-                >
-                  {{ typeLabel(r.pricingSchemeType) }}
+              <h3 class="mobile-scheme-card__name">
+                <i
+                  *ngIf="r.id === linkedPlanId"
+                  class="bi bi-pin-angle-fill linked-pin-icon"
+                  aria-hidden="true"
+                ></i>
+                {{ r.name }}
+              </h3>
+              <div class="mobile-scheme-card__meta">
+                <div class="type-badges">
+                  <span
+                    class="type-badge"
+                    [class.type-badge--enter]="r.pricingSchemeType === PricingSchemeType.Entrance"
+                    [class.type-badge--subscription]="
+                      r.pricingSchemeType === PricingSchemeType.Subscription
+                    "
+                    [class.type-badge--exit]="r.pricingSchemeType === PricingSchemeType.Exit"
+                  >
+                    {{ typeLabel(r.pricingSchemeType) }}
+                  </span>
+                </div>
+                <span [class]="r.categoryName ? 'parent-pill' : 'parent-standalone'">
+                  {{ r.categoryName || t('standalone') }}
                 </span>
               </div>
             </div>
@@ -460,7 +576,7 @@
         <div class="form-grid-fields">
           <div class="field-group field-group--full">
             <label class="field-label" for="scheme-parent">{{ t('parent') }}</label>
-            <select class="field-input" id="scheme-parent" formControlName="categoryId">
+            <select class="field-input field-select" id="scheme-parent" formControlName="categoryId">
               <option [ngValue]="null">{{ t('standalone') }}</option>
               @for (category of formParents(); track category.id) {
                 <option [ngValue]="category.id">{{ category.name }}</option>

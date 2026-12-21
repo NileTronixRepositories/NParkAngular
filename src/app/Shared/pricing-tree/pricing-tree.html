@@ -1,5 +1,5 @@
 @for (group of view().groups; track group.id) {
-  @let open = !!matches() || expanded().has(group.id);
+  @let open = !!matches() || !collapsed().has(group.id);
   <div class="pricing-group">
     <button
       type="button"
@@ -12,9 +12,10 @@
         <i class="bi" [class]="open ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
       </span>
       <bdi class="pricing-group__name">{{ group.name }}</bdi>
-      <span class="pricing-group__count">{{ group.rows.length }}</span>
+      <span class="pricing-group__count" dir="ltr">{{ group.rows.length }}</span>
+      <span class="pricing-group__rule" aria-hidden="true"></span>
       @if (!open && selectedParent()?.id === group.id) {
-        <bdi class="pricing-group__selected-chip ms-auto">
+        <bdi class="pricing-group__selected-chip">
           {{ catalog().byId.get(selectedId() ?? '')?.name }}
         </bdi>
       }
@@ -27,7 +28,9 @@
   </div>
 }
 @if (view().standalone.length) {
-  <ng-container *ngTemplateOutlet="choices; context: { $implicit: view().standalone }" />
+  <div class="pricing-standalone" [class.has-groups]="view().groups.length > 0">
+    <ng-container *ngTemplateOutlet="choices; context: { $implicit: view().standalone }" />
+  </div>
 }
 
 <ng-template #choices let-rows>
@@ -43,18 +46,18 @@
           [attr.aria-pressed]="isSelected"
           (click)="selected.emit(row.id)"
         >
-          <span class="pricing-tile__top">
-            <bdi class="pricing-tile__name">{{ row.name }}</bdi>
+          <span class="pricing-tile__main">
             <span class="pricing-tile__check" aria-hidden="true">
               <i class="bi" [class]="isSelected ? 'bi-check-circle-fill' : 'bi-circle'"></i>
             </span>
+            <span class="pricing-tile__text">
+              <bdi class="pricing-tile__name">{{ row.name }}</bdi>
+              @if (row.duration) {
+                <span class="pricing-tile__duration">{{ row.duration }}</span>
+              }
+            </span>
           </span>
-          <span class="pricing-tile__meta">
-            <bdi class="pricing-tile__amount">{{ row.amount }}</bdi>
-            @if (row.duration) {
-              <span class="pricing-tile__duration">· {{ row.duration }}</span>
-            }
-          </span>
+          <bdi class="pricing-tile__amount">{{ row.amount }}</bdi>
         </button>
         @if (addLabel()) {
           <button

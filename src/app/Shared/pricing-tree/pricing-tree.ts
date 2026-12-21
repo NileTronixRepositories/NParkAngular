@@ -22,11 +22,11 @@ export class PricingTree {
   private readonly language = inject(LanguageService);
 
   readonly selectedParent = computed(() => this.catalog().parentById.get(this.selectedId() ?? ''));
-  readonly expanded = linkedSignal({
+  readonly collapsed = linkedSignal({
     source: this.selectedParent,
     computation: (parent, previous): Set<string> => {
       const ids = new Set<string>(previous?.value);
-      if (parent) ids.add(parent.id);
+      if (parent) ids.delete(parent.id);
       return ids;
     },
   });
@@ -53,8 +53,8 @@ export class PricingTree {
   });
 
   toggle(id: string): void {
-    const ids = new Set(this.expanded());
+    const ids = new Set(this.collapsed());
     if (!ids.delete(id)) ids.add(id);
-    this.expanded.set(ids);
+    this.collapsed.set(ids);
   }
 }

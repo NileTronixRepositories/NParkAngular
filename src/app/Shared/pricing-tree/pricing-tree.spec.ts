@@ -47,7 +47,7 @@ describe('PricingTree', () => {
     fixture.detectChanges();
   });
 
-  it('renders expandable category headers with aria-expanded and standalone leaves directly (HPR-FE-T24/T26/T67)', () => {
+  it('renders category headers expanded by default with aria-expanded and lets users collapse/expand locally (HPR-FE-T24/T26/T67)', () => {
     const selectedSpy = jasmine.createSpy('selected');
     fixture.componentInstance.selected.subscribe(selectedSpy);
 
@@ -55,38 +55,48 @@ describe('PricingTree', () => {
       fixture.nativeElement.querySelectorAll('button[aria-expanded]'),
     ) as HTMLButtonElement[];
     expect(headers.length).toBe(2);
-    expect(headers[0].getAttribute('aria-expanded')).toBe('false');
-    expect(headers[1].getAttribute('aria-expanded')).toBe('false');
+    expect(headers[0].getAttribute('aria-expanded')).toBe('true');
+    expect(headers[1].getAttribute('aria-expanded')).toBe('true');
 
     // Standalone leaf is immediately visible and selectable
-    const standaloneBtn = fixture.nativeElement.querySelector('button[aria-pressed]') as HTMLButtonElement;
-    expect(standaloneBtn.textContent).toContain('VIP');
+    const leafBtns = Array.from(
+      fixture.nativeElement.querySelectorAll('button[aria-pressed]'),
+    ) as HTMLButtonElement[];
+    const standaloneBtn = leafBtns.find((b) => b.textContent?.includes('VIP')) as HTMLButtonElement;
+    expect(standaloneBtn).toBeTruthy();
     expect(standaloneBtn.textContent).toContain('100');
 
-    // Clicking a category header expands children locally and never emits selection
+    // Clicking an open category header collapses its children locally and never emits selection
+    headers[0].click();
+    fixture.detectChanges();
+    expect(headers[0].getAttribute('aria-expanded')).toBe('false');
+    expect(selectedSpy).not.toHaveBeenCalled();
+
+    // Clicking again expands children without emitting selection
     headers[0].click();
     fixture.detectChanges();
     expect(headers[0].getAttribute('aria-expanded')).toBe('true');
     expect(selectedSpy).not.toHaveBeenCalled();
-
-    // Collapsing hides children again without emitting selection
-    headers[0].click();
-    fixture.detectChanges();
-    expect(headers[0].getAttribute('aria-expanded')).toBe('false');
-    expect(selectedSpy).not.toHaveBeenCalled();
   });
 
-  it('resolves duplicate display names by distinct leaf ID and auto-expands preselected parent (HPR-FE-T27/T46)', () => {
+  it('resolves duplicate display names by distinct leaf ID and auto-expands a collapsed preselected parent (HPR-FE-T27/T46)', () => {
     const selectedSpy = jasmine.createSpy('selected');
     fixture.componentInstance.selected.subscribe(selectedSpy);
-
-    // Preselect Military -> Passenger Car
-    fixture.componentRef.setInput('selectedId', 'leaf-mil-car');
-    fixture.detectChanges();
 
     const headers = Array.from(
       fixture.nativeElement.querySelectorAll('button[aria-expanded]'),
     ) as HTMLButtonElement[];
+
+    // Collapse both headers first, then preselect Military -> Passenger Car
+    headers[0].click();
+    headers[1].click();
+    fixture.detectChanges();
+    expect(headers[0].getAttribute('aria-expanded')).toBe('false');
+    expect(headers[1].getAttribute('aria-expanded')).toBe('false');
+
+    fixture.componentRef.setInput('selectedId', 'leaf-mil-car');
+    fixture.detectChanges();
+
     expect(headers[0].getAttribute('aria-expanded')).toBe('false');
     expect(headers[1].getAttribute('aria-expanded')).toBe('true');
 
