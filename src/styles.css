@@ -522,6 +522,41 @@ body .btn.btn-help-tour span {
   border-radius: 50px 0 0 50px !important;
 }
 
+/* Global RTL Bootstrap .form-select & validation icon positioning */
+[dir='rtl'] .form-select {
+  padding-right: 0.75rem;
+  padding-left: 2.25rem;
+  background-position: left 0.75rem center;
+}
+
+[dir='rtl'] .form-select-sm {
+  padding-right: 0.5rem;
+  padding-left: 2rem;
+  background-position: left 0.65rem center;
+}
+
+[dir='rtl'] .form-select-lg {
+  padding-right: 1rem;
+  padding-left: 2.5rem;
+  background-position: left 0.85rem center;
+}
+
+[dir='rtl'] .form-select.is-valid,
+[dir='rtl'] .form-select.is-invalid {
+  padding-right: 0.75rem;
+  padding-left: 4.125rem;
+  background-position:
+    left 0.75rem center,
+    center left 2.25rem;
+}
+
+[dir='rtl'] .form-control.is-valid,
+[dir='rtl'] .form-control.is-invalid {
+  padding-right: 0.75rem;
+  padding-left: calc(1.5em + 0.75rem);
+  background-position: left calc(0.375em + 0.1875rem) center;
+}
+
 /* ================================
    Shepherd / Popper RTL + z-index fixes
    ================================ */

@@ -166,11 +166,21 @@ export class Dashboard {
   readonly fields = computed(() =>
     filterOptions(this.section, { ...this.state().q, ...this.draft() }),
   );
-  readonly panels = computed(() =>
-    this.section === 'Overview'
-      ? (['Overview', 'Alerts'] as Section[])
-      : [this.section, ...(analytics[this.section] ?? [])],
-  );
+  readonly subPanels = computed(() => analytics[this.section] ?? []);
+  readonly activeSubPanel = signal<Section | null>(null);
+  readonly selectedSubPanel = computed(() => {
+    const list = this.subPanels();
+    if (list.length <= 1) return null;
+    const cur = this.activeSubPanel();
+    return cur && list.includes(cur) ? cur : list[0];
+  });
+  readonly secondaryPanels = computed(() => {
+    if (this.section === 'Overview') return ['Alerts'] as Section[];
+    const selected = this.selectedSubPanel();
+    if (selected) return [selected];
+    return this.subPanels();
+  });
+  readonly panels = computed(() => [this.section, ...this.secondaryPanels()]);
   readonly access = toSignal(
     this.auth.sessionChanged$.pipe(
       startWith(undefined),
@@ -288,6 +298,9 @@ export class Dashboard {
       queryParams: Object.fromEntries(Object.entries(q).filter(([, v]) => v !== '')),
       state: { parent: this.parent, parentLabel: this.parentLabel },
     });
+  }
+  selectSubPanel(s: Section) {
+    this.activeSubPanel.set(s);
   }
   reload() {
     if (this.auth.canViewDashboard) void this.refresh.hub.start().catch(() => {});

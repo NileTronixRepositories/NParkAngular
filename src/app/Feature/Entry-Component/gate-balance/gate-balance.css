@@ -30,6 +30,10 @@
   border-bottom: 1px solid #e2e8f0;
 }
 
+.gb-card--collapsed .gb-header {
+  border-bottom: 0;
+}
+
 .gb-header-title-group {
   display: flex;
   align-items: center;

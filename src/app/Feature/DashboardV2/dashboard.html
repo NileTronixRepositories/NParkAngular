@@ -23,6 +23,9 @@
               <span>{{ l.t(finance ? 'reconciliation' : 'dashboard') }}</span>
             </div>
             <h1 class="page-title dv2-page-title">{{ l.t(section) }}</h1>
+            @if (l.hasSubtitle(section)) {
+              <p class="dv2-page-subtitle">{{ l.t('subtitle.' + section) }}</p>
+            }
           </div>
         </div>
 
@@ -61,7 +64,7 @@
     </header>
 
     <nav class="dv2-nav" [attr.aria-label]="l.t('dashboard')">
-      <div class="dv2-tabs">
+      <div class="dv2-tabs" role="list">
         @for (s of sections; track s) {
           @if (api.allowed(s)) {
             <a
@@ -70,32 +73,50 @@
               [attr.aria-current]="section === s ? 'page' : null"
               [routerLink]="routeFor(s)"
               [queryParams]="carry(s)"
-              >{{ l.t(s) }}</a
             >
+              <i
+                class="bi dv2-tab-icon"
+                aria-hidden="true"
+                [class.bi-speedometer2]="s === 'Overview'"
+                [class.bi-arrow-left-right]="s === 'Traffic'"
+                [class.bi-cash-stack]="s === 'Finance'"
+                [class.bi-person-badge]="s === 'MemberSummary'"
+                [class.bi-door-open]="s === 'Gates'"
+                [class.bi-bell]="s === 'Alerts'"
+                [class.bi-activity]="s === 'Activity'"
+              ></i>
+              <span>{{ l.t(s) }}</span>
+            </a>
           }
         }
       </div>
-      <select
-        class="form-select form-select-sm dv2-explore-select"
-        [attr.aria-label]="l.t('records')"
-        [ngModel]="explorers.includes(section) ? section : ''"
-        (ngModelChange)="router.navigateByUrl(routeFor($event))"
-      >
-        <option value="" disabled>{{ l.t('explore') }}</option>
-        @for (s of explorers; track s) {
-          @if (api.allowed(s)) {
-            <option [value]="s">{{ l.t(s) }}</option>
+      <div class="dv2-explore-wrap">
+        <i class="bi bi-table dv2-explore-icon" aria-hidden="true"></i>
+        <select
+          class="form-select form-select-sm dv2-explore-select"
+          [attr.aria-label]="l.t('records')"
+          [ngModel]="explorers.includes(section) ? section : ''"
+          (ngModelChange)="router.navigateByUrl(routeFor($event))"
+        >
+          <option value="" disabled>{{ l.t('explore') }}</option>
+          @for (s of explorers; track s) {
+            @if (api.allowed(s)) {
+              <option [value]="s">{{ l.t(s) }}</option>
+            }
           }
-        }
-      </select>
+        </select>
+      </div>
     </nav>
 
     @if (fields().length || hasPeriod()) {
       <details class="dv2-filters" [open]="state().q['period'] === 'custom'">
         <summary class="dv2-filters-summary">
           <span class="dv2-filters-title">
-            <i class="bi bi-funnel"></i>
+            <i class="bi bi-sliders2"></i>
             <span>{{ l.t('filters') }}</span>
+            @if (activeFilters().length) {
+              <span class="dv2-filters-count">{{ activeFilters().length }}</span>
+            }
           </span>
           @let q = state().q;
           @let start = q['from'] || q['fromUtc'];
@@ -165,11 +186,40 @@
     }
 
     @for (session of access(); track session) {
-      @for (s of panels(); track s) {
+      <np-panel
+        [section]="section"
+        [state]="state()"
+        [secondary]="false"
+        (page)="navigate($event)"
+      />
+      @if (subPanels().length > 1) {
+        <div class="dv2-subtabs" role="tablist" [attr.aria-label]="l.t(section)">
+          @for (sub of subPanels(); track sub) {
+            <button
+              type="button"
+              role="tab"
+              class="dv2-subtab"
+              [class.is-active]="selectedSubPanel() === sub"
+              [attr.aria-selected]="selectedSubPanel() === sub"
+              (click)="selectSubPanel(sub)"
+            >
+              <i
+                class="bi dv2-subtab-icon"
+                aria-hidden="true"
+                [class.bi-bar-chart-line]="sub === 'TrafficTrends'"
+                [class.bi-grid-3x3-gap]="sub === 'Heatmap'"
+                [class.bi-graph-up]="sub === 'Occupancy'"
+              ></i>
+              <span>{{ l.t(sub) }}</span>
+            </button>
+          }
+        </div>
+      }
+      @for (s of secondaryPanels(); track s) {
         <np-panel
           [section]="s"
           [state]="state()"
-          [secondary]="s !== section"
+          [secondary]="true"
           (page)="navigate($event)"
         />
       }

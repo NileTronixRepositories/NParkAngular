@@ -123,6 +123,29 @@ export class IssueTicketBlockComponent {
     return this.issuanceUiState !== 'Idle';
   }
 
+  get showIssuedReceiptCard(): boolean {
+    return (
+      !!this.lastIssuedTicketId ||
+      (!!this.activeEntryRequest && !this.entryStatusPanelDismissed && this.isEntryIssued)
+    );
+  }
+
+  get showStandaloneIssuanceBanner(): boolean {
+    if (!this.showUnifiedIssuanceBanner) return false;
+    if (this.issuanceUiState === 'Completed' && this.showIssuedReceiptCard) return false;
+    return true;
+  }
+
+  get issuedReceiptHeadline(): string {
+    if (this.issuanceUiState === 'Completed') {
+      return this.unifiedIssuanceStatusMessage;
+    }
+    if (this.activeEntryRequest && !this.entryStatusPanelDismissed && this.isEntryIssued) {
+      return this.entryStatusLabel;
+    }
+    return this.t('entry_status_completed');
+  }
+
   get showStandaloneEntryError(): boolean {
     const message = this.entryErrorMessage?.trim();
     if (!message) return false;

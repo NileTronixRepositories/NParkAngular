@@ -1,4 +1,4 @@
-import { Component, EventEmitter, OnDestroy, OnInit, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Subscription, finalize, merge, auditTime, EMPTY } from 'rxjs';
@@ -44,7 +44,20 @@ export class GateBalance implements OnInit, OnDestroy {
   readonly time = cairoTime;
   @Output() settle = new EventEmitter<void>();
 
+  private userToggled = false;
   expanded = false;
+
+  @Input()
+  set defaultExpanded(value: boolean) {
+    if (!this.userToggled) {
+      this.expanded = value;
+    }
+  }
+
+  toggleExpanded(): void {
+    this.userToggled = true;
+    this.expanded = !this.expanded;
+  }
   loading = false;
   error: 'forbidden' | 'unavailable' | null = null;
   balance?: GateOutstandingBalance;

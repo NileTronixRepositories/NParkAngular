@@ -9,3 +9,4 @@ description: "Use for page redesign, UI systems, mobile UX, tablet and desktop a
 - Mobile task-first ordering, touch targets, keyboard/safe-area handling, progressive disclosure and meaningful actions; keep all required functionality accessible.
 - Tables, complex filters, bulk actions and multi-step forms require deliberate mobile patterns; no forced horizontally scrolling app shell.
 - Support loading/empty/no-results/error/forbidden/success states; no visual-only changes that silently remove behavior.
+- **NPark visual lock:** No colored borders or colored accent side-bars (neutral hairlines only); no nested cards or card-per-datum grids (use unified hairline KPI strips, flat tables, sub-tabs, and progressive disclosure); keep padding/density compact to avoid bloated blocks and excessive scrolling; preserve all APIs, drill-down links, and RTL/LTR alignment.

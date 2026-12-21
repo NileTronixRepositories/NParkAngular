@@ -222,7 +222,10 @@
     />
     </div>
 
-    <app-gate-balance (settle)="showFinanceV2SettlementModal = true" />
+    <app-gate-balance
+      [defaultExpanded]="isSupervisor"
+      (settle)="showFinanceV2SettlementModal = true"
+    />
   </div>
 
   <!-- Finance V2 Supervisor Parking Settlement Modal (WP J) -->

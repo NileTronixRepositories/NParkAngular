@@ -45,6 +45,8 @@
 }
 
 .gate-session-shell .page-content {
+  display: flex;
+  flex-direction: column;
   padding: 0.75rem;
   width: 100%;
   max-width: 100%;
