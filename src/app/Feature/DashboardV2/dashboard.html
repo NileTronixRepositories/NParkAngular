@@ -90,7 +90,7 @@
           }
         }
       </div>
-      <div class="dv2-explore-wrap">
+      <div class="dv2-explore-wrap" [class.is-active]="isExplorer()">
         <i class="bi bi-table dv2-explore-icon" aria-hidden="true"></i>
         <select
           class="form-select form-select-sm dv2-explore-select"
@@ -109,73 +109,452 @@
     </nav>
 
     @if (fields().length || hasPeriod()) {
-      <details class="dv2-filters" [open]="state().q['period'] === 'custom'">
-        <summary class="dv2-filters-summary">
-          <span class="dv2-filters-title">
-            <i class="bi bi-sliders2"></i>
-            <span>{{ l.t('filters') }}</span>
-            @if (activeFilters().length) {
-              <span class="dv2-filters-count">{{ activeFilters().length }}</span>
-            }
-          </span>
-          @let q = state().q;
-          @let start = q['from'] || q['fromUtc'];
-          @let end = q['to'] || q['toUtc'];
-          @if (start || end) {
-            <span class="dv2-filter-chip dv2-filter-chip--range">
-              <i class="bi bi-calendar3"></i>
-              <bdi
-                >{{ start || end }}
-                @if (start && end && start !== end) {
-                  — {{ end }}
+      @let q = state().q;
+      @let start = q['from'] || q['fromUtc'];
+      @let end = q['to'] || q['toUtc'];
+      <section class="dv2-filter-surface" [attr.aria-label]="l.t('filters')">
+        @if (isExplorer()) {
+          @if (viewField(); as vf) {
+            <div class="dv2-view-bar" role="group" [attr.aria-label]="l.t('view')">
+              <span class="dv2-view-bar-label">
+                <i class="bi bi-layers" aria-hidden="true"></i>
+                <span>{{ l.t('view') }}</span>
+              </span>
+              <div class="dv2-view-rail">
+                @if (!vf.options?.includes('All') && section === 'Payments') {
+                  <button
+                    type="button"
+                    class="dv2-view-pill"
+                    [class.is-active]="isViewActive('')"
+                    [attr.aria-pressed]="isViewActive('')"
+                    (click)="selectView('')"
+                  >
+                    {{ l.t('All') }}
+                  </button>
                 }
-              </bdi>
-              <span class="dv2-tz-tag">{{ q['fromUtc'] ? 'UTC' : 'Africa/Cairo' }}</span>
-            </span>
+                @for (opt of vf.options; track opt) {
+                  <button
+                    type="button"
+                    class="dv2-view-pill"
+                    [class.is-active]="isViewActive(opt)"
+                    [attr.aria-pressed]="isViewActive(opt)"
+                    (click)="selectView(opt)"
+                  >
+                    {{ l.t(opt) }}
+                  </button>
+                }
+              </div>
+            </div>
           }
-          @for (f of activeFilters(); track f.key) {
-            <span class="dv2-filter-chip text-wrap text-break"
-              >{{ l.t(f.key) }} · <bdi>{{ f.options ? l.t(q[f.key]) : q[f.key] }}</bdi></span
-            >
-          }
-          <i class="bi bi-chevron-down dv2-filters-chevron" aria-hidden="true"></i>
-        </summary>
-        <form class="dv2-filters-form row g-2" (ngSubmit)="apply()">
-          @for (field of fields(); track field.key) {
-            <label class="col-12 col-sm-6 col-lg-3 dv2-field"
-              ><span class="dv2-field-label">{{ l.t(field.key) }}</span>
-              @if (field.options) {
-                <select
-                  class="form-select form-select-sm dv2-input"
-                  [name]="field.key"
-                  [ngModel]="value(field.key)"
-                  (ngModelChange)="edit(field.key, $event)"
-                >
-                  <option value="">—</option>
-                  @for (opt of field.options; track opt) {
-                    <option [value]="opt">{{ l.t(opt) }}</option>
-                  }
-                </select>
-              } @else {
-                <input
-                  class="form-control form-control-sm dv2-input"
-                  [type]="field.type"
-                  [name]="field.key"
-                  [ngModel]="value(field.key)"
-                  (ngModelChange)="edit(field.key, $event ?? '')"
-                  maxlength="128"
-                />
+
+          <form class="dv2-cmd-form" (ngSubmit)="apply()">
+            <div class="dv2-cmd-bar">
+              @if (searchField(); as sf) {
+                <label class="dv2-search-box">
+                  <span class="visually-hidden">{{ l.t(sf.key) }}</span>
+                  <i class="bi bi-search dv2-search-icon" aria-hidden="true"></i>
+                  <input
+                    class="form-control form-control-sm dv2-input dv2-search-input"
+                    type="search"
+                    [name]="sf.key"
+                    [placeholder]="l.t('searchPlaceholder')"
+                    [ngModel]="value(sf.key)"
+                    (ngModelChange)="edit(sf.key, $event ?? '')"
+                    maxlength="128"
+                  />
+                </label>
               }
-            </label>
-          }
-          <div class="d-flex gap-2 align-items-end col-auto dv2-filter-actions">
-            <button class="dv2-btn dv2-btn-primary">{{ l.t('apply') }}</button>
-            <button class="dv2-btn dv2-btn-outline" type="button" (click)="apply(true)">
-              {{ l.t('reset') }}
+
+              @for (field of primaryFields(); track field.key) {
+                <label class="dv2-quick-field">
+                  <span class="dv2-quick-label">{{ l.t(field.key) }}</span>
+                  @if (field.options) {
+                    <select
+                      class="form-select form-select-sm dv2-input dv2-select"
+                      [name]="field.key"
+                      [ngModel]="value(field.key)"
+                      (ngModelChange)="edit(field.key, $event)"
+                    >
+                      <option value="">{{ l.t('allOption') }}</option>
+                      @for (opt of field.options; track opt) {
+                        <option [value]="opt">{{ l.t(opt) }}</option>
+                      }
+                    </select>
+                  } @else {
+                    <input
+                      class="form-control form-control-sm dv2-input"
+                      [type]="field.type"
+                      [name]="field.key"
+                      [ngModel]="value(field.key)"
+                      (ngModelChange)="edit(field.key, $event ?? '')"
+                      maxlength="128"
+                    />
+                  }
+                </label>
+              }
+
+              <div class="dv2-cmd-actions">
+                @if (hasAdvancedControls()) {
+                  <button
+                    type="button"
+                    class="dv2-btn dv2-btn-adv"
+                    [class.is-open]="isFiltersPanelOpen()"
+                    [class.has-active]="activeAdvancedCount() > 0"
+                    [attr.aria-expanded]="isFiltersPanelOpen()"
+                    (click)="toggleFilters()"
+                  >
+                    <i class="bi bi-sliders2" aria-hidden="true"></i>
+                    <span>{{ l.t('advancedFilters') }}</span>
+                    @if (activeAdvancedCount() > 0) {
+                      <span class="dv2-filters-count">{{ activeAdvancedCount() }}</span>
+                    }
+                    <i class="bi bi-chevron-down dv2-adv-chevron" aria-hidden="true"></i>
+                  </button>
+                }
+                <button class="dv2-btn dv2-btn-primary" type="submit">
+                  <i class="bi bi-check2" aria-hidden="true"></i>
+                  <span>{{ l.t('apply') }}</span>
+                </button>
+                <button
+                  class="dv2-btn dv2-btn-outline"
+                  type="button"
+                  (click)="apply(true)"
+                  [attr.title]="l.t('reset')"
+                >
+                  <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                  <span class="dv2-reset-text">{{ l.t('reset') }}</span>
+                </button>
+              </div>
+            </div>
+
+            @if (hasActiveQueryFilters()) {
+              <div class="dv2-active-strip">
+                @if (start || end) {
+                  <span class="dv2-filter-chip dv2-filter-chip--range">
+                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                    <bdi
+                      >{{ start || end }}
+                      @if (start && end && start !== end) {
+                        — {{ end }}
+                      }
+                    </bdi>
+                    <span class="dv2-tz-tag">{{ q['fromUtc'] ? 'UTC' : 'Africa/Cairo' }}</span>
+                    <button
+                      type="button"
+                      class="dv2-chip-remove"
+                      [attr.aria-label]="l.t('removeFilter')"
+                      (click)="clearDateRange()"
+                    >
+                      <i class="bi bi-x" aria-hidden="true"></i>
+                    </button>
+                  </span>
+                }
+                @for (f of visibleActiveChips(); track f.key) {
+                  <span class="dv2-filter-chip">
+                    <span class="dv2-chip-key">{{ l.t(f.key) }}:</span>
+                    <strong class="dv2-chip-val"
+                      ><bdi>{{ f.options ? l.t(q[f.key]) : q[f.key] }}</bdi></strong
+                    >
+                    <button
+                      type="button"
+                      class="dv2-chip-remove"
+                      [attr.aria-label]="l.t('removeFilter') + ' ' + l.t(f.key)"
+                      (click)="removeFilter(f.key)"
+                    >
+                      <i class="bi bi-x" aria-hidden="true"></i>
+                    </button>
+                  </span>
+                }
+                <button type="button" class="dv2-clear-all-link" (click)="apply(true)">
+                  {{ l.t('clearAll') }}
+                </button>
+              </div>
+            }
+
+            @if (hasAdvancedControls() && isFiltersPanelOpen()) {
+              <div class="dv2-adv-drawer">
+                @for (group of advancedGroups(); track group.id) {
+                  <div class="dv2-fgroup">
+                    <div class="dv2-fgroup-head">
+                      <i [class]="'bi ' + group.icon" aria-hidden="true"></i>
+                      <span>{{ l.t(group.labelKey) }}</span>
+                    </div>
+                    @if (group.isFlags) {
+                      <div class="dv2-flags-grid">
+                        @for (field of group.fields; track field.key) {
+                          <div class="dv2-flag-item">
+                            <span class="dv2-flag-label">{{ l.t(field.key) }}</span>
+                            <div
+                              class="dv2-tri-seg"
+                              role="group"
+                              [attr.aria-label]="l.t(field.key)"
+                            >
+                              <button
+                                type="button"
+                                class="dv2-tri-btn"
+                                [class.is-active]="value(field.key) === ''"
+                                [attr.aria-pressed]="value(field.key) === ''"
+                                (click)="edit(field.key, '')"
+                              >
+                                {{ l.t('allOption') }}
+                              </button>
+                              <button
+                                type="button"
+                                class="dv2-tri-btn"
+                                [class.is-active]="value(field.key) === 'true'"
+                                [attr.aria-pressed]="value(field.key) === 'true'"
+                                (click)="edit(field.key, 'true')"
+                              >
+                                {{ l.t('true') }}
+                              </button>
+                              <button
+                                type="button"
+                                class="dv2-tri-btn"
+                                [class.is-active]="value(field.key) === 'false'"
+                                [attr.aria-pressed]="value(field.key) === 'false'"
+                                (click)="edit(field.key, 'false')"
+                              >
+                                {{ l.t('false') }}
+                              </button>
+                            </div>
+                          </div>
+                        }
+                      </div>
+                    } @else {
+                      <div class="dv2-fgroup-grid">
+                        @for (field of group.fields; track field.key) {
+                          <label class="dv2-field">
+                            <span class="dv2-field-label">{{ l.t(field.key) }}</span>
+                            @if (field.options) {
+                              <select
+                                class="form-select form-select-sm dv2-input dv2-select"
+                                [name]="field.key"
+                                [ngModel]="value(field.key)"
+                                (ngModelChange)="edit(field.key, $event)"
+                              >
+                                <option value="">{{ l.t('allOption') }}</option>
+                                @for (opt of field.options; track opt) {
+                                  <option [value]="opt">{{ l.t(opt) }}</option>
+                                }
+                              </select>
+                            } @else {
+                              <input
+                                class="form-control form-control-sm dv2-input"
+                                [type]="field.type"
+                                [name]="field.key"
+                                [ngModel]="value(field.key)"
+                                (ngModelChange)="edit(field.key, $event ?? '')"
+                                maxlength="128"
+                              />
+                            }
+                          </label>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+
+                <div class="dv2-adv-footer">
+                  @if (displayFields().length) {
+                    <div class="dv2-display-controls">
+                      <span class="dv2-display-heading">
+                        <i class="bi bi-arrow-down-up" aria-hidden="true"></i>
+                        <span>{{ l.t('filterGroupDisplay') }}</span>
+                      </span>
+                      @for (field of displayFields(); track field.key) {
+                        <label class="dv2-inline-select-field">
+                          <span class="dv2-inline-select-label">{{ l.t(field.key) }}</span>
+                          <select
+                            class="form-select form-select-sm dv2-input dv2-select"
+                            [name]="field.key"
+                            [ngModel]="value(field.key)"
+                            (ngModelChange)="edit(field.key, $event)"
+                          >
+                            <option value="">—</option>
+                            @for (opt of field.options; track opt) {
+                              <option [value]="opt">{{ l.t(opt) }}</option>
+                            }
+                          </select>
+                        </label>
+                      }
+                    </div>
+                  }
+                  <div class="dv2-adv-footer-actions">
+                    <button class="dv2-btn dv2-btn-outline" type="button" (click)="apply(true)">
+                      {{ l.t('reset') }}
+                    </button>
+                    <button class="dv2-btn dv2-btn-primary" type="submit">
+                      <i class="bi bi-check2" aria-hidden="true"></i>
+                      <span>{{ l.t('apply') }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          </form>
+        } @else {
+          <div class="dv2-filters-bar">
+            <button
+              type="button"
+              class="dv2-filters-trigger"
+              [attr.aria-expanded]="isFiltersPanelOpen()"
+              (click)="toggleFilters()"
+            >
+              <span class="dv2-filters-title">
+                <i class="bi bi-sliders2" aria-hidden="true"></i>
+                <span>{{ l.t('filters') }}</span>
+                @if (activeFilters().length) {
+                  <span class="dv2-filters-count">{{ activeFilters().length }}</span>
+                }
+              </span>
+              @if (start || end) {
+                <span class="dv2-filter-chip dv2-filter-chip--range">
+                  <i class="bi bi-calendar3" aria-hidden="true"></i>
+                  <bdi
+                    >{{ start || end }}
+                    @if (start && end && start !== end) {
+                      — {{ end }}
+                    }
+                  </bdi>
+                  <span class="dv2-tz-tag">{{ q['fromUtc'] ? 'UTC' : 'Africa/Cairo' }}</span>
+                </span>
+              }
+              @for (f of activeFilters(); track f.key) {
+                <span class="dv2-filter-chip text-wrap text-break">
+                  <span class="dv2-chip-key">{{ l.t(f.key) }}:</span>
+                  <strong class="dv2-chip-val"
+                    ><bdi>{{ f.options ? l.t(q[f.key]) : q[f.key] }}</bdi></strong
+                  >
+                </span>
+              }
+              <i
+                class="bi bi-chevron-down dv2-filters-chevron"
+                [class.is-open]="isFiltersPanelOpen()"
+                aria-hidden="true"
+              ></i>
             </button>
           </div>
-        </form>
-      </details>
+
+          @if (isFiltersPanelOpen()) {
+            <form class="dv2-adv-drawer" (ngSubmit)="apply()">
+              @for (group of advancedGroups(); track group.id) {
+                <div class="dv2-fgroup">
+                  @if (advancedGroups().length > 1) {
+                    <div class="dv2-fgroup-head">
+                      <i [class]="'bi ' + group.icon" aria-hidden="true"></i>
+                      <span>{{ l.t(group.labelKey) }}</span>
+                    </div>
+                  }
+                  @if (group.isFlags) {
+                    <div class="dv2-flags-grid">
+                      @for (field of group.fields; track field.key) {
+                        <div class="dv2-flag-item">
+                          <span class="dv2-flag-label">{{ l.t(field.key) }}</span>
+                          <div class="dv2-tri-seg" role="group" [attr.aria-label]="l.t(field.key)">
+                            <button
+                              type="button"
+                              class="dv2-tri-btn"
+                              [class.is-active]="value(field.key) === ''"
+                              [attr.aria-pressed]="value(field.key) === ''"
+                              (click)="edit(field.key, '')"
+                            >
+                              {{ l.t('allOption') }}
+                            </button>
+                            <button
+                              type="button"
+                              class="dv2-tri-btn"
+                              [class.is-active]="value(field.key) === 'true'"
+                              [attr.aria-pressed]="value(field.key) === 'true'"
+                              (click)="edit(field.key, 'true')"
+                            >
+                              {{ l.t('true') }}
+                            </button>
+                            <button
+                              type="button"
+                              class="dv2-tri-btn"
+                              [class.is-active]="value(field.key) === 'false'"
+                              [attr.aria-pressed]="value(field.key) === 'false'"
+                              (click)="edit(field.key, 'false')"
+                            >
+                              {{ l.t('false') }}
+                            </button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+                  } @else {
+                    <div class="dv2-fgroup-grid">
+                      @for (field of group.fields; track field.key) {
+                        <label class="dv2-field">
+                          <span class="dv2-field-label">{{ l.t(field.key) }}</span>
+                          @if (field.options) {
+                            <select
+                              class="form-select form-select-sm dv2-input dv2-select"
+                              [name]="field.key"
+                              [ngModel]="value(field.key)"
+                              (ngModelChange)="edit(field.key, $event)"
+                            >
+                              <option value="">{{ l.t('allOption') }}</option>
+                              @for (opt of field.options; track opt) {
+                                <option [value]="opt">{{ l.t(opt) }}</option>
+                              }
+                            </select>
+                          } @else {
+                            <input
+                              class="form-control form-control-sm dv2-input"
+                              [type]="field.type"
+                              [name]="field.key"
+                              [ngModel]="value(field.key)"
+                              (ngModelChange)="edit(field.key, $event ?? '')"
+                              maxlength="128"
+                            />
+                          }
+                        </label>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+
+              <div class="dv2-adv-footer">
+                @if (displayFields().length) {
+                  <div class="dv2-display-controls">
+                    <span class="dv2-display-heading">
+                      <i class="bi bi-arrow-down-up" aria-hidden="true"></i>
+                      <span>{{ l.t('filterGroupDisplay') }}</span>
+                    </span>
+                    @for (field of displayFields(); track field.key) {
+                      <label class="dv2-inline-select-field">
+                        <span class="dv2-inline-select-label">{{ l.t(field.key) }}</span>
+                        <select
+                          class="form-select form-select-sm dv2-input dv2-select"
+                          [name]="field.key"
+                          [ngModel]="value(field.key)"
+                          (ngModelChange)="edit(field.key, $event)"
+                        >
+                          <option value="">—</option>
+                          @for (opt of field.options; track opt) {
+                            <option [value]="opt">{{ l.t(opt) }}</option>
+                          }
+                        </select>
+                      </label>
+                    }
+                  </div>
+                }
+                <div class="dv2-adv-footer-actions">
+                  <button class="dv2-btn dv2-btn-outline" type="button" (click)="apply(true)">
+                    {{ l.t('reset') }}
+                  </button>
+                  <button class="dv2-btn dv2-btn-primary" type="submit">
+                    <i class="bi bi-check2" aria-hidden="true"></i>
+                    <span>{{ l.t('apply') }}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          }
+        }
+      </section>
     }
 
     @if (!valid(state().q)) {
@@ -186,7 +565,25 @@
     }
 
     @for (session of access(); track session) {
-      @if (section === 'Traffic' || section === 'Finance' || section === 'MemberSummary') {
+      @if (section === 'Overview') {
+        <np-panel
+          [section]="section"
+          [state]="state()"
+          [secondary]="false"
+          (page)="navigate($event)"
+        >
+          @for (s of secondaryPanels(); track s) {
+            <np-panel
+              sectionHero
+              [section]="s"
+              [state]="state()"
+              [secondary]="true"
+              [embedded]="true"
+              (page)="navigate($event)"
+            />
+          }
+        </np-panel>
+      } @else if (section === 'Traffic' || section === 'Finance' || section === 'MemberSummary') {
         <np-panel
           [section]="section"
           [state]="state()"

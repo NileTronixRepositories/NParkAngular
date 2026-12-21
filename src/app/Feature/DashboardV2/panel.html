@@ -2,6 +2,8 @@
   class="dv2-panel"
   [class.dv2-panel--secondary]="secondary()"
   [class.dv2-panel--embedded]="embedded()"
+  [class.dv2-panel--flush]="embedded() && section() === 'Alerts'"
+  [class.dv2-panel--explorer-flush]="isExplorerFlush()"
   [attr.aria-busy]="!!result().loading"
 >
   @if (!embedded()) {
@@ -12,6 +14,22 @@
           @if (section() === 'Alerts' && view()?.r?.pagination; as p) {
             <span class="dv2-head-count-pill" [class.has-alerts]="p.totalItems > 0"
               >{{ p.totalItems }} {{ l.t('records') }}</span
+            >
+          }
+        }
+        @if (!secondary() && view()?.table && view()?.r?.pagination; as p) {
+          <span class="dv2-count-pill"
+            ><bdi>{{ l.number(p.totalItems) }}</bdi> {{ l.t('records') }}</span
+          >
+          @if (view()?.r?.totals; as totals) {
+            <span class="dv2-stat-chip"
+              >{{ l.t('transactionCount') }}:
+              <strong><bdi>{{ l.number(totals.transactionCount) }}</bdi></strong></span
+            >
+          }
+          @if (view()?.r?.totalAmount != null) {
+            <span class="dv2-amount-pill"
+              ><bdi>{{ l.format('totalAmount', view()!.r.totalAmount!) }}</bdi></span
             >
           }
         }
@@ -88,6 +106,7 @@
   } @else if (
     !view()?.financeTrends &&
     !view()?.memberTrends &&
+    section() !== 'Alerts' &&
     ((view()?.trafficTrends?.granularity ?? view()?.occupancy?.granularity) ||
       (result().snapshot?.metadata?.dataStatus &&
         result().snapshot?.metadata?.dataStatus !== 'Complete') ||
@@ -200,7 +219,7 @@
                   }}</strong>
                 </a>
 
-                @if (ov.split.length) {
+                @if (ov.split.length && !v.summaryCharts.length) {
                   <div class="dv2-split-inline">
                     @for (item of ov.split; track item.key) {
                       <a
@@ -241,151 +260,308 @@
               </a>
             </div>
 
-            @if (c.occupancyPercentage !== null) {
-              <progress
-                class="dv2-hero-progress"
-                [value]="c.occupancyPercentage"
-                max="100"
-                [attr.aria-label]="l.t('occupancyPercentage')"
-              ></progress>
-            }
+            @if (v.heroGaugeChart || v.heroKpiChart) {
+              <div
+                class="dv2-hero-chart-grid"
+                [class.is-single]="!(v.heroGaugeChart && v.heroKpiChart)"
+              >
+                @if (v.heroGaugeChart; as gauge) {
+                  <div class="dv2-hero-chart-cell dv2-hero-chart-cell--gauge">
+                    <np-chart-box
+                      [title]="gauge.title"
+                      [kind]="gauge.kind"
+                      [labels]="gauge.labels"
+                      [datasets]="gauge.datasets"
+                      [parent]="back()"
+                      [centerValue]="gauge.centerValue"
+                      [centerLabel]="gauge.centerLabel"
+                      [centerTone]="gauge.centerTone ?? 'neutral'"
+                      [height]="gauge.height ?? 162"
+                    />
+                  </div>
+                }
+                @if (v.heroKpiChart; as kpiChart) {
+                  <div class="dv2-hero-chart-cell dv2-hero-chart-cell--bars">
+                    <np-chart-box
+                      [title]="kpiChart.title"
+                      [subtitle]="kpiChart.subtitle"
+                      [kind]="kpiChart.kind"
+                      [labels]="kpiChart.labels"
+                      [datasets]="kpiChart.datasets"
+                      [parent]="back()"
+                      [height]="kpiChart.height ?? 158"
+                    />
+                  </div>
+                }
+              </div>
 
-            <div class="dv2-kpi-strip">
-              @if (ov.vehiclesInside; as inside) {
-                <div
-                  class="dv2-kpi-cell"
-                  [class.is-clickable]="!!(inside.links[0] | destination)"
-                >
-                  <a class="dv2-kpi-link" [routerLink]="inside.links[0] | destination" [state]="back()">
-                    <span class="dv2-kpi-head">
-                      <i class="bi bi-car-front-fill dv2-kpi-ico" aria-hidden="true"></i>
-                      <span class="dv2-kpi-label">{{ l.t(inside.key) }}</span>
-                      @if (inside.links[0] | destination) {
-                        <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
-                      }
-                    </span>
-                    <div class="dv2-kpi-val-row">
-                      <strong class="dv2-kpi-val"
-                        ><bdi>{{ l.format(inside.key, inside.value) }}</bdi></strong
-                      >
-                      @if (ov.totalCapacity; as cap) {
-                        <span class="dv2-kpi-denom"
-                          >/ <bdi>{{ l.format(cap.key, cap.value) }}</bdi></span
-                        >
-                      }
-                    </div>
-                  </a>
-                  @if (ov.totalCapacity; as cap) {
-                    @if (cap.links[0] | destination) {
-                      <a
-                        class="dv2-kpi-sublink"
-                        [routerLink]="cap.links[0] | destination"
-                        [state]="back()"
-                      >
-                        {{ l.t(cap.key) }}: <bdi>{{ l.format(cap.key, cap.value) }}</bdi> ↗
-                      </a>
-                    }
-                  }
-                </div>
-              }
-
-              @if (ov.availableAdmission; as avail) {
-                <div
-                  class="dv2-kpi-cell"
-                  [class.is-clickable]="!!(avail.links[0] | destination)"
-                >
-                  <a class="dv2-kpi-link" [routerLink]="avail.links[0] | destination" [state]="back()">
-                    <span class="dv2-kpi-head">
-                      <i
-                        class="bi bi-p-square-fill dv2-kpi-ico"
-                        [class.is-ok]="!c.isFull && !c.isOverCapacity"
-                        [class.is-danger]="c.isFull || c.isOverCapacity"
-                        aria-hidden="true"
-                      ></i>
-                      <span class="dv2-kpi-label">{{ l.t(avail.key) }}</span>
-                      @if (avail.links[0] | destination) {
-                        <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
-                      }
-                    </span>
+              <div class="dv2-hero-links-bar">
+                @if (ov.vehiclesInside; as inside) {
+                  <a
+                    class="dv2-hero-stat-pill"
+                    [routerLink]="inside.links[0] | destination"
+                    [state]="back()"
+                  >
+                    <i class="bi bi-car-front-fill" aria-hidden="true"></i>
+                    <span>{{ l.t(inside.key) }}:</span>
                     <strong
-                      class="dv2-kpi-val"
+                      ><bdi>{{ l.format(inside.key, inside.value) }}</bdi></strong
+                    >
+                    @if (inside.links[0] | destination) {
+                      <i class="bi bi-arrow-up-right dv2-hero-pill-arrow" aria-hidden="true"></i>
+                    }
+                  </a>
+                }
+                @if (ov.totalCapacity; as cap) {
+                  <a
+                    class="dv2-hero-stat-pill"
+                    [routerLink]="cap.links[0] | destination"
+                    [state]="back()"
+                  >
+                    <span>{{ l.t(cap.key) }}:</span>
+                    <strong
+                      ><bdi>{{ l.format(cap.key, cap.value) }}</bdi></strong
+                    >
+                    @if (cap.links[0] | destination) {
+                      <i class="bi bi-arrow-up-right dv2-hero-pill-arrow" aria-hidden="true"></i>
+                    }
+                  </a>
+                }
+                @if (ov.availableAdmission; as avail) {
+                  <a
+                    class="dv2-hero-stat-pill"
+                    [routerLink]="avail.links[0] | destination"
+                    [state]="back()"
+                  >
+                    <i
+                      class="bi bi-p-square-fill"
+                      [class.is-ok]="!c.isFull && !c.isOverCapacity"
+                      [class.is-danger]="c.isFull || c.isOverCapacity"
+                      aria-hidden="true"
+                    ></i>
+                    <span>{{ l.t(avail.key) }}:</span>
+                    <strong
                       [class.is-ok]="!c.isFull && !c.isOverCapacity"
                       [class.is-danger]="c.isFull || c.isOverCapacity"
                       ><bdi>{{ l.format(avail.key, avail.value) }}</bdi></strong
                     >
+                    @if (avail.links[0] | destination) {
+                      <i class="bi bi-arrow-up-right dv2-hero-pill-arrow" aria-hidden="true"></i>
+                    }
                   </a>
-                  @if (ov.physicalDiffersFromAdmission && ov.availablePhysical; as phys) {
+                }
+                @if (ov.physicalDiffersFromAdmission && ov.availablePhysical; as phys) {
+                  <a
+                    class="dv2-hero-stat-pill"
+                    [routerLink]="phys.links[0] | destination"
+                    [state]="back()"
+                  >
+                    <span>{{ l.t(phys.key) }}:</span>
+                    <strong
+                      ><bdi>{{ l.format(phys.key, phys.value) }}</bdi></strong
+                    >
+                    @if (phys.links[0] | destination) {
+                      <i class="bi bi-arrow-up-right dv2-hero-pill-arrow" aria-hidden="true"></i>
+                    }
+                  </a>
+                }
+                @if (ov.occupiedAndReserved ?? ov.reservedSlots; as res) {
+                  @if (ov.reservedSlots && ov.occupiedAndReserved) {
                     <a
-                      class="dv2-kpi-sublink"
-                      [routerLink]="phys.links[0] | destination"
+                      class="dv2-hero-stat-pill"
+                      [routerLink]="ov.reservedSlots.links[0] | destination"
                       [state]="back()"
                     >
-                      {{ l.t(phys.key) }}: <bdi>{{ l.format(phys.key, phys.value) }}</bdi>
+                      <i class="bi bi-bookmark-check-fill" aria-hidden="true"></i>
+                      <span>{{ l.t('reserved') }}:</span>
+                      <strong
+                        ><bdi>{{ l.format(ov.reservedSlots.key, ov.reservedSlots.value) }}</bdi></strong
+                      >
+                      @if (ov.reservedSlots.links[0] | destination) {
+                        <i class="bi bi-arrow-up-right dv2-hero-pill-arrow" aria-hidden="true"></i>
+                      }
                     </a>
                   }
+                  @if (res.links.length > 1) {
+                    @for (a of res.links; track a.key) {
+                      <a class="dv2-hero-stat-pill" [routerLink]="a | destination" [state]="back()">
+                        <span>{{ l.t(a.key) }}</span>
+                        <i class="bi bi-arrow-up-right dv2-hero-pill-arrow" aria-hidden="true"></i>
+                      </a>
+                    }
+                  }
+                }
+                @if (ov.activeTickets; as active) {
+                  <a
+                    class="dv2-hero-stat-pill"
+                    [routerLink]="active.links[0] | destination"
+                    [state]="back()"
+                  >
+                    <i class="bi bi-ticket-perforated-fill" aria-hidden="true"></i>
+                    <span>{{ l.t(active.key) }}:</span>
+                    <strong
+                      ><bdi>{{ l.format(active.key, active.value) }}</bdi></strong
+                    >
+                    @if (active.links[0] | destination) {
+                      <i class="bi bi-arrow-up-right dv2-hero-pill-arrow" aria-hidden="true"></i>
+                    }
+                  </a>
+                }
+              </div>
+            } @else {
+              @if (c.occupancyPercentage !== null) {
+                <div
+                  class="dv2-cap-bar"
+                  role="progressbar"
+                  [attr.aria-label]="l.t('occupancyPercentage')"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  [attr.aria-valuenow]="c.occupancyPercentage"
+                >
+                  <span
+                    class="dv2-cap-bar-fill"
+                    [style.width.%]="c.occupancyPercentage > 100 ? 100 : c.occupancyPercentage < 0 ? 0 : c.occupancyPercentage"
+                  ></span>
                 </div>
               }
 
-              @if (ov.occupiedAndReserved ?? ov.reservedSlots; as res) {
-                <div class="dv2-kpi-cell">
-                  <a
-                    class="dv2-kpi-link"
-                    [routerLink]="res.links.length === 1 ? (res.links[0] | destination) : null"
-                    [state]="back()"
+              <div class="dv2-kpi-strip">
+                @if (ov.vehiclesInside; as inside) {
+                  <div
+                    class="dv2-kpi-cell"
+                    [class.is-clickable]="!!(inside.links[0] | destination)"
                   >
-                    <span class="dv2-kpi-head">
-                      <i class="bi bi-bookmark-check-fill dv2-kpi-ico" aria-hidden="true"></i>
-                      <span class="dv2-kpi-label">{{ l.t(res.key) }}</span>
-                      @if (res.links.length === 1 && (res.links[0] | destination)) {
-                        <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
-                      }
-                    </span>
-                    <strong class="dv2-kpi-val"
-                      ><bdi>{{ l.format(res.key, res.value) }}</bdi></strong
-                    >
-                  </a>
-                  <div class="dv2-kpi-chips">
-                    @if (ov.reservedSlots && ov.occupiedAndReserved) {
-                      <a
-                        class="dv2-kpi-inline-link"
-                        [routerLink]="ov.reservedSlots.links[0] | destination"
-                        [state]="back()"
-                      >
-                        {{ l.t('reserved') }}:
-                        <bdi>{{ l.format(ov.reservedSlots.key, ov.reservedSlots.value) }}</bdi>
-                      </a>
-                    }
-                    @if (res.links.length > 1) {
-                      @for (a of res.links; track a.key) {
-                        <a class="dv2-kpi-inline-link" [routerLink]="a | destination" [state]="back()"
-                          >{{ l.t(a.key) }} ↗</a
+                    <a class="dv2-kpi-link" [routerLink]="inside.links[0] | destination" [state]="back()">
+                      <span class="dv2-kpi-head">
+                        <i class="bi bi-car-front-fill dv2-kpi-ico" aria-hidden="true"></i>
+                        <span class="dv2-kpi-label">{{ l.t(inside.key) }}</span>
+                        @if (inside.links[0] | destination) {
+                          <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
+                        }
+                      </span>
+                      <div class="dv2-kpi-val-row">
+                        <strong class="dv2-kpi-val"
+                          ><bdi>{{ l.format(inside.key, inside.value) }}</bdi></strong
                         >
+                        @if (ov.totalCapacity; as cap) {
+                          <span class="dv2-kpi-denom"
+                            >/ <bdi>{{ l.format(cap.key, cap.value) }}</bdi></span
+                          >
+                        }
+                      </div>
+                    </a>
+                    @if (ov.totalCapacity; as cap) {
+                      @if (cap.links[0] | destination) {
+                        <a
+                          class="dv2-kpi-sublink"
+                          [routerLink]="cap.links[0] | destination"
+                          [state]="back()"
+                        >
+                          {{ l.t(cap.key) }}: <bdi>{{ l.format(cap.key, cap.value) }}</bdi> ↗
+                        </a>
                       }
                     }
                   </div>
-                </div>
-              }
+                }
 
-              @if (ov.activeTickets; as active) {
-                <div
-                  class="dv2-kpi-cell"
-                  [class.is-clickable]="!!(active.links[0] | destination)"
-                >
-                  <a class="dv2-kpi-link" [routerLink]="active.links[0] | destination" [state]="back()">
-                    <span class="dv2-kpi-head">
-                      <i class="bi bi-ticket-perforated-fill dv2-kpi-ico" aria-hidden="true"></i>
-                      <span class="dv2-kpi-label">{{ l.t(active.key) }}</span>
-                      @if (active.links[0] | destination) {
-                        <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
-                      }
-                    </span>
-                    <strong class="dv2-kpi-val"
-                      ><bdi>{{ l.format(active.key, active.value) }}</bdi></strong
+                @if (ov.availableAdmission; as avail) {
+                  <div
+                    class="dv2-kpi-cell"
+                    [class.is-clickable]="!!(avail.links[0] | destination)"
+                  >
+                    <a class="dv2-kpi-link" [routerLink]="avail.links[0] | destination" [state]="back()">
+                      <span class="dv2-kpi-head">
+                        <i
+                          class="bi bi-p-square-fill dv2-kpi-ico"
+                          [class.is-ok]="!c.isFull && !c.isOverCapacity"
+                          [class.is-danger]="c.isFull || c.isOverCapacity"
+                          aria-hidden="true"
+                        ></i>
+                        <span class="dv2-kpi-label">{{ l.t(avail.key) }}</span>
+                        @if (avail.links[0] | destination) {
+                          <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
+                        }
+                      </span>
+                      <strong
+                        class="dv2-kpi-val"
+                        [class.is-ok]="!c.isFull && !c.isOverCapacity"
+                        [class.is-danger]="c.isFull || c.isOverCapacity"
+                        ><bdi>{{ l.format(avail.key, avail.value) }}</bdi></strong
+                      >
+                    </a>
+                    @if (ov.physicalDiffersFromAdmission && ov.availablePhysical; as phys) {
+                      <a
+                        class="dv2-kpi-sublink"
+                        [routerLink]="phys.links[0] | destination"
+                        [state]="back()"
+                      >
+                        {{ l.t(phys.key) }}: <bdi>{{ l.format(phys.key, phys.value) }}</bdi>
+                      </a>
+                    }
+                  </div>
+                }
+
+                @if (ov.occupiedAndReserved ?? ov.reservedSlots; as res) {
+                  <div class="dv2-kpi-cell">
+                    <a
+                      class="dv2-kpi-link"
+                      [routerLink]="res.links.length === 1 ? (res.links[0] | destination) : null"
+                      [state]="back()"
                     >
-                  </a>
-                </div>
-              }
-            </div>
+                      <span class="dv2-kpi-head">
+                        <i class="bi bi-bookmark-check-fill dv2-kpi-ico" aria-hidden="true"></i>
+                        <span class="dv2-kpi-label">{{ l.t(res.key) }}</span>
+                        @if (res.links.length === 1 && (res.links[0] | destination)) {
+                          <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
+                        }
+                      </span>
+                      <strong class="dv2-kpi-val"
+                        ><bdi>{{ l.format(res.key, res.value) }}</bdi></strong
+                      >
+                    </a>
+                    <div class="dv2-kpi-chips">
+                      @if (ov.reservedSlots && ov.occupiedAndReserved) {
+                        <a
+                          class="dv2-kpi-inline-link"
+                          [routerLink]="ov.reservedSlots.links[0] | destination"
+                          [state]="back()"
+                        >
+                          {{ l.t('reserved') }}:
+                          <bdi>{{ l.format(ov.reservedSlots.key, ov.reservedSlots.value) }}</bdi>
+                        </a>
+                      }
+                      @if (res.links.length > 1) {
+                        @for (a of res.links; track a.key) {
+                          <a class="dv2-kpi-inline-link" [routerLink]="a | destination" [state]="back()"
+                            >{{ l.t(a.key) }} ↗</a
+                          >
+                        }
+                      }
+                    </div>
+                  </div>
+                }
+
+                @if (ov.activeTickets; as active) {
+                  <div
+                    class="dv2-kpi-cell"
+                    [class.is-clickable]="!!(active.links[0] | destination)"
+                  >
+                    <a class="dv2-kpi-link" [routerLink]="active.links[0] | destination" [state]="back()">
+                      <span class="dv2-kpi-head">
+                        <i class="bi bi-ticket-perforated-fill dv2-kpi-ico" aria-hidden="true"></i>
+                        <span class="dv2-kpi-label">{{ l.t(active.key) }}</span>
+                        @if (active.links[0] | destination) {
+                          <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
+                        }
+                      </span>
+                      <strong class="dv2-kpi-val"
+                        ><bdi>{{ l.format(active.key, active.value) }}</bdi></strong
+                      >
+                    </a>
+                  </div>
+                }
+              </div>
+            }
           </section>
         }
 
@@ -413,19 +589,58 @@
           </div>
         }
 
-        <!-- ===== Actionable Exceptions (Flat Hairline List — Zero Nested Cards) ===== -->
-        @if (ov.attention.length) {
-          <section class="dv2-attention-section" [attr.aria-label]="l.t('attentionNeeded')">
-            <div class="dv2-section-bar">
-              <h3 class="dv2-attention-heading">
-                <span class="dv2-pulse-dot" aria-hidden="true"></span>
-                <span>{{ l.t('attentionNeeded') }}</span>
-              </h3>
-              <span class="dv2-attention-count"
-                >{{ ov.attention.length }} {{ l.t('attentionCount') }}</span
-              >
-            </div>
-            <div class="dv2-attention-list">
+        <!-- ===== Unified Live Action Center (Alerts + Attention Needed) ===== -->
+        @if (!ov.attention.length && ov.calmOperations.length) {
+          <div class="dv2-all-clear" role="status">
+            <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+            <span>{{ l.t('allClear') }}</span>
+          </div>
+        }
+
+        <section class="dv2-action-center dv2-mb-sm" [attr.aria-label]="l.t('Alerts')">
+          <div class="dv2-action-center-bar">
+            @if (ov.attention.length) {
+              <div class="dv2-ft-tabs" role="tablist" [attr.aria-label]="l.t('Alerts')">
+                <button
+                  type="button"
+                  role="tab"
+                  class="dv2-ft-tab"
+                  [class.is-active]="overviewActionTab() === 'alerts'"
+                  [attr.aria-selected]="overviewActionTab() === 'alerts'"
+                  (click)="overviewActionTab.set('alerts')"
+                >
+                  <i class="bi bi-bell" aria-hidden="true"></i>
+                  <span>{{ l.t('Alerts') }}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="dv2-ft-tab"
+                  [class.is-active]="overviewActionTab() === 'attention'"
+                  [attr.aria-selected]="overviewActionTab() === 'attention'"
+                  (click)="overviewActionTab.set('attention')"
+                >
+                  <span class="dv2-pulse-dot" aria-hidden="true"></span>
+                  <span>{{ l.t('attentionNeeded') }}</span>
+                  <span class="dv2-tab-count">{{ ov.attention.length }}</span>
+                </button>
+              </div>
+            } @else {
+              <h3 class="dv2-section-heading">{{ l.t('Alerts') }}</h3>
+            }
+
+            <a class="dv2-show-all-btn" routerLink="/overview/Alerts" [queryParams]="state().q">
+              <span>{{ l.t('showAll') }}</span>
+              <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+            </a>
+          </div>
+
+          <div class="dv2-action-center-pane" [hidden]="ov.attention.length && overviewActionTab() !== 'alerts'">
+            <ng-content select="[sectionHero]" />
+          </div>
+
+          @if (ov.attention.length && overviewActionTab() === 'attention') {
+            <div class="dv2-attention-list dv2-attention-list--flush">
               @for (item of ov.attention; track item.metric.key) {
                 @let single = item.metric.links.length === 1 ? item.metric.links[0] : null;
                 <a
@@ -457,13 +672,8 @@
                 </a>
               }
             </div>
-          </section>
-        } @else if (ov.calmOperations.length) {
-          <div class="dv2-all-clear" role="status">
-            <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
-            <span>{{ l.t('allClear') }}</span>
-          </div>
-        }
+          }
+        </section>
 
         <!-- ===== Collapsible Advanced Details (Compact Flat Tables/Lists) ===== -->
         @if (ov.hasAdvanced || v.extra.length) {
@@ -475,14 +685,18 @@
               </span>
               <div class="dv2-advanced-previews">
                 @if (ov.durationHighlights[0]; as avg) {
-                  <span class="dv2-preview-chip">
-                    {{ l.t(avg.key) }}: <strong>{{ l.formatDuration(avg.value) }}</strong>
-                  </span>
+                  @if (avg.value != null) {
+                    <span class="dv2-preview-chip">
+                      {{ l.t(avg.key) }}: <strong>{{ l.formatDuration(avg.value) }}</strong>
+                    </span>
+                  }
                 }
                 @if (ov.durationHighlights[3]; as max) {
-                  <span class="dv2-preview-chip">
-                    {{ l.t(max.key) }}: <strong>{{ l.formatDuration(max.value) }}</strong>
-                  </span>
+                  @if (max.value != null) {
+                    <span class="dv2-preview-chip">
+                      {{ l.t(max.key) }}: <strong>{{ l.formatDuration(max.value) }}</strong>
+                    </span>
+                  }
                 }
               </div>
               <i class="bi bi-chevron-down dv2-advanced-chevron" aria-hidden="true"></i>
@@ -2665,7 +2879,7 @@
                 }
               </div>
             }
-            @if (!(secondary() && section() === 'Alerts')) {
+            @if (secondary() && section() !== 'Alerts') {
               <div class="dv2-table-summary">
                 <div class="dv2-summary-stats">
                   <span class="dv2-count-pill">{{ p.totalItems }} {{ l.t('records') }}</span>
@@ -2681,12 +2895,10 @@
                     >
                   }
                 </div>
-                @if (secondary()) {
-                  <a class="dv2-show-all" routerLink="/overview/Alerts" [queryParams]="state().q">
-                    <span>{{ l.t('showAll') }}</span>
-                    <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
-                  </a>
-                }
+                <a class="dv2-show-all" routerLink="/overview/Alerts" [queryParams]="state().q">
+                  <span>{{ l.t('showAll') }}</span>
+                  <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                </a>
               </div>
             }
             <div class="dv2-table-wrap dv2-table-wrap--cards">
@@ -2694,9 +2906,14 @@
                 <table class="table dv2-table dv2-table--responsive align-middle mb-0">
                   <thead>
                     <tr>
-                      <th>{{ l.t('inspect') }}</th>
+                      <th class="dv2-th-actions">{{ l.t('inspect') }}</th>
                       @for (k of table.columns; track k) {
-                        <th>{{ l.t(k) }}</th>
+                        <th
+                          [class.dv2-th-num]="isMoneyCell(k) || isDurationMinCell(k)"
+                          [class.dv2-th-nowrap]="isDateCell(k)"
+                        >
+                          {{ l.t(k) }}
+                        </th>
                       }
                     </tr>
                   </thead>
@@ -2710,8 +2927,12 @@
                                 class="dv2-row-link"
                                 [routerLink]="a | destination"
                                 [state]="back()"
-                                >{{ l.t(a.key === 'drillDown' ? a.target.resource : a.key) }} ↗</a
                               >
+                                <span>{{
+                                  l.t(a.key === 'drillDown' ? a.target.resource : a.key)
+                                }}</span>
+                                <i class="bi bi-arrow-up-right dv2-row-link-ico" aria-hidden="true"></i>
+                              </a>
                             }
                           </div>
                         </td>
@@ -2720,31 +2941,103 @@
                           <td
                             [attr.data-label]="l.t(cell.key)"
                             [class.dv2-cell-primary]="cell.key === 'reasonCode'"
+                            [class.dv2-td-num]="isMoneyCell(cell.key) || isDurationMinCell(cell.key)"
                           >
-                            @if (cell.action; as a) {
+                            @if (cell.value == null) {
+                              <span class="dv2-cell-muted"
+                                ><bdi>{{ l.format(cell.key, cell.value) }}</bdi></span
+                              >
+                            } @else if (cell.action; as a) {
                               <a
                                 class="dv2-cell-link"
                                 [class.dv2-badge]="!!tone"
                                 [attr.data-tone]="tone"
-                                [class.dv2-id-chip]="isShortId(cell.key, cell.value)"
+                                [class.dv2-plate-chip]="isPlateCell(cell.key)"
+                                [class.dv2-code-chip]="isCodeCell(cell.key)"
+                                [class.dv2-id-chip]="!isCodeCell(cell.key) && isShortId(cell.key, cell.value)"
+                                [class.dv2-money-cell]="isMoneyCell(cell.key)"
+                                [class.is-positive]="isMoneyCell(cell.key) && isPositiveMoney(cell.value)"
+                                [class.is-zero]="isMoneyCell(cell.key) && cell.value === 0"
+                                [class.dv2-date-cell]="isDateCell(cell.key)"
                                 [attr.title]="isShortId(cell.key, cell.value) ? cell.value : null"
                                 [routerLink]="a | destination"
                                 [state]="back()"
-                                ><bdi>{{
-                                  isShortId(cell.key, cell.value)
-                                    ? l.shortId(cell.value)
-                                    : l.format(cell.key, cell.value)
-                                }}</bdi></a
                               >
+                                @if (isDurationMinCell(cell.key)) {
+                                  <span class="dv2-duration-cell">
+                                    <span
+                                      class="dv2-duration-main"
+                                      [class.is-long]="isLongStayMin(cell.value)"
+                                      ><bdi>{{ l.formatDuration(cell.value) }}</bdi></span
+                                    >
+                                    <span class="dv2-duration-sub"
+                                      ><bdi>{{ l.format(cell.key, cell.value) }}</bdi>
+                                      {{ l.t('minutesUnit') }}</span
+                                    >
+                                  </span>
+                                } @else {
+                                  <bdi>{{
+                                    isShortId(cell.key, cell.value)
+                                      ? l.shortId(cell.value)
+                                      : l.format(cell.key, cell.value)
+                                  }}</bdi>
+                                }
+                              </a>
                             } @else if (tone) {
                               <span class="dv2-badge" [attr.data-tone]="tone">
                                 @if (tone === 'critical') {
                                   <i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i>
                                 } @else if (tone === 'warning') {
                                   <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                                } @else {
+                                  <span class="dv2-badge-dot" aria-hidden="true"></span>
                                 }
                                 <bdi>{{ l.format(cell.key, cell.value) }}</bdi>
                               </span>
+                            } @else if (isPlateCell(cell.key)) {
+                              <span class="dv2-plate-chip"
+                                ><bdi>{{ l.format(cell.key, cell.value) }}</bdi></span
+                              >
+                            } @else if (isCodeCell(cell.key)) {
+                              <span class="dv2-code-chip"
+                                ><bdi>{{ l.format(cell.key, cell.value) }}</bdi></span
+                              >
+                            } @else if (isCustomerTypeCell(cell.key)) {
+                              <span class="dv2-cust-pill" [attr.data-cust]="cell.value">
+                                <i
+                                  class="bi"
+                                  aria-hidden="true"
+                                  [class.bi-person-vcard]="cell.value === 'Subscriber'"
+                                  [class.bi-person]="cell.value === 'Visitor'"
+                                  [class.bi-question-circle]="
+                                    cell.value !== 'Subscriber' && cell.value !== 'Visitor'
+                                  "
+                                ></i>
+                                <bdi>{{ l.format(cell.key, cell.value) }}</bdi>
+                              </span>
+                            } @else if (isDurationMinCell(cell.key)) {
+                              <span class="dv2-duration-cell">
+                                <span
+                                  class="dv2-duration-main"
+                                  [class.is-long]="isLongStayMin(cell.value)"
+                                  ><bdi>{{ l.formatDuration(cell.value) }}</bdi></span
+                                >
+                                <span class="dv2-duration-sub"
+                                  ><bdi>{{ l.format(cell.key, cell.value) }}</bdi>
+                                  {{ l.t('minutesUnit') }}</span
+                                >
+                              </span>
+                            } @else if (isMoneyCell(cell.key)) {
+                              <span
+                                class="dv2-money-cell"
+                                [class.is-positive]="isPositiveMoney(cell.value)"
+                                [class.is-zero]="cell.value === 0"
+                                ><bdi>{{ l.format(cell.key, cell.value) }}</bdi></span
+                              >
+                            } @else if (isDateCell(cell.key)) {
+                              <span class="dv2-date-cell"
+                                ><bdi>{{ l.format(cell.key, cell.value) }}</bdi></span
+                              >
                             } @else if (isShortId(cell.key, cell.value)) {
                               <span class="dv2-id-chip" [attr.title]="cell.value"
                                 ><bdi>{{ l.shortId(cell.value) }}</bdi></span
@@ -2766,30 +3059,43 @@
                   </tbody>
                 </table>
               </div>
+
+              @if (!secondary() && (p.totalItems > 0 || p.pageNumber > 1)) {
+                @let range = pageRange(p, table.records.length);
+                <div class="dv2-table-footer">
+                  <span class="dv2-table-range">
+                    {{ l.t('showingRange') }}
+                    <strong><bdi>{{ range.from }} – {{ range.to }}</bdi></strong>
+                    {{ l.t('ofTotal') }}
+                    <strong><bdi>{{ l.number(p.totalItems) }}</bdi></strong>
+                    {{ l.t('records') }}
+                  </span>
+                  @if (p.totalPages > 1 || p.pageNumber > 1) {
+                    <div class="dv2-pagination">
+                      <button
+                        class="dv2-page-btn"
+                        type="button"
+                        [disabled]="p.pageNumber <= 1"
+                        (click)="change(p.pageNumber - 1)"
+                      >
+                        {{ l.t('previous') }}
+                      </button>
+                      <span class="dv2-page-indicator"
+                        ><bdi>{{ p.pageNumber }} / {{ p.totalPages }}</bdi></span
+                      >
+                      <button
+                        class="dv2-page-btn"
+                        type="button"
+                        [disabled]="p.pageNumber >= p.totalPages"
+                        (click)="change(p.pageNumber + 1)"
+                      >
+                        {{ l.t('next') }}
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
             </div>
-            @if (!secondary() && (p.totalPages > 1 || p.pageNumber > 1)) {
-              <div class="dv2-pagination">
-                <button
-                  class="dv2-page-btn"
-                  type="button"
-                  [disabled]="p.pageNumber <= 1"
-                  (click)="change(p.pageNumber - 1)"
-                >
-                  {{ l.t('previous') }}
-                </button>
-                <span class="dv2-page-indicator"
-                  ><bdi>{{ p.pageNumber }} / {{ p.totalPages }}</bdi></span
-                >
-                <button
-                  class="dv2-page-btn"
-                  type="button"
-                  [disabled]="p.pageNumber >= p.totalPages"
-                  (click)="change(p.pageNumber + 1)"
-                >
-                  {{ l.t('next') }}
-                </button>
-              </div>
-            }
           }
         }
         @for (itemGroup of v.items; track $index) {
