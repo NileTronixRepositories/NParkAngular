@@ -1,84 +1,120 @@
-<article class="dv2-panel" [class.dv2-panel--secondary]="secondary()" [attr.aria-busy]="!!result().loading">
-  <header class="dv2-panel-head">
-    <div class="dv2-panel-title-wrap">
-      @if (secondary()) {
-        <h2 class="dv2-panel-title">{{ l.t(section()) }}</h2>
-        @if (section() === 'Alerts' && view()?.r?.pagination; as p) {
-          <span class="dv2-head-count-pill" [class.has-alerts]="p.totalItems > 0"
-            >{{ p.totalItems }} {{ l.t('records') }}</span
-          >
+<article
+  class="dv2-panel"
+  [class.dv2-panel--secondary]="secondary()"
+  [class.dv2-panel--embedded]="embedded()"
+  [attr.aria-busy]="!!result().loading"
+>
+  @if (!embedded()) {
+    <header class="dv2-panel-head">
+      <div class="dv2-panel-title-wrap">
+        @if (secondary()) {
+          <h2 class="dv2-panel-title">{{ l.t(section()) }}</h2>
+          @if (section() === 'Alerts' && view()?.r?.pagination; as p) {
+            <span class="dv2-head-count-pill" [class.has-alerts]="p.totalItems > 0"
+              >{{ p.totalItems }} {{ l.t('records') }}</span
+            >
+          }
         }
+        @if (result().snapshot?.metadata; as m) {
+          <div class="dv2-meta-badges">
+            <span class="dv2-scope-pill" [attr.data-scope]="m.scope">{{ l.t(m.scope) }}</span>
+            <span class="dv2-status-pill" [attr.data-status]="m.dataStatus">{{
+              l.t(m.dataStatus)
+            }}</span>
+            @if (view()?.trafficTrends?.granularity ?? view()?.occupancy?.granularity; as gran) {
+              <span class="dv2-scope-pill"
+                >{{ l.t(gran.key) }}: {{ l.format(gran.key, gran.value) }}</span
+              >
+            }
+          </div>
+        }
+      </div>
+      <div class="dv2-panel-head-end">
+        @if (result().snapshot?.metadata; as m) {
+          <div class="dv2-panel-timestamp">
+            <i class="bi bi-clock-history" aria-hidden="true"></i>
+            <time [attr.datetime]="m.generatedAtUtc"
+              >{{ l.t('updated') }} {{ l.format('generatedAtUtc', m.generatedAtUtc) }}</time
+            >
+            @if (result().loading) {
+              <span
+                class="spinner-border spinner-border-sm dv2-inline-spinner"
+                role="status"
+                [attr.aria-label]="l.t('loading')"
+              ></span>
+            }
+          </div>
+        }
+        @if (secondary() && section() === 'Alerts') {
+          <a class="dv2-show-all-btn" routerLink="/overview/Alerts" [queryParams]="state().q">
+            <span>{{ l.t('showAll') }}</span>
+            <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+          </a>
+        }
+      </div>
+
+      @if (result().snapshot; as r) {
+        @let m = r.metadata;
+        <details class="dv2-meta-details">
+          <summary>
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+            <span class="dv2-meta-summary-text"
+              >{{ l.t('technicalMeta') }}: {{ l.t(m.dateBasis) }} · {{ l.t(m.accessScope) }} ·
+              {{ m.businessTimeZone }}</span
+            >
+            <i class="bi bi-chevron-down dv2-meta-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="dv2-meta-details-body">
+            @if (m.scopeGateId) {
+              <span class="dv2-meta-chip"><bdi>{{ m.scopeGateId }}</bdi></span>
+            }
+            @if (m.range) {
+              <span class="dv2-meta-chip"
+                ><bdi>{{ m.range.fromUtc }} — {{ m.range.toUtc }}</bdi></span
+              >
+            }
+            <span class="dv2-meta-chip"
+              >{{ l.t('legacyFallbackCount') }}: {{ m.legacyFallbackCount }}</span
+            >
+            @for (f of l.filters(r.appliedFilters); track f[0]) {
+              <span class="dv2-meta-chip"
+                >{{ l.t(f[0]) }}: <bdi>{{ l.t(f[1]) }}</bdi></span
+              >
+            }
+          </div>
+        </details>
+      }
+    </header>
+  } @else if (
+    !view()?.financeTrends &&
+    !view()?.memberTrends &&
+    ((view()?.trafficTrends?.granularity ?? view()?.occupancy?.granularity) ||
+      (result().snapshot?.metadata?.dataStatus &&
+        result().snapshot?.metadata?.dataStatus !== 'Complete') ||
+      (result().loading && result().snapshot))
+  ) {
+    <div class="dv2-embedded-meta">
+      @if (view()?.trafficTrends?.granularity ?? view()?.occupancy?.granularity; as gran) {
+        <span class="dv2-scope-pill"
+          >{{ l.t(gran.key) }}: {{ l.format(gran.key, gran.value) }}</span
+        >
       }
       @if (result().snapshot?.metadata; as m) {
-        <div class="dv2-meta-badges">
-          <span class="dv2-scope-pill" [attr.data-scope]="m.scope">{{ l.t(m.scope) }}</span>
+        @if (m.dataStatus !== 'Complete') {
           <span class="dv2-status-pill" [attr.data-status]="m.dataStatus">{{
             l.t(m.dataStatus)
           }}</span>
-          @if (view()?.trafficTrends?.granularity ?? view()?.occupancy?.granularity; as gran) {
-            <span class="dv2-scope-pill"
-              >{{ l.t(gran.key) }}: {{ l.format(gran.key, gran.value) }}</span
-            >
-          }
-        </div>
+        }
+      }
+      @if (result().loading && result().snapshot) {
+        <span
+          class="spinner-border spinner-border-sm dv2-inline-spinner"
+          role="status"
+          [attr.aria-label]="l.t('loading')"
+        ></span>
       }
     </div>
-    <div class="dv2-panel-head-end">
-      @if (result().snapshot?.metadata; as m) {
-        <div class="dv2-panel-timestamp">
-          <i class="bi bi-clock-history" aria-hidden="true"></i>
-          <time [attr.datetime]="m.generatedAtUtc"
-            >{{ l.t('updated') }} {{ l.format('generatedAtUtc', m.generatedAtUtc) }}</time
-          >
-          @if (result().loading) {
-            <span
-              class="spinner-border spinner-border-sm dv2-inline-spinner"
-              role="status"
-              [attr.aria-label]="l.t('loading')"
-            ></span>
-          }
-        </div>
-      }
-      @if (secondary() && section() === 'Alerts') {
-        <a class="dv2-show-all-btn" routerLink="/overview/Alerts" [queryParams]="state().q">
-          <span>{{ l.t('showAll') }}</span>
-          <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
-        </a>
-      }
-    </div>
-
-    @if (result().snapshot; as r) {
-      @let m = r.metadata;
-      <details class="dv2-meta-details">
-        <summary>
-          <i class="bi bi-info-circle" aria-hidden="true"></i>
-          <span class="dv2-meta-summary-text"
-            >{{ l.t('technicalMeta') }}: {{ l.t(m.dateBasis) }} · {{ l.t(m.accessScope) }} ·
-            {{ m.businessTimeZone }}</span
-          >
-          <i class="bi bi-chevron-down dv2-meta-chevron" aria-hidden="true"></i>
-        </summary>
-        <div class="dv2-meta-details-body">
-          @if (m.scopeGateId) {
-            <span class="dv2-meta-chip"><bdi>{{ m.scopeGateId }}</bdi></span>
-          }
-          @if (m.range) {
-            <span class="dv2-meta-chip"
-              ><bdi>{{ m.range.fromUtc }} — {{ m.range.toUtc }}</bdi></span
-            >
-          }
-          <span class="dv2-meta-chip"
-            >{{ l.t('legacyFallbackCount') }}: {{ m.legacyFallbackCount }}</span
-          >
-          @for (f of l.filters(r.appliedFilters); track f[0]) {
-            <span class="dv2-meta-chip"
-              >{{ l.t(f[0]) }}: <bdi>{{ l.t(f[1]) }}</bdi></span
-            >
-          }
-        </div>
-      </details>
-    }
-  </header>
+  }
 
   <div class="dv2-panel-body">
     @if (result().loading && !result().snapshot) {
@@ -101,11 +137,11 @@
     }
     @if (result().snapshot; as r) {
       @let m = r.metadata;
-      @if (m.warnings.length) {
+      @if (visibleWarnings().length) {
         <div class="notice" role="status">
           <i class="bi bi-exclamation-triangle-fill"></i>
           <div class="dv2-notice-items">
-            @for (w of m.warnings; track $index) {
+            @for (w of visibleWarnings(); track $index) {
               <span>{{ l.t(w) }}</span>
             }
           </div>
@@ -351,6 +387,30 @@
               }
             </div>
           </section>
+        }
+
+        @if (v.summaryCharts.length) {
+          <div
+            class="dv2-charts-grid dv2-mb-sm"
+            [attr.data-cols]="v.summaryCharts.length >= 3 ? 3 : v.summaryCharts.length"
+          >
+            @for (ch of v.summaryCharts; track ch.id) {
+              <div class="dv2-chart-cell">
+                <np-chart-box
+                  [title]="ch.title"
+                  [subtitle]="ch.subtitle"
+                  [kind]="ch.kind"
+                  [labels]="ch.labels"
+                  [datasets]="ch.datasets"
+                  [parent]="back()"
+                  [format]="ch.format ?? 'number'"
+                  [centerValue]="ch.centerValue"
+                  [centerLabel]="ch.centerLabel"
+                  [height]="ch.height ?? 178"
+                />
+              </div>
+            }
+          </div>
         }
 
         <!-- ===== Actionable Exceptions (Flat Hairline List — Zero Nested Cards) ===== -->
@@ -622,43 +682,30 @@
           </div>
         }
 
-        @if (tr.byCustomer; as cust) {
-          @if (cust.rows.length) {
-            <section class="dv2-group dv2-mt-sm">
-              <div class="dv2-group-head">
-                <h3 class="dv2-section-heading">{{ l.t(cust.group.title) }}</h3>
+        <ng-content select="[sectionHero]" />
+
+        @if (v.summaryCharts.length) {
+          <div
+            class="dv2-charts-grid dv2-mb-sm"
+            [attr.data-cols]="v.summaryCharts.length >= 3 ? 3 : v.summaryCharts.length"
+          >
+            @for (ch of v.summaryCharts; track ch.id) {
+              <div class="dv2-chart-cell">
+                <np-chart-box
+                  [title]="ch.title"
+                  [subtitle]="ch.subtitle"
+                  [kind]="ch.kind"
+                  [labels]="ch.labels"
+                  [datasets]="ch.datasets"
+                  [parent]="back()"
+                  [format]="ch.format ?? 'number'"
+                  [centerValue]="ch.centerValue"
+                  [centerLabel]="ch.centerLabel"
+                  [height]="ch.height ?? 178"
+                />
               </div>
-              <div class="dv2-table-wrap">
-                <div class="table-responsive">
-                  <table class="table table-sm dv2-table align-middle mb-0">
-                    <thead>
-                      <tr>
-                        @for (m of cust.group.metrics; track m.key) {
-                          <th>{{ l.t(m.key) }}</th>
-                        }
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (g of cust.rows; track $index) {
-                        <tr>
-                          @for (m of g.metrics; track m.key) {
-                            <td>
-                              <a
-                                class="dv2-cell-link"
-                                [routerLink]="m.links[0] | destination"
-                                [state]="back()"
-                                ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
-                              >
-                            </td>
-                          }
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </section>
-          }
+            }
+          </div>
         }
 
         @if (tr.hasAdvanced || v.extra.length) {
@@ -666,16 +713,21 @@
             <summary class="dv2-advanced-summary">
               <span class="dv2-advanced-title">
                 <i class="bi bi-sliders" aria-hidden="true"></i>
-                <span>{{ l.t('advancedDetails') }}</span>
+                <span>{{ l.t('trafficDetails') }}</span>
               </span>
               <div class="dv2-advanced-previews">
-                @if (tr.durationHighlights[0]; as avg) {
-                  <span class="dv2-preview-chip">
-                    {{ l.t(avg.key) }}: <strong>{{ l.formatDuration(avg.value) }}</strong>
-                  </span>
+                @if (tr.byCustomer?.rows?.length) {
+                  <span class="dv2-preview-chip">{{ l.t('byCustomer') }}</span>
                 }
                 @if (tr.comparisonRows.length) {
                   <span class="dv2-preview-chip">{{ l.t('periodComparison') }}</span>
+                }
+                @if (tr.durationHighlights[0]; as avg) {
+                  @if (avg.value != null) {
+                    <span class="dv2-preview-chip">
+                      {{ l.t(avg.key) }}: <strong>{{ l.formatDuration(avg.value) }}</strong>
+                    </span>
+                  }
                 }
               </div>
               <i class="bi bi-chevron-down dv2-advanced-chevron" aria-hidden="true"></i>
@@ -692,6 +744,43 @@
                     </a>
                   }
                 </div>
+              }
+
+              @if (tr.byCustomer; as cust) {
+                @if (cust.rows.length) {
+                  <div class="dv2-adv-block">
+                    <h4 class="dv2-adv-heading">{{ l.t(cust.group.title) }}</h4>
+                    <div class="dv2-table-wrap">
+                      <div class="table-responsive">
+                        <table class="table table-sm dv2-table align-middle mb-0">
+                          <thead>
+                            <tr>
+                              @for (m of cust.group.metrics; track m.key) {
+                                <th>{{ l.t(m.key) }}</th>
+                              }
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @for (g of cust.rows; track $index) {
+                              <tr>
+                                @for (m of g.metrics; track m.key) {
+                                  <td>
+                                    <a
+                                      class="dv2-cell-link"
+                                      [routerLink]="m.links[0] | destination"
+                                      [state]="back()"
+                                      ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
+                                    >
+                                  </td>
+                                }
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                }
               }
 
               @if (tr.comparisonRows.length) {
@@ -767,63 +856,69 @@
               @if (tr.durationHighlights.length || tr.durationBands.length) {
                 <div class="dv2-adv-block">
                   <h4 class="dv2-adv-heading">{{ l.t('stayDuration') }}</h4>
-                  @if (tr.durationHighlights.length) {
-                    <div class="dv2-kv-strip dv2-kv-strip--4">
-                      @for (item of tr.durationHighlights; track item.key) {
-                        @let single = item.links.length === 1 ? item.links[0] : null;
-                        <a
-                          class="dv2-kv-cell"
-                          [class.is-clickable]="!!(single | destination)"
-                          [routerLink]="single | destination"
-                          [state]="back()"
-                        >
-                          <span class="dv2-kv-key">
-                            {{ l.t(item.key) }}
-                            @if (single | destination) {
-                              <i class="bi bi-arrow-up-right dv2-kpi-arrow"></i>
-                            }
-                          </span>
-                          <strong class="dv2-kv-val"
-                            ><bdi>{{ l.formatDuration(item.value) }}</bdi></strong
-                          >
-                          <span class="dv2-kv-sub"
-                            ><bdi>{{ l.format(item.key, item.value) }}</bdi>
-                            {{ l.t('minutesUnit') }}</span
-                          >
-                        </a>
-                      }
-                    </div>
-                  }
-                  @if (tr.durationBands.length) {
-                    <div class="dv2-bands-wrap">
-                      <div class="dv2-bands-head">
-                        <span>{{ l.t('durationBreakdown') }}</span>
-                        <span>{{ l.t('count') }}</span>
-                      </div>
-                      <div class="dv2-bands-list">
-                        @for (band of tr.durationBands; track $index) {
+                  @if (!tr.hasDurationData) {
+                    <p class="dv2-empty-inline">{{ l.t('noDurationData') }}</p>
+                  } @else {
+                    @if (tr.durationHighlights.length) {
+                      <div class="dv2-kv-strip dv2-kv-strip--4">
+                        @for (item of tr.durationHighlights; track item.key) {
+                          @let single = item.links.length === 1 ? item.links[0] : null;
                           <a
-                            class="dv2-band-row"
-                            [class.is-empty]="band.count === 0"
-                            [routerLink]="band.link | destination"
+                            class="dv2-kv-cell"
+                            [class.is-clickable]="!!(single | destination)"
+                            [routerLink]="single | destination"
                             [state]="back()"
                           >
-                            <span class="dv2-band-label">{{
-                              l.formatDurationBand(band.min, band.max)
-                            }}</span>
-                            <span class="dv2-band-bar-track" aria-hidden="true">
-                              <span class="dv2-band-bar-fill" [style.width.%]="band.pct"></span>
-                            </span>
-                            <strong class="dv2-band-count">
-                              <bdi>{{ l.number(band.count) }}</bdi>
-                              @if (tr.durationTotalCount > 0) {
-                                <span class="dv2-band-pct">(<bdi>{{ band.pct }}%</bdi>)</span>
+                            <span class="dv2-kv-key">
+                              {{ l.t(item.key) }}
+                              @if (single | destination) {
+                                <i class="bi bi-arrow-up-right dv2-kpi-arrow"></i>
                               }
-                            </strong>
+                            </span>
+                            <strong class="dv2-kv-val"
+                              ><bdi>{{ l.formatDuration(item.value) }}</bdi></strong
+                            >
+                            @if (item.value != null) {
+                              <span class="dv2-kv-sub"
+                                ><bdi>{{ l.format(item.key, item.value) }}</bdi>
+                                {{ l.t('minutesUnit') }}</span
+                              >
+                            }
                           </a>
                         }
                       </div>
-                    </div>
+                    }
+                    @if (tr.durationBands.length) {
+                      <div class="dv2-bands-wrap">
+                        <div class="dv2-bands-head">
+                          <span>{{ l.t('durationBreakdown') }}</span>
+                          <span>{{ l.t('count') }}</span>
+                        </div>
+                        <div class="dv2-bands-list">
+                          @for (band of tr.durationBands; track $index) {
+                            <a
+                              class="dv2-band-row"
+                              [class.is-empty]="band.count === 0"
+                              [routerLink]="band.link | destination"
+                              [state]="back()"
+                            >
+                              <span class="dv2-band-label">{{
+                                l.formatDurationBand(band.min, band.max)
+                              }}</span>
+                              <span class="dv2-band-bar-track" aria-hidden="true">
+                                <span class="dv2-band-bar-fill" [style.width.%]="band.pct"></span>
+                              </span>
+                              <strong class="dv2-band-count">
+                                <bdi>{{ l.number(band.count) }}</bdi>
+                                @if (tr.durationTotalCount > 0) {
+                                  <span class="dv2-band-pct">(<bdi>{{ band.pct }}%</bdi>)</span>
+                                }
+                              </strong>
+                            </a>
+                          }
+                        </div>
+                      </div>
+                    }
                   }
                 </div>
               }
@@ -867,14 +962,24 @@
         <!-- ===== Compact Traffic Trends ===== -->
         @if (v.chart) {
           @defer (on immediate) {
-            <np-charts [section]="section()" [data]="v.r.data" [parent]="back()" />
+            <np-charts
+              [section]="section()"
+              [data]="v.r.data"
+              [parent]="back()"
+              [embedded]="embedded()"
+            />
           }
         }
       } @else if (v.heatmap; as hm) {
         <!-- ===== Compact Heatmap + Unified 4-Cell Peak Strip ===== -->
         @if (v.chart) {
           @defer (on immediate) {
-            <np-charts [section]="section()" [data]="v.r.data" [parent]="back()" />
+            <np-charts
+              [section]="section()"
+              [data]="v.r.data"
+              [parent]="back()"
+              [embedded]="embedded()"
+            />
           }
         }
         @if (hm.peaks.length) {
@@ -914,7 +1019,12 @@
         <!-- ===== Compact Occupancy History ===== -->
         @if (v.chart) {
           @defer (on immediate) {
-            <np-charts [section]="section()" [data]="v.r.data" [parent]="back()" />
+            <np-charts
+              [section]="section()"
+              [data]="v.r.data"
+              [parent]="back()"
+              [embedded]="embedded()"
+            />
           }
         }
         @if (occ.metrics.length) {
@@ -978,7 +1088,7 @@
               <div class="dv2-kpi-cell" [class.is-clickable]="!!(single | destination)">
                 <a class="dv2-kpi-link" [routerLink]="single | destination" [state]="back()">
                   <span class="dv2-kpi-head">
-                    <span class="dv2-kpi-label">{{ l.t(item.metric.key) }}</span>
+                    <span class="dv2-kpi-label">{{ l.t(item.label ?? item.metric.key) }}</span>
                     @if (single | destination) {
                       <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
                     }
@@ -1041,54 +1151,30 @@
           </section>
         }
 
-        @if (fin.paymentCohort; as cohort) {
-          @if (cohort.rows.length) {
-            <section class="dv2-group dv2-mt-sm">
-              <div class="dv2-group-head">
-                <h3 class="dv2-section-heading">{{ l.t(cohort.group.title) }}</h3>
+        <ng-content select="[sectionHero]" />
+
+        @if (v.summaryCharts.length) {
+          <div
+            class="dv2-charts-grid dv2-mb-sm"
+            [attr.data-cols]="v.summaryCharts.length >= 3 ? 3 : v.summaryCharts.length"
+          >
+            @for (ch of v.summaryCharts; track ch.id) {
+              <div class="dv2-chart-cell">
+                <np-chart-box
+                  [title]="ch.title"
+                  [subtitle]="ch.subtitle"
+                  [kind]="ch.kind"
+                  [labels]="ch.labels"
+                  [datasets]="ch.datasets"
+                  [parent]="back()"
+                  [format]="ch.format ?? 'number'"
+                  [centerValue]="ch.centerValue"
+                  [centerLabel]="ch.centerLabel"
+                  [height]="ch.height ?? 178"
+                />
               </div>
-              <div class="dv2-table-wrap">
-                <div class="table-responsive">
-                  <table class="table table-sm dv2-table align-middle mb-0">
-                    <thead>
-                      <tr>
-                        @for (m of cohort.group.metrics; track m.key) {
-                          <th>{{ l.t(m.key) }}</th>
-                        }
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (g of cohort.rows; track $index) {
-                        <tr>
-                          @for (m of g.metrics; track m.key) {
-                            @let tone = badgeTone(m.key === 'state' ? 'settlementStatus' : m.key, m.value);
-                            <td>
-                              @if (tone) {
-                                <a
-                                  class="dv2-badge"
-                                  [attr.data-tone]="tone"
-                                  [routerLink]="m.links[0] | destination"
-                                  [state]="back()"
-                                  ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
-                                >
-                              } @else {
-                                <a
-                                  class="dv2-cell-link"
-                                  [routerLink]="m.links[0] | destination"
-                                  [state]="back()"
-                                  ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
-                                >
-                              }
-                            </td>
-                          }
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </section>
-          }
+            }
+          </div>
         }
 
         @if (fin.topPerformers.length) {
@@ -1140,6 +1226,9 @@
                 <span>{{ l.t('financialDetails') }}</span>
               </span>
               <div class="dv2-advanced-previews">
+                @if (fin.paymentCohort?.rows?.length) {
+                  <span class="dv2-preview-chip">{{ l.t('bySettlementState') }}</span>
+                }
                 <span class="dv2-preview-chip">{{ fin.detailGroups.length }} {{ l.t('breakdown') }}</span>
               </div>
               <i class="bi bi-chevron-down dv2-advanced-chevron" aria-hidden="true"></i>
@@ -1155,6 +1244,53 @@
                     </a>
                   }
                 </div>
+              }
+              @if (fin.paymentCohort; as cohort) {
+                @if (cohort.rows.length) {
+                  <div class="dv2-adv-block">
+                    <h4 class="dv2-adv-heading">{{ l.t(cohort.group.title) }}</h4>
+                    <div class="dv2-table-wrap">
+                      <div class="table-responsive">
+                        <table class="table table-sm dv2-table align-middle mb-0">
+                          <thead>
+                            <tr>
+                              @for (m of cohort.group.metrics; track m.key) {
+                                <th>{{ l.t(m.key) }}</th>
+                              }
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @for (g of cohort.rows; track $index) {
+                              <tr>
+                                @for (m of g.metrics; track m.key) {
+                                  @let tone = badgeTone(m.key === 'state' ? 'settlementStatus' : m.key, m.value);
+                                  <td>
+                                    @if (tone) {
+                                      <a
+                                        class="dv2-badge"
+                                        [attr.data-tone]="tone"
+                                        [routerLink]="m.links[0] | destination"
+                                        [state]="back()"
+                                        ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
+                                      >
+                                    } @else {
+                                      <a
+                                        class="dv2-cell-link"
+                                        [routerLink]="m.links[0] | destination"
+                                        [state]="back()"
+                                        ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
+                                      >
+                                    }
+                                  </td>
+                                }
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                }
               }
               @if (fin.detailMetrics.length) {
                 <div class="dv2-kv-table">
@@ -1263,6 +1399,182 @@
             </div>
           </details>
         }
+      } @else if (v.financeTrends; as ft) {
+        <!-- ===== Compact Executive Finance Trends & Period Comparison ===== -->
+        <div class="dv2-ft-bar">
+          @if (ft.comparisonRows.length) {
+            <div class="dv2-ft-tabs" role="tablist" [attr.aria-label]="l.t('FinanceTrends')">
+              <button
+                type="button"
+                role="tab"
+                class="dv2-ft-tab"
+                [class.is-active]="financeTrendsTab() === 'trends'"
+                [attr.aria-selected]="financeTrendsTab() === 'trends'"
+                (click)="financeTrendsTab.set('trends')"
+              >
+                <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
+                <span>{{ l.t('FinanceTrends') }}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="dv2-ft-tab"
+                [class.is-active]="financeTrendsTab() === 'comparison'"
+                [attr.aria-selected]="financeTrendsTab() === 'comparison'"
+                (click)="financeTrendsTab.set('comparison')"
+              >
+                <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+                <span>{{ l.t('periodComparison') }}</span>
+              </button>
+            </div>
+          } @else {
+            <h3 class="dv2-section-heading">{{ l.t('FinanceTrends') }}</h3>
+          }
+
+          <div class="dv2-ft-meta">
+            @if (ft.granularity; as gran) {
+              <span class="dv2-scope-pill"
+                >{{ l.t(gran.key) }}: {{ l.format(gran.key, gran.value) }}</span
+              >
+            }
+            @if (result().loading && result().snapshot) {
+              <span
+                class="spinner-border spinner-border-sm dv2-inline-spinner"
+                role="status"
+                [attr.aria-label]="l.t('loading')"
+              ></span>
+            }
+          </div>
+        </div>
+
+        @if (financeTrendsTab() === 'trends') {
+          @if (v.chart) {
+            @defer (on immediate) {
+              <np-charts
+                [section]="section()"
+                [data]="v.r.data"
+                [parent]="back()"
+                [embedded]="true"
+              />
+            }
+          }
+        } @else {
+          @if (ft.comparisonChart; as cc) {
+            <div class="dv2-mb-sm">
+              <np-chart-box
+                [title]="cc.title"
+                [kind]="cc.kind"
+                [labels]="cc.labels"
+                [datasets]="cc.datasets"
+                [parent]="back()"
+                [format]="cc.format ?? 'money'"
+                [height]="cc.height ?? 205"
+              />
+            </div>
+          }
+          @if (ft.comparisonRows.length) {
+            <div class="dv2-table-wrap">
+              <div class="table-responsive">
+                <table class="table table-sm dv2-table align-middle mb-0">
+                  <thead>
+                    <tr>
+                      <th>{{ l.t('key') }}</th>
+                      <th>{{ l.t('current') }}</th>
+                      <th>{{ l.t('previous') }}</th>
+                      <th>{{ l.t('change') }}</th>
+                      <th>{{ l.t('changePercentage') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of ft.comparisonRows; track row.title) {
+                      <tr>
+                        <td class="dv2-cell-primary">{{ l.t(row.title) }}</td>
+                        <td>
+                          @if (row.current; as cur) {
+                            @if (cur.links.length === 1) {
+                              <a
+                                class="dv2-cell-link"
+                                [routerLink]="cur.links[0] | destination"
+                                [state]="back()"
+                                ><bdi>{{ l.format(cur.key, cur.value, true) }}</bdi></a
+                              >
+                            } @else {
+                              <bdi>{{ l.format(cur.key, cur.value, true) }}</bdi>
+                            }
+                          }
+                        </td>
+                        <td>
+                          @if (row.previous; as prev) {
+                            @if (prev.links.length === 1) {
+                              <a
+                                class="dv2-cell-link"
+                                [routerLink]="prev.links[0] | destination"
+                                [state]="back()"
+                                ><bdi>{{ l.format(prev.key, prev.value, true) }}</bdi></a
+                              >
+                            } @else {
+                              <bdi>{{ l.format(prev.key, prev.value, true) }}</bdi>
+                            }
+                          }
+                        </td>
+                        <td>
+                          @if (row.change; as ch) {
+                            <bdi>{{ l.format(ch.key, ch.value, true) }}</bdi>
+                          }
+                        </td>
+                        <td>
+                          @if (row.changePct; as pct) {
+                            <span
+                              class="dv2-delta-pill"
+                              [attr.data-delta]="deltaTone(pct.value)"
+                              ><bdi>{{ formatDelta(pct.value) }}</bdi></span
+                            >
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+        }
+
+        @if (v.extra.length || ft.qualityMetrics.length) {
+          <details class="dv2-advanced dv2-mt-sm" [open]="ft.hasQualityIssues">
+            <summary class="dv2-advanced-summary">
+              <span class="dv2-advanced-title">
+                <i class="bi bi-link-45deg" aria-hidden="true"></i>
+                <span>{{ l.t('quickLinks') }} · {{ l.t('quality') }}</span>
+              </span>
+              <i class="bi bi-chevron-down dv2-advanced-chevron" aria-hidden="true"></i>
+            </summary>
+            <div class="dv2-advanced-body">
+              @if (v.extra.length) {
+                <div class="dv2-adv-inline-links">
+                  @for (a of v.extra; track a.key) {
+                    <a class="dv2-inline-action" [routerLink]="a | destination" [state]="back()">
+                      <span>{{ l.t(a.key) }}</span>
+                      <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                    </a>
+                  }
+                </div>
+              }
+              @if (ft.qualityMetrics.length) {
+                <div class="dv2-kv-table">
+                  @for (item of ft.qualityMetrics; track item.key) {
+                    <div class="dv2-kv-row">
+                      <span class="dv2-kv-row-key">{{ l.t(item.key) }}</span>
+                      <span class="dv2-kv-row-val">
+                        <strong><bdi>{{ l.format(item.key, item.value) }}</bdi></strong>
+                      </span>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </details>
+        }
       } @else if (v.members; as mem) {
         <!-- ===== Compact Executive Membership Summary ===== -->
         <div class="dv2-kpi-strip dv2-mb-sm">
@@ -1344,123 +1656,214 @@
           }
         </div>
 
-        @if (mem.expiringSoon.length) {
-          <section class="dv2-group dv2-mt-sm">
-            <div class="dv2-group-head">
-              <h3 class="dv2-section-heading">{{ l.t('expiringAlerts') }}</h3>
-            </div>
-            <div class="dv2-kv-table">
-              @for (item of mem.expiringSoon; track item.metric.key) {
-                <a
-                  class="dv2-kv-row"
-                  [class.is-clickable]="!!(item.metric.links[0] | destination)"
-                  [routerLink]="item.metric.links[0] | destination"
-                  [state]="back()"
-                >
-                  <span class="dv2-kv-row-key">{{ l.t(item.metric.key) }}</span>
-                  <span class="dv2-kv-row-val">
-                    <strong [class.is-warn]="item.urgent"
-                      ><bdi>{{ l.format(item.metric.key, item.metric.value) }}</bdi></strong
-                    >
-                    @if (item.metric.links[0] | destination) {
-                      <i class="bi bi-arrow-up-right dv2-kpi-arrow"></i>
+        @if (v.summaryCharts.length) {
+          <div
+            class="dv2-charts-grid dv2-mb-sm"
+            [attr.data-cols]="v.summaryCharts.length >= 3 ? 3 : v.summaryCharts.length"
+          >
+            @for (ch of v.summaryCharts; track ch.id) {
+              <div class="dv2-chart-cell">
+                <np-chart-box
+                  [title]="ch.title"
+                  [subtitle]="ch.subtitle"
+                  [kind]="ch.kind"
+                  [labels]="ch.labels"
+                  [datasets]="ch.datasets"
+                  [parent]="back()"
+                  [format]="ch.format ?? 'number'"
+                  [centerValue]="ch.centerValue"
+                  [centerLabel]="ch.centerLabel"
+                  [height]="ch.height ?? 178"
+                />
+              </div>
+            }
+          </div>
+        }
+
+        <ng-content select="[sectionHero]" />
+
+        @if (mem.expiringSoon.length || mem.lifecycleGroups.length || mem.extraMetrics.length) {
+          <details class="dv2-advanced dv2-mt-sm">
+            <summary class="dv2-advanced-summary">
+              <span class="dv2-advanced-title">
+                <i class="bi bi-sliders" aria-hidden="true"></i>
+                <span>{{ l.t('memberDetails') }}</span>
+              </span>
+              <div class="dv2-advanced-previews">
+                @for (item of mem.expiringSoon; track item.metric.key) {
+                  @if (item.urgent) {
+                    <span class="dv2-preview-chip">
+                      {{ l.t(item.metric.key) }}:
+                      <strong class="is-warn"
+                        ><bdi>{{ l.format(item.metric.key, item.metric.value) }}</bdi></strong
+                      >
+                    </span>
+                  }
+                }
+                @if (mem.lifecycleGroups.length) {
+                  <span class="dv2-preview-chip">{{ l.t('membershipLifecycle') }}</span>
+                }
+              </div>
+              <i class="bi bi-chevron-down dv2-advanced-chevron" aria-hidden="true"></i>
+            </summary>
+
+            <div class="dv2-advanced-body">
+              @if (mem.expiringSoon.length) {
+                <div class="dv2-adv-block">
+                  <h4 class="dv2-adv-heading">{{ l.t('expiringAlerts') }}</h4>
+                  <div class="dv2-kv-table">
+                    @for (item of mem.expiringSoon; track item.metric.key) {
+                      <a
+                        class="dv2-kv-row"
+                        [class.is-clickable]="!!(item.metric.links[0] | destination)"
+                        [routerLink]="item.metric.links[0] | destination"
+                        [state]="back()"
+                      >
+                        <span class="dv2-kv-row-key">{{ l.t(item.metric.key) }}</span>
+                        <span class="dv2-kv-row-val">
+                          <strong [class.is-warn]="item.urgent"
+                            ><bdi>{{ l.format(item.metric.key, item.metric.value) }}</bdi></strong
+                          >
+                          @if (item.metric.links[0] | destination) {
+                            <i class="bi bi-arrow-up-right dv2-kpi-arrow"></i>
+                          }
+                        </span>
+                      </a>
                     }
-                  </span>
-                </a>
+                  </div>
+                </div>
+              }
+
+              @if (mem.lifecycleGroups.length) {
+                <div class="dv2-adv-block">
+                  <h4 class="dv2-adv-heading">{{ l.t('membershipLifecycle') }}</h4>
+                  <div class="dv2-table-wrap">
+                    <div class="table-responsive">
+                      <table class="table table-sm dv2-table align-middle mb-0">
+                        <thead>
+                          <tr>
+                            @for (m of mem.lifecycleGroups[0].group.metrics; track m.key) {
+                              <th>{{ l.t(m.key) }}</th>
+                            }
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (lg of mem.lifecycleGroups; track $index) {
+                            <tr>
+                              @for (m of lg.group.metrics; track m.key) {
+                                <td>
+                                  <a
+                                    class="dv2-cell-link"
+                                    [routerLink]="m.links[0] | destination"
+                                    [state]="back()"
+                                    ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
+                                  >
+                                </td>
+                              }
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              }
+
+              @if (mem.extraMetrics.length) {
+                <div class="dv2-kv-table">
+                  @for (item of mem.extraMetrics; track item.key) {
+                    <a
+                      class="dv2-kv-row"
+                      [class.is-clickable]="!!(item.links[0] | destination)"
+                      [routerLink]="item.links[0] | destination"
+                      [state]="back()"
+                    >
+                      <span class="dv2-kv-row-key">{{ l.t(item.key) }}</span>
+                      <span class="dv2-kv-row-val">
+                        <strong><bdi>{{ l.format(item.key, item.value) }}</bdi></strong>
+                      </span>
+                    </a>
+                  }
+                </div>
               }
             </div>
-          </section>
-        }
-
-        @if (mem.lifecycleGroups.length) {
-          <section class="dv2-group dv2-mt-sm">
-            <div class="dv2-group-head">
-              <h3 class="dv2-section-heading">{{ l.t('membershipLifecycle') }}</h3>
-            </div>
-            <div class="dv2-table-wrap">
-              <div class="table-responsive">
-                <table class="table table-sm dv2-table align-middle mb-0">
-                  <thead>
-                    <tr>
-                      @for (m of mem.lifecycleGroups[0].group.metrics; track m.key) {
-                        <th>{{ l.t(m.key) }}</th>
-                      }
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (lg of mem.lifecycleGroups; track $index) {
-                      <tr>
-                        @for (m of lg.group.metrics; track m.key) {
-                          <td>
-                            <a
-                              class="dv2-cell-link"
-                              [routerLink]="m.links[0] | destination"
-                              [state]="back()"
-                              ><bdi>{{ l.format(m.key, m.value) }}</bdi></a
-                            >
-                          </td>
-                        }
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </section>
-        }
-
-        @if (mem.extraMetrics.length) {
-          <div class="dv2-kv-table dv2-mt-sm">
-            @for (item of mem.extraMetrics; track item.key) {
-              <a
-                class="dv2-kv-row"
-                [class.is-clickable]="!!(item.links[0] | destination)"
-                [routerLink]="item.links[0] | destination"
-                [state]="back()"
-              >
-                <span class="dv2-kv-row-key">{{ l.t(item.key) }}</span>
-                <span class="dv2-kv-row-val">
-                  <strong><bdi>{{ l.format(item.key, item.value) }}</bdi></strong>
-                </span>
-              </a>
-            }
-          </div>
+          </details>
         }
       } @else if (v.memberTrends; as mt) {
-        <!-- ===== Compact Executive Membership Trends & Plans Table ===== -->
-        @if (v.chart) {
-          @defer (on immediate) {
-            <np-charts [section]="section()" [data]="v.r.data" [parent]="back()" />
-          }
-        }
+        <!-- ===== Compact Executive Membership Plans & Trends ===== -->
+        <div class="dv2-ft-bar">
+          <div class="dv2-ft-tabs" role="tablist" [attr.aria-label]="l.t('MemberTrends')">
+            @if (mt.plans.length) {
+              <button
+                type="button"
+                role="tab"
+                class="dv2-ft-tab"
+                [class.is-active]="memberTrendsTab() === 'plans'"
+                [attr.aria-selected]="memberTrendsTab() === 'plans'"
+                (click)="memberTrendsTabOverride.set('plans')"
+              >
+                <i class="bi bi-layers" aria-hidden="true"></i>
+                <span>{{ l.t('plansBreakdown') }}</span>
+              </button>
+            }
+            <button
+              type="button"
+              role="tab"
+              class="dv2-ft-tab"
+              [class.is-active]="memberTrendsTab() === 'trends'"
+              [attr.aria-selected]="memberTrendsTab() === 'trends'"
+              (click)="memberTrendsTabOverride.set('trends')"
+            >
+              <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
+              <span>{{ l.t('MemberTrends') }}</span>
+            </button>
+          </div>
 
-        @if (mt.summaryMetrics.length) {
-          <div class="dv2-kpi-strip dv2-kpi-strip--auto dv2-mb-sm">
-            @for (item of mt.summaryMetrics; track item.key) {
-              @let single = item.links.length === 1 ? item.links[0] : null;
-              <div class="dv2-kpi-cell" [class.is-clickable]="!!(single | destination)">
-                <a class="dv2-kpi-link" [routerLink]="single | destination" [state]="back()">
-                  <span class="dv2-kpi-head">
-                    <span class="dv2-kpi-label">{{ l.t(item.key) }}</span>
-                    @if (single | destination) {
-                      <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
-                    }
-                  </span>
-                  <strong class="dv2-kpi-val dv2-kpi-val--sm"
-                    ><bdi>{{ l.format(item.key, item.value) }}</bdi></strong
-                  >
-                </a>
-              </div>
+          <div class="dv2-ft-meta">
+            @if (mt.plans.length && memberTrendsTab() === 'plans') {
+              <span class="dv2-attention-count">{{ mt.plans.length }} {{ l.t('plan') }}</span>
+            }
+            @if (mt.granularity; as gran) {
+              <span class="dv2-scope-pill"
+                >{{ l.t(gran.key) }}: {{ l.format(gran.key, gran.value) }}</span
+              >
+            }
+            @if (result().loading && result().snapshot) {
+              <span
+                class="spinner-border spinner-border-sm dv2-inline-spinner"
+                role="status"
+                [attr.aria-label]="l.t('loading')"
+              ></span>
             }
           </div>
-        }
+        </div>
 
-        @if (mt.plans.length) {
-          <section class="dv2-group dv2-mt-sm">
-            <div class="dv2-group-head">
-              <h3 class="dv2-section-heading">{{ l.t('breakdown') }}</h3>
-              <span class="dv2-attention-count">{{ mt.plans.length }} {{ l.t('plan') }}</span>
+        @if (memberTrendsTab() === 'plans') {
+          @if (v.summaryCharts.length) {
+            <div
+              class="dv2-charts-grid dv2-mb-sm"
+              [attr.data-cols]="v.summaryCharts.length >= 3 ? 3 : v.summaryCharts.length"
+            >
+              @for (ch of v.summaryCharts; track ch.id) {
+                <div class="dv2-chart-cell">
+                  <np-chart-box
+                    [title]="ch.title"
+                    [subtitle]="ch.subtitle"
+                    [kind]="ch.kind"
+                    [labels]="ch.labels"
+                    [datasets]="ch.datasets"
+                    [parent]="back()"
+                    [format]="ch.format ?? 'number'"
+                    [centerValue]="ch.centerValue"
+                    [centerLabel]="ch.centerLabel"
+                    [height]="ch.height ?? 176"
+                  />
+                </div>
+              }
             </div>
+          }
+
+          @if (mt.plans.length) {
             <div class="dv2-table-wrap dv2-table-wrap--cards">
               <div class="table-responsive">
                 <table class="table table-sm dv2-table dv2-table--responsive align-middle mb-0">
@@ -1551,52 +1954,175 @@
                 </table>
               </div>
             </div>
-          </section>
+          }
+        } @else {
+          @if (v.chart) {
+            @defer (on immediate) {
+              <np-charts
+                [section]="section()"
+                [data]="v.r.data"
+                [parent]="back()"
+                [embedded]="true"
+              />
+            }
+          }
+          @if (mt.summaryMetrics.length) {
+            <div class="dv2-kpi-strip dv2-kpi-strip--auto dv2-mt-sm">
+              @for (item of mt.summaryMetrics; track item.key) {
+                @let single = item.links.length === 1 ? item.links[0] : null;
+                <div class="dv2-kpi-cell" [class.is-clickable]="!!(single | destination)">
+                  <a class="dv2-kpi-link" [routerLink]="single | destination" [state]="back()">
+                    <span class="dv2-kpi-head">
+                      <span class="dv2-kpi-label">{{ l.t(item.key) }}</span>
+                      @if (single | destination) {
+                        <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
+                      }
+                    </span>
+                    <strong class="dv2-kpi-val dv2-kpi-val--sm"
+                      ><bdi>{{ l.format(item.key, item.value) }}</bdi></strong
+                    >
+                  </a>
+                </div>
+              }
+            </div>
+          }
         }
       } @else if (v.gates; as gModel) {
         <!-- ===== Compact Executive Gates Monitoring ===== -->
-        <p class="dv2-hint-strip">
-          <i class="bi bi-info-circle-fill"></i>
-          <span>{{ l.t('ackNote') }}</span>
-        </p>
-
-        <div class="dv2-gates-topbar dv2-mb-sm">
+        <div class="dv2-kpi-strip dv2-mb-sm">
           @if (gModel.mqttReady; as mqtt) {
-            <span
-              class="dv2-badge"
-              [attr.data-tone]="mqtt.value === true ? 'success' : 'critical'"
-            >
-              <i
-                class="bi"
-                [class.bi-broadcast]="mqtt.value === true"
-                [class.bi-exclamation-octagon-fill]="mqtt.value !== true"
-              ></i>
-              <span>{{ l.t(mqtt.key) }}: {{ l.format(mqtt.key, mqtt.value) }}</span>
-            </span>
+            <div class="dv2-kpi-cell">
+              <span class="dv2-kpi-head">
+                <i
+                  class="bi dv2-kpi-ico"
+                  [class.bi-broadcast]="mqtt.value === true"
+                  [class.is-ok]="mqtt.value === true"
+                  [class.bi-exclamation-octagon-fill]="mqtt.value !== true"
+                  [class.is-danger]="mqtt.value !== true"
+                  aria-hidden="true"
+                ></i>
+                <span class="dv2-kpi-label">{{ l.t(mqtt.key) }}</span>
+              </span>
+              <strong
+                class="dv2-kpi-val dv2-kpi-val--sm"
+                [class.is-ok]="mqtt.value === true"
+                [class.is-danger]="mqtt.value !== true"
+                >{{ l.format(mqtt.key, mqtt.value) }}</strong
+              >
+            </div>
           }
-          <span class="dv2-preview-chip">
-            <strong>{{ gModel.gates.length }}</strong> {{ l.t('gateCountLabel') }}
-          </span>
+
+          <div class="dv2-kpi-cell">
+            <span class="dv2-kpi-head">
+              <i class="bi bi-door-open-fill dv2-kpi-ico" aria-hidden="true"></i>
+              <span class="dv2-kpi-label">{{ l.t('gateCountLabel') }}</span>
+            </span>
+            <strong class="dv2-kpi-val"><bdi>{{ gModel.gates.length }}</bdi></strong>
+            @if (gModel.occupiedCount + gModel.freeCount > 0) {
+              <span class="dv2-kv-sub">
+                {{ l.t('occupied') }}: <bdi>{{ gModel.occupiedCount }}</bdi> ·
+                {{ l.t('free') }}: <bdi>{{ gModel.freeCount }}</bdi>
+              </span>
+            }
+          </div>
+
           @if (gModel.busiestGate; as bg) {
-            <span class="dv2-preview-chip">
-              {{ l.t('busiestGate') }}:
-              @if (bg.gateNumber; as gn) {
-                <a class="dv2-cell-link" [routerLink]="gn.links[0] | destination" [state]="back()"
-                  ><strong>#<bdi>{{ l.format(gn.key, gn.value) }}</bdi></strong></a
-                >
+            <div class="dv2-kpi-cell" [class.is-clickable]="!!(bg.gateNumber?.links?.[0] | destination)">
+              <a
+                class="dv2-kpi-link"
+                [routerLink]="bg.gateNumber?.links?.[0] | destination"
+                [state]="back()"
+              >
+                <span class="dv2-kpi-head">
+                  <i class="bi bi-activity dv2-kpi-ico" aria-hidden="true"></i>
+                  <span class="dv2-kpi-label">{{ l.t('busiestGate') }}</span>
+                  @if (bg.gateNumber?.links?.[0] | destination) {
+                    <i class="bi bi-arrow-up-right dv2-kpi-arrow" aria-hidden="true"></i>
+                  }
+                </span>
+                <div class="dv2-kpi-val-row">
+                  @if (bg.gateNumber; as gn) {
+                    <strong class="dv2-kpi-val"
+                      >#<bdi>{{ l.format(gn.key, gn.value) }}</bdi></strong
+                    >
+                  }
+                  @if (bg.movementCount; as mc) {
+                    <span class="dv2-kpi-denom"
+                      >· <bdi>{{ l.format(mc.key, mc.value) }}</bdi> {{ l.t('movements') }}</span
+                    >
+                  }
+                </div>
+              </a>
+              @if (bg.movementCount?.links?.length) {
+                <div class="dv2-kpi-chips">
+                  @for (a of bg.movementCount!.links; track a.key) {
+                    <a class="dv2-kpi-inline-link" [routerLink]="a | destination" [state]="back()"
+                      >{{ l.t(a.key) }} ↗</a
+                    >
+                  }
+                </div>
               }
-              @if (bg.movementCount; as mc) {
-                · <strong><bdi>{{ l.format(mc.key, mc.value) }}</bdi></strong>
-                {{ l.t('movementCount') }}
-                @for (a of mc.links; track a.key) {
-                  <a class="dv2-kpi-inline-link" [routerLink]="a | destination" [state]="back()"
-                    >{{ l.t(a.key) }} ↗</a
-                  >
-                }
-              }
-            </span>
+            </div>
           }
+
+          <div class="dv2-kpi-cell">
+            <span class="dv2-kpi-head">
+              <i class="bi bi-cash-stack dv2-kpi-ico" aria-hidden="true"></i>
+              <span class="dv2-kpi-label">{{ l.t('revenue') }}</span>
+            </span>
+            <strong class="dv2-kpi-val dv2-kpi-val--sm"
+              ><bdi>{{ l.format('totalAmount', gModel.totalRevenue) }}</bdi></strong
+            >
+            @if (gModel.avgLatencyMs != null) {
+              <span class="dv2-kv-sub"
+                >{{ l.t('latency') }}: <bdi>{{ l.number(gModel.avgLatencyMs) }} ms</bdi></span
+              >
+            }
+          </div>
         </div>
+
+        @if (v.gateMovementsChart; as gm) {
+          <div class="dv2-charts-grid dv2-mb-sm" data-cols="2">
+            <div class="dv2-chart-cell">
+              <np-chart-box
+                [title]="gm.title"
+                [kind]="gm.kind"
+                [labels]="gm.labels"
+                [datasets]="gm.datasets"
+                [parent]="back()"
+                [height]="gm.height ?? 185"
+              />
+            </div>
+            @if (gatePerfChart(); as gp) {
+              <div class="dv2-chart-cell">
+                <np-chart-box
+                  [title]="gp.title"
+                  [kind]="gp.kind"
+                  [labels]="gp.labels"
+                  [datasets]="gp.datasets"
+                  [parent]="back()"
+                  [format]="gp.format ?? 'number'"
+                  [height]="gp.height ?? 185"
+                >
+                  <div chartActions class="dv2-chart-seg" role="tablist">
+                    @for (opt of gateMetricOptions; track opt.key) {
+                      <button
+                        type="button"
+                        role="tab"
+                        class="dv2-chart-seg-btn"
+                        [class.is-active]="gateMetric() === opt.key"
+                        [attr.aria-selected]="gateMetric() === opt.key"
+                        (click)="gateMetricOverride.set(opt.key)"
+                      >
+                        {{ l.t(opt.label) }}
+                      </button>
+                    }
+                  </div>
+                </np-chart-box>
+              </div>
+            }
+          </div>
+        }
 
         @if (gModel.gates.length) {
           <section class="dv2-group dv2-mt-sm dv2-mb-sm">
@@ -1704,40 +2230,48 @@
                         </td>
                         <td [attr.data-label]="l.t('successRate')">
                           @if (gate.hardware?.successRate; as sr) {
-                            <a
-                              class="dv2-cell-link"
-                              [routerLink]="sr.links[0] | destination"
-                              [state]="back()"
-                            >
-                              <strong><bdi>{{ l.format(sr.key, sr.value) }}</bdi></strong>
-                              @if (gate.hardware?.successes && gate.hardware?.denominator) {
-                                <span class="dv2-band-pct"
-                                  >(<bdi>{{ gate.hardware!.successes!.value }}/{{
-                                    gate.hardware!.denominator!.value
-                                  }}</bdi>)</span
-                                >
-                              }
-                            </a>
+                            @if (sr.value != null) {
+                              <a
+                                class="dv2-cell-link"
+                                [routerLink]="sr.links[0] | destination"
+                                [state]="back()"
+                              >
+                                <strong><bdi>{{ l.format(sr.key, sr.value) }}</bdi></strong>
+                                @if (gate.hardware?.successes && gate.hardware?.denominator) {
+                                  <span class="dv2-band-pct"
+                                    >(<bdi>{{ gate.hardware!.successes!.value }}/{{
+                                      gate.hardware!.denominator!.value
+                                    }}</bdi>)</span
+                                  >
+                                }
+                              </a>
+                            } @else {
+                              <span class="dv2-band-pct">—</span>
+                            }
                           } @else {
-                            —
+                            <span class="dv2-band-pct">—</span>
                           }
                         </td>
                         <td [attr.data-label]="l.t('latency')">
                           @if (gate.latency?.averageMs; as avg) {
-                            <a
-                              class="dv2-cell-link"
-                              [routerLink]="avg.links[0] | destination"
-                              [state]="back()"
-                            >
-                              <strong><bdi>{{ l.format(avg.key, avg.value) }}</bdi> ms</strong>
-                              @if (gate.latency?.maximumMs?.value != null) {
-                                <span class="dv2-band-pct"
-                                  >/ <bdi>{{ l.format('maximumMs', gate.latency!.maximumMs!.value) }}</bdi></span
-                                >
-                              }
-                            </a>
+                            @if (avg.value != null) {
+                              <a
+                                class="dv2-cell-link"
+                                [routerLink]="avg.links[0] | destination"
+                                [state]="back()"
+                              >
+                                <strong><bdi>{{ l.format(avg.key, avg.value) }} ms</bdi></strong>
+                                @if (gate.latency?.maximumMs?.value != null) {
+                                  <span class="dv2-band-pct"
+                                    >/ <bdi>{{ l.format('maximumMs', gate.latency!.maximumMs!.value) }}</bdi></span
+                                  >
+                                }
+                              </a>
+                            } @else {
+                              <span class="dv2-band-pct">—</span>
+                            }
                           } @else {
-                            —
+                            <span class="dv2-band-pct">—</span>
                           }
                         </td>
                         <td [attr.data-label]="l.t('revenue')">
@@ -1795,13 +2329,42 @@
               </div>
             </div>
           </section>
+        }
 
-          <!-- Per-Gate Collapsible Deep Details (Outcomes, Revenues, Supervisors, Technical) -->
-          <div class="dv2-gate-details-stack dv2-mb-sm">
-            @for (gate of gModel.gates; track $index) {
-              <details class="dv2-advanced">
-                <summary class="dv2-advanced-summary">
-                  <span class="dv2-advanced-title">
+        <p class="dv2-hint-strip">
+          <i class="bi bi-info-circle-fill"></i>
+          <span>{{ l.t('ackNote') }}</span>
+        </p>
+
+        @if (gModel.gates.length || gModel.configMetrics.length) {
+          <details class="dv2-advanced">
+            <summary class="dv2-advanced-summary">
+              <span class="dv2-advanced-title">
+                <i class="bi bi-sliders" aria-hidden="true"></i>
+                <span>{{ l.t('gatesAdvancedDrawer') }}</span>
+              </span>
+              <div class="dv2-advanced-previews">
+                <span class="dv2-preview-chip"
+                  >{{ gModel.gates.length }} {{ l.t('gateCountLabel') }}</span
+                >
+                <span class="dv2-preview-chip"
+                  >{{ l.t('outcomes') }} · {{ l.t('revenue') }}</span
+                >
+              </div>
+              <i class="bi bi-chevron-down dv2-advanced-chevron" aria-hidden="true"></i>
+            </summary>
+
+            <div class="dv2-advanced-body">
+              <div class="dv2-ft-tabs" role="tablist" [attr.aria-label]="l.t('gatesAdvancedDrawer')">
+                @for (gate of gModel.gates; track $index) {
+                  <button
+                    type="button"
+                    role="tab"
+                    class="dv2-ft-tab"
+                    [class.is-active]="activeGateDetailTab() === $index"
+                    [attr.aria-selected]="activeGateDetailTab() === $index"
+                    (click)="activeGateDetailTab.set($index)"
+                  >
                     <i class="bi bi-door-open" aria-hidden="true"></i>
                     <span>
                       {{ l.t('Gate') }} #<bdi>{{
@@ -1813,222 +2376,208 @@
                         · {{ l.format(gt.key, gt.value) }}
                       }
                     </span>
-                  </span>
-                  <div class="dv2-advanced-previews">
-                    @for (rev of gate.revenues; track $index) {
-                      @if (rev.amount?.value && rev.amount!.value !== 0) {
-                        <span class="dv2-preview-chip">
-                          {{ rev.category ? l.format(rev.category.key, rev.category.value) : '' }}:
-                          <strong><bdi>{{ l.format('amount', rev.amount!.value) }}</bdi></strong>
-                        </span>
-                      }
-                    }
-                    <span class="dv2-preview-chip">{{ l.t('outcomes') }} & {{ l.t('revenue') }}</span>
-                  </div>
-                  <i class="bi bi-chevron-down dv2-advanced-chevron" aria-hidden="true"></i>
-                </summary>
+                  </button>
+                }
+                @if (gModel.configMetrics.length) {
+                  <button
+                    type="button"
+                    role="tab"
+                    class="dv2-ft-tab"
+                    [class.is-active]="activeGateDetailTab() === 'config'"
+                    [attr.aria-selected]="activeGateDetailTab() === 'config'"
+                    (click)="activeGateDetailTab.set('config')"
+                  >
+                    <i class="bi bi-gear" aria-hidden="true"></i>
+                    <span>{{ l.t('gateConfig') }}</span>
+                  </button>
+                }
+              </div>
 
-                <div class="dv2-advanced-body">
-                  @if (gate.outcomes.length) {
-                    <div class="dv2-adv-block">
-                      <h4 class="dv2-adv-heading">{{ l.t('outcomes') }}</h4>
-                      <div class="dv2-kv-table">
-                        @for (row of gate.outcomes; track $index) {
-                          @let st = row.metrics[0];
-                          @let cnt = row.metrics[1];
-                          @if (st && cnt) {
-                            <a
-                              class="dv2-kv-row is-clickable"
-                              [routerLink]="cnt.links[0] | destination"
-                              [state]="back()"
-                            >
-                              <span
-                                class="dv2-badge"
-                                [attr.data-tone]="badgeTone('status', st.value) ?? 'neutral'"
-                                >{{ l.format(st.key, st.value) }}</span
-                              >
-                              <span class="dv2-kv-row-val">
-                                <strong><bdi>{{ l.format(cnt.key, cnt.value) }}</bdi></strong>
-                                <i class="bi bi-arrow-up-right dv2-kpi-arrow"></i>
-                              </span>
-                            </a>
-                          }
-                        }
-                      </div>
-                    </div>
-                  }
-
-                  @if (gate.revenues.length) {
-                    <div class="dv2-adv-block">
-                      <h4 class="dv2-adv-heading">{{ l.t('revenue') }}</h4>
-                      <div class="dv2-table-wrap">
-                        <div class="table-responsive">
-                          <table class="table table-sm dv2-table align-middle mb-0">
-                            <thead>
-                              <tr>
-                                <th>{{ l.t('paymentCategory') }}</th>
-                                <th>{{ l.t('amount') }}</th>
-                                <th>{{ l.t('count') }}</th>
-                                <th>{{ l.t('bySettlementState') }}</th>
-                                <th>{{ l.t('supervisors') }}</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              @for (rev of gate.revenues; track $index) {
-                                <tr>
-                                  <td class="dv2-cell-primary">
-                                    {{
-                                      rev.category
-                                        ? l.format(rev.category.key, rev.category.value)
-                                        : '—'
-                                    }}
-                                  </td>
-                                  <td>
-                                    @if (rev.amount; as amt) {
-                                      <a
-                                        class="dv2-cell-link"
-                                        [routerLink]="amt.links[0] | destination"
-                                        [state]="back()"
-                                        ><strong><bdi>{{ l.format(amt.key, amt.value) }}</bdi></strong></a
-                                      >
-                                    }
-                                  </td>
-                                  <td>
-                                    @if (rev.count; as cnt) {
-                                      <a
-                                        class="dv2-cell-link"
-                                        [routerLink]="cnt.links[0] | destination"
-                                        [state]="back()"
-                                        ><bdi>{{ l.format(cnt.key, cnt.value) }}</bdi></a
-                                      >
-                                    }
-                                  </td>
-                                  <td>
-                                    <div class="dv2-plan-cell">
-                                      @for (sRow of rev.settlements; track $index) {
-                                        @let sState = sRow.metrics[0];
-                                        @let sAmt = sRow.metrics[1];
-                                        @if (sState && sAmt && (sAmt.value !== 0 || rev.amount?.value === 0)) {
-                                          @if (sAmt.value !== 0) {
-                                            <a
-                                              class="dv2-badge"
-                                              [attr.data-tone]="badgeTone('settlementStatus', sState.value) ?? 'neutral'"
-                                              [routerLink]="sAmt.links[0] | destination"
-                                              [state]="back()"
-                                            >
-                                              {{ l.format(sState.key, sState.value) }}:
-                                              <bdi>{{ l.format(sAmt.key, sAmt.value) }}</bdi>
-                                            </a>
-                                          }
-                                        }
-                                      }
-                                      @if (!rev.amount?.value) {
-                                        <span class="dv2-band-pct">—</span>
-                                      }
-                                    </div>
-                                  </td>
-                                  <td>
-                                    @if (rev.supervisors.length) {
-                                      <div class="dv2-plan-cell">
-                                        @for (sup of rev.supervisors; track $index) {
-                                          @let sName = sup.metrics[1]?.value ? sup.metrics[1] : sup.metrics[0];
-                                          @let sCount = sup.metrics[2];
-                                          @let sAmt = sup.metrics[3];
-                                          @if (sName) {
-                                            <a
-                                              class="dv2-kpi-inline-link"
-                                              [routerLink]="sName.links[0] | destination"
-                                              [state]="back()"
-                                              [attr.title]="sup.metrics[0]?.value"
-                                            >
-                                              {{
-                                                isShortId(sName.key, sName.value)
-                                                  ? l.shortId(sName.value)
-                                                  : l.format(sName.key, sName.value)
-                                              }}
-                                              @if (sAmt) {
-                                                (<bdi>{{ l.format(sAmt.key, sAmt.value) }}</bdi>
-                                                @if (sCount) {
-                                                  · {{ sCount.value }}
-                                                })
-                                              }
-                                            </a>
-                                          }
-                                        }
-                                      </div>
-                                    } @else {
-                                      <span class="dv2-band-pct">—</span>
-                                    }
-                                  </td>
-                                </tr>
-                              }
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    </div>
-                  }
-
-                  @if (gate.technicalMetrics.length || gate.gateId) {
-                    <div class="dv2-adv-block">
-                      <h4 class="dv2-adv-heading">{{ l.t('capacityDetails') }}</h4>
-                      <div class="dv2-kv-table">
-                        @if (gate.gateId; as gid) {
-                          <div class="dv2-kv-row">
-                            <span class="dv2-kv-row-key">{{ l.t(gid.key) }}</span>
-                            <span class="dv2-kv-row-val">
-                              <span class="dv2-id-chip" [attr.title]="gid.value">{{
-                                l.shortId(gid.value)
-                              }}</span>
-                            </span>
-                          </div>
-                        }
-                        @for (item of gate.technicalMetrics; track item.key) {
-                          @let single = item.links.length === 1 ? item.links[0] : null;
-                          <a
-                            class="dv2-kv-row"
-                            [class.is-clickable]="!!(single | destination)"
-                            [routerLink]="single | destination"
-                            [state]="back()"
-                          >
-                            <span class="dv2-kv-row-key">{{ l.t(item.key) }}</span>
-                            <span class="dv2-kv-row-val">
-                              <strong><bdi>{{ l.format(item.key, item.value) }}</bdi></strong>
-                              @if (single | destination) {
-                                <i class="bi bi-arrow-up-right dv2-kpi-arrow"></i>
-                              }
-                            </span>
-                          </a>
-                        }
-                      </div>
+              @if (activeGateDetailTab() === 'config') {
+                <div class="dv2-kv-table">
+                  @for (item of gModel.configMetrics; track item.key) {
+                    <div class="dv2-kv-row">
+                      <span class="dv2-kv-row-key">{{ l.t(item.key) }}</span>
+                      <span class="dv2-kv-row-val">
+                        <strong><bdi>{{ l.format(item.key, item.value) }}</bdi></strong>
+                      </span>
                     </div>
                   }
                 </div>
-              </details>
-            }
-          </div>
-        }
-
-        @if (gModel.configMetrics.length) {
-          <details class="dv2-advanced">
-            <summary class="dv2-advanced-summary">
-              <span class="dv2-advanced-title">
-                <i class="bi bi-gear" aria-hidden="true"></i>
-                <span>{{ l.t('gateConfig') }}</span>
-              </span>
-              <i class="bi bi-chevron-down dv2-advanced-chevron" aria-hidden="true"></i>
-            </summary>
-            <div class="dv2-advanced-body">
-              <div class="dv2-kv-table">
-                @for (item of gModel.configMetrics; track item.key) {
-                  <div class="dv2-kv-row">
-                    <span class="dv2-kv-row-key">{{ l.t(item.key) }}</span>
-                    <span class="dv2-kv-row-val">
-                      <strong><bdi>{{ l.format(item.key, item.value) }}</bdi></strong>
-                    </span>
+              } @else if (selectedGateDetail(); as gate) {
+                @if (gate.outcomes.length) {
+                  <div class="dv2-adv-block">
+                    <h4 class="dv2-adv-heading">{{ l.t('outcomes') }}</h4>
+                    <div class="dv2-kv-table">
+                      @for (row of gate.outcomes; track $index) {
+                        @let st = row.metrics[0];
+                        @let cnt = row.metrics[1];
+                        @if (st && cnt) {
+                          <a
+                            class="dv2-kv-row is-clickable"
+                            [routerLink]="cnt.links[0] | destination"
+                            [state]="back()"
+                          >
+                            <span
+                              class="dv2-badge"
+                              [attr.data-tone]="badgeTone('status', st.value) ?? 'neutral'"
+                              >{{ l.format(st.key, st.value) }}</span
+                            >
+                            <span class="dv2-kv-row-val">
+                              <strong><bdi>{{ l.format(cnt.key, cnt.value) }}</bdi></strong>
+                              <i class="bi bi-arrow-up-right dv2-kpi-arrow"></i>
+                            </span>
+                          </a>
+                        }
+                      }
+                    </div>
                   </div>
                 }
-              </div>
+
+                @if (gate.revenues.length) {
+                  <div class="dv2-adv-block">
+                    <h4 class="dv2-adv-heading">{{ l.t('revenue') }}</h4>
+                    <div class="dv2-table-wrap">
+                      <div class="table-responsive">
+                        <table class="table table-sm dv2-table align-middle mb-0">
+                          <thead>
+                            <tr>
+                              <th>{{ l.t('paymentCategory') }}</th>
+                              <th>{{ l.t('amount') }}</th>
+                              <th>{{ l.t('count') }}</th>
+                              <th>{{ l.t('bySettlementState') }}</th>
+                              <th>{{ l.t('supervisors') }}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @for (rev of gate.revenues; track $index) {
+                              <tr>
+                                <td class="dv2-cell-primary">
+                                  {{
+                                    rev.category
+                                      ? l.format(rev.category.key, rev.category.value)
+                                      : '—'
+                                  }}
+                                </td>
+                                <td>
+                                  @if (rev.amount; as amt) {
+                                    <a
+                                      class="dv2-cell-link"
+                                      [routerLink]="amt.links[0] | destination"
+                                      [state]="back()"
+                                      ><strong><bdi>{{ l.format(amt.key, amt.value) }}</bdi></strong></a
+                                    >
+                                  }
+                                </td>
+                                <td>
+                                  @if (rev.count; as cnt) {
+                                    <a
+                                      class="dv2-cell-link"
+                                      [routerLink]="cnt.links[0] | destination"
+                                      [state]="back()"
+                                      ><bdi>{{ l.format(cnt.key, cnt.value) }}</bdi></a
+                                    >
+                                  }
+                                </td>
+                                <td>
+                                  <div class="dv2-plan-cell">
+                                    @for (sRow of rev.settlements; track $index) {
+                                      @let sState = sRow.metrics[0];
+                                      @let sAmt = sRow.metrics[1];
+                                      @if (sState && sAmt && sAmt.value !== 0) {
+                                        <a
+                                          class="dv2-badge"
+                                          [attr.data-tone]="badgeTone('settlementStatus', sState.value) ?? 'neutral'"
+                                          [routerLink]="sAmt.links[0] | destination"
+                                          [state]="back()"
+                                        >
+                                          {{ l.format(sState.key, sState.value) }}:
+                                          <bdi>{{ l.format(sAmt.key, sAmt.value) }}</bdi>
+                                        </a>
+                                      }
+                                    }
+                                    @if (!rev.amount?.value) {
+                                      <span class="dv2-band-pct">—</span>
+                                    }
+                                  </div>
+                                </td>
+                                <td>
+                                  @if (rev.supervisors.length) {
+                                    <div class="dv2-plan-cell">
+                                      @for (sup of rev.supervisors; track $index) {
+                                        @let sName = sup.metrics[1]?.value ? sup.metrics[1] : sup.metrics[0];
+                                        @let sCount = sup.metrics[2];
+                                        @let sAmt = sup.metrics[3];
+                                        @if (sName) {
+                                          <a
+                                            class="dv2-kpi-inline-link"
+                                            [routerLink]="sName.links[0] | destination"
+                                            [state]="back()"
+                                            [attr.title]="sup.metrics[0]?.value"
+                                          >
+                                            {{
+                                              isShortId(sName.key, sName.value)
+                                                ? l.shortId(sName.value)
+                                                : l.format(sName.key, sName.value)
+                                            }}
+                                            @if (sAmt) {
+                                              (<bdi>{{ l.format(sAmt.key, sAmt.value) }}</bdi>
+                                              @if (sCount) {
+                                                · {{ sCount.value }}
+                                              })
+                                            }
+                                          </a>
+                                        }
+                                      }
+                                    </div>
+                                  } @else {
+                                    <span class="dv2-band-pct">—</span>
+                                  }
+                                </td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                }
+
+                @if (gate.technicalMetrics.length || gate.gateId) {
+                  <div class="dv2-adv-block">
+                    <h4 class="dv2-adv-heading">{{ l.t('gateTechnicalDetails') }}</h4>
+                    <div class="dv2-kv-table">
+                      @if (gate.gateId; as gid) {
+                        <div class="dv2-kv-row">
+                          <span class="dv2-kv-row-key">{{ l.t(gid.key) }}</span>
+                          <span class="dv2-kv-row-val">
+                            <span class="dv2-id-chip" [attr.title]="gid.value">{{
+                              l.shortId(gid.value)
+                            }}</span>
+                          </span>
+                        </div>
+                      }
+                      @for (item of gate.technicalMetrics; track item.key) {
+                        @let single = item.links.length === 1 ? item.links[0] : null;
+                        <a
+                          class="dv2-kv-row"
+                          [class.is-clickable]="!!(single | destination)"
+                          [routerLink]="single | destination"
+                          [state]="back()"
+                        >
+                          <span class="dv2-kv-row-key">{{ l.t(item.key) }}</span>
+                          <span class="dv2-kv-row-val">
+                            <strong><bdi>{{ l.format(item.key, item.value) }}</bdi></strong>
+                            @if (single | destination) {
+                              <i class="bi bi-arrow-up-right dv2-kpi-arrow"></i>
+                            }
+                          </span>
+                        </a>
+                      }
+                    </div>
+                  </div>
+                }
+              }
             </div>
           </details>
         }
@@ -2064,6 +2613,29 @@
           @defer (on immediate) {
             <np-charts [section]="section()" [data]="v.r.data" [parent]="back()" />
           }
+        }
+        @if (v.summaryCharts.length) {
+          <div
+            class="dv2-charts-grid dv2-mb-sm"
+            [attr.data-cols]="v.summaryCharts.length >= 3 ? 3 : v.summaryCharts.length"
+          >
+            @for (ch of v.summaryCharts; track ch.id) {
+              <div class="dv2-chart-cell">
+                <np-chart-box
+                  [title]="ch.title"
+                  [subtitle]="ch.subtitle"
+                  [kind]="ch.kind"
+                  [labels]="ch.labels"
+                  [datasets]="ch.datasets"
+                  [parent]="back()"
+                  [format]="ch.format ?? 'number'"
+                  [centerValue]="ch.centerValue"
+                  [centerLabel]="ch.centerLabel"
+                  [height]="ch.height ?? 176"
+                />
+              </div>
+            }
+          </div>
         }
         @if (v.table; as table) {
           @if (v.r.pagination; as p) {

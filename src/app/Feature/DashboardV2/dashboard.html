@@ -186,42 +186,94 @@
     }
 
     @for (session of access(); track session) {
-      <np-panel
-        [section]="section"
-        [state]="state()"
-        [secondary]="false"
-        (page)="navigate($event)"
-      />
-      @if (subPanels().length > 1) {
-        <div class="dv2-subtabs" role="tablist" [attr.aria-label]="l.t(section)">
-          @for (sub of subPanels(); track sub) {
-            <button
-              type="button"
-              role="tab"
-              class="dv2-subtab"
-              [class.is-active]="selectedSubPanel() === sub"
-              [attr.aria-selected]="selectedSubPanel() === sub"
-              (click)="selectSubPanel(sub)"
-            >
-              <i
-                class="bi dv2-subtab-icon"
-                aria-hidden="true"
-                [class.bi-bar-chart-line]="sub === 'TrafficTrends'"
-                [class.bi-grid-3x3-gap]="sub === 'Heatmap'"
-                [class.bi-graph-up]="sub === 'Occupancy'"
-              ></i>
-              <span>{{ l.t(sub) }}</span>
-            </button>
-          }
-        </div>
-      }
-      @for (s of secondaryPanels(); track s) {
+      @if (section === 'Traffic' || section === 'Finance' || section === 'MemberSummary') {
         <np-panel
-          [section]="s"
+          [section]="section"
           [state]="state()"
-          [secondary]="true"
+          [secondary]="false"
+          (page)="navigate($event)"
+        >
+          @if (secondaryPanels().length) {
+            <section sectionHero class="dv2-traffic-hero">
+              @if (subPanels().length > 1) {
+                <div class="dv2-traffic-hero-bar">
+                  <div
+                    class="dv2-subtabs dv2-subtabs--inline"
+                    role="tablist"
+                    [attr.aria-label]="l.t(section)"
+                  >
+                    @for (sub of subPanels(); track sub) {
+                      <button
+                        type="button"
+                        role="tab"
+                        class="dv2-subtab"
+                        [class.is-active]="selectedSubPanel() === sub"
+                        [attr.aria-selected]="selectedSubPanel() === sub"
+                        (click)="selectSubPanel(sub)"
+                      >
+                        <i
+                          class="bi dv2-subtab-icon"
+                          aria-hidden="true"
+                          [class.bi-bar-chart-line]="sub === 'TrafficTrends'"
+                          [class.bi-grid-3x3-gap]="sub === 'Heatmap'"
+                          [class.bi-graph-up]="sub === 'Occupancy'"
+                        ></i>
+                        <span>{{ l.t(sub) }}</span>
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+              @for (s of secondaryPanels(); track s) {
+                <np-panel
+                  [section]="s"
+                  [state]="state()"
+                  [secondary]="true"
+                  [embedded]="true"
+                  (page)="navigate($event)"
+                />
+              }
+            </section>
+          }
+        </np-panel>
+      } @else {
+        <np-panel
+          [section]="section"
+          [state]="state()"
+          [secondary]="false"
           (page)="navigate($event)"
         />
+        @if (subPanels().length > 1) {
+          <div class="dv2-subtabs" role="tablist" [attr.aria-label]="l.t(section)">
+            @for (sub of subPanels(); track sub) {
+              <button
+                type="button"
+                role="tab"
+                class="dv2-subtab"
+                [class.is-active]="selectedSubPanel() === sub"
+                [attr.aria-selected]="selectedSubPanel() === sub"
+                (click)="selectSubPanel(sub)"
+              >
+                <i
+                  class="bi dv2-subtab-icon"
+                  aria-hidden="true"
+                  [class.bi-bar-chart-line]="sub === 'TrafficTrends'"
+                  [class.bi-grid-3x3-gap]="sub === 'Heatmap'"
+                  [class.bi-graph-up]="sub === 'Occupancy'"
+                ></i>
+                <span>{{ l.t(sub) }}</span>
+              </button>
+            }
+          </div>
+        }
+        @for (s of secondaryPanels(); track s) {
+          <np-panel
+            [section]="s"
+            [state]="state()"
+            [secondary]="true"
+            (page)="navigate($event)"
+          />
+        }
       }
     }
   </div>

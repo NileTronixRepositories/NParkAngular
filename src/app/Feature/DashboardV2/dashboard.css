@@ -549,6 +549,30 @@
 }
 
 /* ===== Analytics Sub-Tabs Switcher ===== */
+.dv2-traffic-hero {
+  border: 1px solid #e6ecf3;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+  margin-bottom: 0.6rem;
+}
+
+.dv2-traffic-hero-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.65rem;
+  background: #fafbfd;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.dv2-subtabs--inline {
+  border: 0;
+  padding: 3px;
+  background: #eef2f7;
+  border-radius: 7px;
+}
+
 .dv2-subtabs {
   display: flex;
   align-items: center;

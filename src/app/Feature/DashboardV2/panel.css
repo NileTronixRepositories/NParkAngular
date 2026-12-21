@@ -11,6 +11,99 @@
   font-variant-numeric: tabular-nums;
 }
 
+.dv2-panel--embedded {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.dv2-panel--embedded > .dv2-panel-head {
+  padding: 0.36rem 0.75rem;
+  background: #ffffff;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.dv2-panel--embedded > .dv2-panel-body {
+  padding: 0.55rem 0.75rem 0.65rem;
+}
+
+.dv2-embedded-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.45rem 0.75rem 0;
+}
+
+.dv2-ft-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  margin: -0.55rem -0.75rem 0.55rem;
+  padding: 0.4rem 0.75rem;
+  background: #fafbfd;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.dv2-ft-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 7px;
+  background: #eef2f7;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.dv2-ft-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 28px;
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dv2-ft-tab:hover:not(.is-active) {
+  background: rgba(255, 255, 255, 0.85);
+  color: #10243b;
+}
+
+.dv2-ft-tab.is-active {
+  background: #ffffff;
+  color: #10243b;
+  box-shadow: 0 1px 2px rgba(16, 36, 59, 0.1);
+}
+
+.dv2-ft-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dv2-empty-inline {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: 7px;
+  background: #fafbfd;
+  border: 1px solid #eef2f7;
+  color: #64748b;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
 .dv2-panel-head {
   display: flex;
   align-items: center;
@@ -1678,9 +1771,81 @@ strong.is-warn {
   color: #10243b !important;
 }
 
+/* ===== Unified Hairline-Divided Dashboard Charts Grid (No Nested Cards, No Colored Borders) ===== */
+.dv2-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid #e6ecf3;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.dv2-charts-grid[data-cols='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dv2-charts-grid[data-cols='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.dv2-chart-cell {
+  padding: 0.6rem 0.78rem;
+  border-inline-end: 1px solid #eef2f7;
+  min-width: 0;
+}
+
+.dv2-chart-cell:last-child {
+  border-inline-end: 0;
+}
+
+.dv2-chart-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  border: 1px solid #e6ecf3;
+}
+
+.dv2-chart-seg-btn {
+  height: 22px;
+  padding: 0 0.45rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #475569;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dv2-chart-seg-btn.is-active {
+  background: #ffffff;
+  color: #10243b;
+  box-shadow: 0 1px 2px rgba(16, 36, 59, 0.1);
+}
+
 /* ============================================================================
    Responsive Breakpoints (Tablet & Mobile Compact Adaptation)
    ============================================================================ */
+
+@media (max-width: 1240px) {
+  .dv2-charts-grid[data-cols='3'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dv2-charts-grid[data-cols='3'] .dv2-chart-cell:nth-child(2n) {
+    border-inline-end: 0;
+  }
+
+  .dv2-charts-grid[data-cols='3'] .dv2-chart-cell:nth-child(3) {
+    grid-column: 1 / -1;
+    border-inline-end: 0;
+    border-top: 1px solid #eef2f7;
+  }
+}
 
 @media (max-width: 1024px) {
   .dv2-kpi-strip,
@@ -1712,6 +1877,24 @@ strong.is-warn {
 }
 
 @media (max-width: 767.98px) {
+  .dv2-charts-grid,
+  .dv2-charts-grid[data-cols='3'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dv2-chart-cell,
+  .dv2-charts-grid[data-cols='3'] .dv2-chart-cell:nth-child(3) {
+    grid-column: auto;
+    padding: 0.55rem 0.65rem;
+    border-inline-end: 0;
+    border-top: 0;
+    border-bottom: 1px solid #eef2f7;
+  }
+
+  .dv2-chart-cell:last-child {
+    border-bottom: 0;
+  }
+
   .dv2-panel-head {
     padding: 0.5rem 0.7rem;
     gap: 0.35rem 0.5rem;
