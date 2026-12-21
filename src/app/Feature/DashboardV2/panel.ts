@@ -1,8 +1,24 @@
-import { Component, ChangeDetectionStrategy, computed, inject, input, output } from '@angular/core';
+import {
+  Component,
+  ChangeDetectionStrategy,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, distinctUntilChanged, map, of, scan, startWith, switchMap } from 'rxjs';
-import { OverviewData, Section } from '../../Domain/DashboardV2/contracts';
+import {
+  Capacity,
+  DashboardAlert,
+  DashboardEvent,
+  FinanceSummary,
+  MembershipAnalyticsData,
+  OverviewData,
+  Section,
+} from '../../Domain/DashboardV2/contracts';
 import {
   DashboardService,
   queryFor,
@@ -14,6 +30,7 @@ import { AuthService } from '../../Services/Auth/auth-service';
 import { Action, Group, Metric, Value, groups, explorer, Snapshot } from './presentation';
 import { Ledger } from './ledger';
 import { Charts } from './charts';
+import { ChartBox, ChartCardSpec, ChartTarget } from './chart-box';
 import { DestinationPipe } from './destination.pipe';
 import { Labels } from './labels';
 
@@ -70,19 +87,27 @@ export interface TrafficModel {
   durationHighlights: Metric[];
   durationBands: DurationBandView[];
   durationTotalCount: number;
+  hasDurationData: boolean;
   diagnostics: Metric[];
   hasAdvanced: boolean;
 }
 export interface FinanceModel {
   primaryRevenue: Metric[];
   transactionCount?: Metric;
-  secondaryMoney: { metric: Metric; sub?: Metric; tone?: 'warning' | 'neutral' }[];
+  secondaryMoney: { metric: Metric; label?: string; sub?: Metric; tone?: 'warning' | 'neutral' }[];
   qualityFlags: Metric[];
   paymentCohort: { group: Group; rows: Group[] } | null;
   topPerformers: { title: string; name?: Metric; count?: Metric; amount?: Metric }[];
   detailMetrics: Metric[];
   detailGroups: { group: Group; rows: Group[] }[];
   hasAdvanced: boolean;
+}
+export interface FinanceTrendsModel {
+  granularity?: Metric;
+  comparisonRows: ComparisonRow[];
+  comparisonChart: ChartCardSpec | null;
+  qualityMetrics: Metric[];
+  hasQualityIssues: boolean;
 }
 export interface MemberSummaryModel {
   active?: Metric;
@@ -105,9 +130,11 @@ export interface MemberPlanRow {
   rawMetrics: Metric[];
 }
 export interface MemberTrendsModel {
+  granularity?: Metric;
   summaryMetrics: Metric[];
   plans: MemberPlanRow[];
   hasOtherActions: boolean;
+  hasTrendActivity: boolean;
 }
 export interface GateRevenueEntry {
   category?: Metric;
@@ -155,6 +182,10 @@ export interface GatesModel {
   busiestGate?: { gateNumber?: Metric; movementCount?: Metric; actions: Action[] };
   configMetrics: Metric[];
   gates: GateRowView[];
+  occupiedCount: number;
+  freeCount: number;
+  totalRevenue: number;
+  avgLatencyMs: number | null;
 }
 
 const CRITICAL_KEYS: Record<string, string> = {
@@ -370,7 +401,11 @@ function buildTraffic(items: { group: Group; rows: Group[] }[]): TrafficModel {
     ...durationMetrics.filter((m) => !durationHighlightKeys.includes(m.key)),
   ];
 
+  const hasDurationData =
+    durationTotalCount > 0 || durationHighlights.some((m) => m.value != null);
+
   const hasAdvanced =
+    (byCustomer?.rows.length ?? 0) > 0 ||
     comparisonRows.length > 0 ||
     durationHighlights.length > 0 ||
     durationBands.length > 0 ||
@@ -384,6 +419,7 @@ function buildTraffic(items: { group: Group; rows: Group[] }[]): TrafficModel {
     durationHighlights,
     durationBands,
     durationTotalCount,
+    hasDurationData,
     diagnostics,
     hasAdvanced,
   };
@@ -426,7 +462,12 @@ function buildFinance(items: { group: Group; rows: Group[] }[]): FinanceModel {
     });
   }
   if (settlementAmount) {
-    secondaryMoney.push({ metric: settlementAmount, sub: settlementCount, tone: 'neutral' });
+    secondaryMoney.push({
+      metric: settlementAmount,
+      label: 'Settlements',
+      sub: settlementCount,
+      tone: 'neutral',
+    });
   }
   if (visitorRevenue) secondaryMoney.push({ metric: visitorRevenue, tone: 'neutral' });
   if (officePayments) secondaryMoney.push({ metric: officePayments, tone: 'neutral' });
@@ -487,8 +528,65 @@ function buildFinance(items: { group: Group; rows: Group[] }[]): FinanceModel {
     topPerformers,
     detailMetrics,
     detailGroups,
-    hasAdvanced: detailMetrics.length > 0 || detailGroups.length > 0,
+    hasAdvanced:
+      (paymentCohort?.rows.length ?? 0) > 0 || detailMetrics.length > 0 || detailGroups.length > 0,
   };
+}
+
+function buildFinanceTrends(items: { group: Group; rows: Group[] }[], l: Labels): FinanceTrendsModel {
+  const root = items.find((i) => i.group.title === 'FinanceTrends')?.group.metrics ?? [];
+  const granularity = root.find((m) => m.key === 'granularity');
+  const comparisonRows: ComparisonRow[] = [];
+  for (const item of items) {
+    if (item.group.context === 'comparison') {
+      const m = item.group.metrics;
+      comparisonRows.push({
+        title: item.group.title,
+        current: m.find((x) => x.key === 'current'),
+        previous: m.find((x) => x.key === 'previous'),
+        change: m.find((x) => x.key === 'change'),
+        changePct: m.find((x) => x.key === 'changePercentage'),
+      });
+    }
+  }
+  const qualityMetrics = items.find((i) => i.group.title === 'quality')?.group.metrics ?? [];
+  const hasQualityIssues = qualityMetrics.some(
+    (m) => typeof m.value === 'number' && m.value > 0,
+  );
+  const comparisonChart: ChartCardSpec | null =
+    comparisonRows.length &&
+    comparisonRows.some((r) => asNum(r.current?.value) > 0 || asNum(r.previous?.value) > 0)
+      ? {
+          id: 'finance-trends-comparison',
+          title: '',
+          kind: 'bar',
+          format: 'money',
+          labels: comparisonRows.map((r) => l.t(r.title)),
+          datasets: [
+            {
+              key: 'current',
+              label: l.t('current'),
+              values: comparisonRows.map((r) => asNum(r.current?.value)),
+              color: '#10243b',
+              targets: comparisonRows.map((r) =>
+                r.current?.links.length === 1 ? r.current.links[0] : null,
+              ),
+            },
+            {
+              key: 'previous',
+              label: l.t('previous'),
+              values: comparisonRows.map((r) => asNum(r.previous?.value)),
+              color: '#cbd5e1',
+              targets: comparisonRows.map((r) =>
+                r.previous?.links.length === 1 ? r.previous.links[0] : null,
+              ),
+            },
+          ],
+          height: 205,
+        }
+      : null;
+
+  return { granularity, comparisonRows, comparisonChart, qualityMetrics, hasQualityIssues };
 }
 
 function buildMembers(items: { group: Group; rows: Group[] }[]): MemberSummaryModel {
@@ -542,10 +640,17 @@ function buildMembers(items: { group: Group; rows: Group[] }[]): MemberSummaryMo
   };
 }
 
-function buildMemberTrends(items: { group: Group; rows: Group[] }[]): MemberTrendsModel {
+function buildMemberTrends(
+  items: { group: Group; rows: Group[] }[],
+  raw: MembershipAnalyticsData,
+): MemberTrendsModel {
   const root = items.find((i) => i.group.title === 'MemberTrends')?.group.metrics ?? [];
+  const granularity = root.find((m) => m.key === 'granularity');
   const summaryMetrics = root.filter(
-    (m) => !(m.key === 'expirationTrend' && m.value == null),
+    (m) =>
+      m.key !== 'granularity' &&
+      m.key !== 'subscribersInside' &&
+      !(m.key === 'expirationTrend' && m.value == null),
   );
   const plans: MemberPlanRow[] = [];
   let hasOtherActions = false;
@@ -576,7 +681,11 @@ function buildMemberTrends(items: { group: Group; rows: Group[] }[]): MemberTren
     }
   }
 
-  return { summaryMetrics, plans, hasOtherActions };
+  const hasTrendActivity = (raw.points ?? []).some((p) =>
+    (p.lifecycle ?? []).some((x) => x.count > 0),
+  );
+
+  return { granularity, summaryMetrics, plans, hasOtherActions, hasTrendActivity };
 }
 
 function buildHeatmap(items: { group: Group; rows: Group[] }[], l: Labels): HeatmapViewModel {
@@ -724,11 +833,713 @@ function buildGates(items: { group: Group; rows: Group[] }[]): GatesModel {
     }
   }
 
-  return { mqttReady, busiestGate, configMetrics, gates };
+  const occupiedCount = gates.filter((g) => g.isOccupied?.value === true).length;
+  const freeCount = gates.filter((g) => g.isOccupied?.value === false).length;
+  const totalRevenue = gates.reduce((sum, g) => sum + g.totalRevenue, 0);
+  const latencies = gates
+    .map((g) => g.latency?.averageMs?.value)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const avgLatencyMs = latencies.length
+    ? Math.round(latencies.reduce((s, v) => s + v, 0) / latencies.length)
+    : null;
+
+  return {
+    mqttReady,
+    busiestGate,
+    configMetrics,
+    gates,
+    occupiedCount,
+    freeCount,
+    totalRevenue,
+    avgLatencyMs,
+  };
 }
+
+type GateChartMetric = 'latency' | 'successRate' | 'revenue';
+
+const ENTITY_COLORS = ['#10243b', '#0d9488', '#2563eb', '#d97706', '#64748b', '#d20a24', '#059669'];
+
+function asNum(value: Value | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function hasChartValues(chart: ChartCardSpec): boolean {
+  return (
+    chart.labels.length > 0 &&
+    chart.datasets.some((ds) => ds.values.some((v) => typeof v === 'number' && v > 0))
+  );
+}
+
+function pruneEmptyCharts(charts: ChartCardSpec[]): ChartCardSpec[] {
+  const active = charts.filter(hasChartValues);
+  return active.length ? active : [];
+}
+
+function buildDurationChart(
+  bands: DurationBandView[],
+  highlights: Metric[],
+  l: Labels,
+): ChartCardSpec | null {
+  if (!bands.length || !bands.some((b) => b.count > 0)) return null;
+  const avg = highlights.find((m) => m.key === 'averageMinutes');
+  const subtitle =
+    avg && typeof avg.value === 'number'
+      ? `${l.t(avg.key)}: ${l.formatDuration(avg.value)}`
+      : undefined;
+  const bandColors = ['#0d9488', '#2563eb', '#10243b', '#d97706', '#d20a24'];
+  return {
+    id: 'duration',
+    title: l.t('durationChart'),
+    subtitle,
+    kind: 'bar',
+    labels: bands.map((b) => l.formatDurationBand(b.min, b.max)),
+    datasets: [
+      {
+        key: 'count',
+        label: l.t('count'),
+        values: bands.map((b) => b.count),
+        color: bands.map((_, i) => bandColors[i % bandColors.length]),
+        targets: bands.map((b) => b.link),
+      },
+    ],
+    height: 178,
+  };
+}
+
+function buildOverviewCharts(
+  ov: OverviewModel,
+  capacity: Capacity | null,
+  l: Labels,
+): ChartCardSpec[] {
+  const charts: ChartCardSpec[] = [];
+
+  if (capacity) {
+    const labels: string[] = [];
+    const values: number[] = [];
+    const colors: string[] = [];
+    const targets: ChartTarget[] = [];
+
+    const splitColors: Record<string, string> = {
+      visitors: '#0d9488',
+      subscribers: '#2563eb',
+      unknown: '#64748b',
+    };
+    for (const item of ov.split) {
+      const val = asNum(item.value);
+      if (val > 0 || item.key === 'visitors' || item.key === 'subscribers') {
+        labels.push(l.t(item.key));
+        values.push(val);
+        colors.push(splitColors[item.key] ?? '#10243b');
+        targets.push(item.links[0] ?? null);
+      }
+    }
+    const reserved = capacity.reservedEntrySlots ?? 0;
+    if (reserved > 0) {
+      labels.push(l.t('reserved'));
+      values.push(reserved);
+      colors.push('#d97706');
+      targets.push(ov.reservedSlots?.links[0] ?? null);
+    }
+    const available = capacity.availableAdmissionSlots ?? 0;
+    if (capacity.isCapacityConfigured && available > 0) {
+      labels.push(l.t('availableSpaces'));
+      values.push(available);
+      colors.push('#cbd5e1');
+      targets.push(ov.availableAdmission?.links[0] ?? null);
+    }
+
+    const centerValue =
+      capacity.occupancyPercentage != null
+        ? l.format('occupancyPercentage', capacity.occupancyPercentage)
+        : l.number(capacity.vehiclesInside ?? 0);
+    const centerLabel =
+      capacity.totalCapacity != null
+        ? `${l.number(capacity.vehiclesInside ?? 0)} / ${l.number(capacity.totalCapacity)}`
+        : l.t('vehiclesInside');
+
+    if (labels.length && values.some((v) => v > 0)) {
+      charts.push({
+        id: 'overview-capacity',
+        title: l.t('capacityMixChart'),
+        kind: 'doughnut',
+        labels,
+        datasets: [{ key: 'capacity', label: l.t('occupancy'), values, color: colors, targets }],
+        centerValue,
+        centerLabel,
+        height: 178,
+      });
+    }
+  }
+
+  if (ov.attention.length) {
+    charts.push({
+      id: 'overview-attention',
+      title: l.t('attentionChart'),
+      subtitle: `${ov.attention.length} ${l.t('attentionCount')}`,
+      kind: 'horizontalBar',
+      labels: ov.attention.map((a) => l.t(a.metric.key)),
+      datasets: [
+        {
+          key: 'attention',
+          label: l.t('count'),
+          values: ov.attention.map((a) => asNum(a.metric.value)),
+          color: ov.attention.map((a) => (a.severity === 'critical' ? '#d20a24' : '#d97706')),
+          targets: ov.attention.map((a) => (a.metric.links.length === 1 ? a.metric.links[0] : null)),
+        },
+      ],
+      height: 178,
+    });
+  }
+
+  const dur = buildDurationChart(ov.durationBands, ov.durationHighlights, l);
+  if (dur) charts.push(dur);
+
+  return charts;
+}
+
+function buildTrafficCharts(tr: TrafficModel, l: Labels): ChartCardSpec[] {
+  const charts: ChartCardSpec[] = [];
+
+  if (tr.byCustomer?.rows.length) {
+    const rows = tr.byCustomer.rows.filter((row) => {
+      const ct = String(row.metrics.find((m) => m.key === 'customerType')?.value ?? '');
+      if (ct !== 'Unknown') return true;
+      const en = asNum(row.metrics.find((m) => m.key === 'entries')?.value);
+      const ex = asNum(row.metrics.find((m) => m.key === 'exits')?.value);
+      return en > 0 || ex > 0;
+    });
+    const labels = rows.map((row) => {
+      const ct = row.metrics.find((m) => m.key === 'customerType');
+      return ct ? l.format(ct.key, ct.value) : '—';
+    });
+    const entries = rows.map((row) => row.metrics.find((m) => m.key === 'entries'));
+    const exits = rows.map((row) => row.metrics.find((m) => m.key === 'exits'));
+    charts.push({
+      id: 'traffic-customer',
+      title: l.t('customerTrafficChart'),
+      kind: 'bar',
+      labels,
+      datasets: [
+        {
+          key: 'entries',
+          label: l.t('entries'),
+          values: entries.map((m) => asNum(m?.value)),
+          color: '#10243b',
+          targets: entries.map((m) => m?.links[0] ?? null),
+        },
+        {
+          key: 'exits',
+          label: l.t('exits'),
+          values: exits.map((m) => asNum(m?.value)),
+          color: '#0d9488',
+          targets: exits.map((m) => m?.links[0] ?? null),
+        },
+      ],
+      height: 178,
+    });
+  }
+
+  if (tr.comparisonRows.length) {
+    charts.push({
+      id: 'traffic-comparison',
+      title: l.t('periodComparisonChart'),
+      kind: 'bar',
+      labels: tr.comparisonRows.map((row) => l.t(row.title)),
+      datasets: [
+        {
+          key: 'current',
+          label: l.t('current'),
+          values: tr.comparisonRows.map((row) => asNum(row.current?.value)),
+          color: '#10243b',
+          targets: tr.comparisonRows.map((row) =>
+            row.current?.links.length === 1 ? row.current.links[0] : null,
+          ),
+        },
+        {
+          key: 'previous',
+          label: l.t('previous'),
+          values: tr.comparisonRows.map((row) => asNum(row.previous?.value)),
+          color: '#cbd5e1',
+          targets: tr.comparisonRows.map((row) =>
+            row.previous?.links.length === 1 ? row.previous.links[0] : null,
+          ),
+        },
+      ],
+      height: 178,
+    });
+  }
+
+  const dur = buildDurationChart(tr.durationBands, tr.durationHighlights, l);
+  if (dur) charts.push(dur);
+
+  return charts;
+}
+
+function buildFinanceCharts(
+  fin: FinanceModel,
+  raw: FinanceSummary,
+  nav: Snapshot['navigation'],
+  l: Labels,
+): ChartCardSpec[] {
+  const charts: ChartCardSpec[] = [];
+
+  const byKey = new Map(fin.primaryRevenue.map((m) => [m.key, m]));
+  const mixKeys: { key: string; color: string }[] = [
+    { key: 'baseRevenue', color: '#10243b' },
+    { key: 'sanctionRevenue', color: '#d20a24' },
+    { key: 'membershipRevenue', color: '#0d9488' },
+  ];
+  const mixMetrics = mixKeys
+    .map((x) => ({ ...x, m: byKey.get(x.key) }))
+    .filter((x): x is { key: string; color: string; m: Metric } => !!x.m);
+
+  if (mixMetrics.length) {
+    charts.push({
+      id: 'finance-mix',
+      title: l.t('revenueMixChart'),
+      kind: 'doughnut',
+      format: 'money',
+      labels: mixMetrics.map((x) => l.t(x.key)),
+      datasets: [
+        {
+          key: 'revenueMix',
+          label: l.t('revenue'),
+          values: mixMetrics.map((x) => asNum(x.m.value)),
+          color: mixMetrics.map((x) => x.color),
+          targets: mixMetrics.map((x) => x.m.links[0] ?? null),
+        },
+      ],
+      centerValue: l.format('totalConfirmedRevenue', raw.totalConfirmedRevenue ?? 0),
+      centerLabel: l.t('totalAmount'),
+      height: 178,
+    });
+  }
+
+  if (fin.paymentCohort?.rows.length) {
+    const stateColors: Record<string, string> = {
+      Settled: '#059669',
+      Unsettled: '#d97706',
+      Unresolved: '#d20a24',
+    };
+    const rows = fin.paymentCohort.rows;
+    const states = rows.map((row) => String(row.metrics.find((m) => m.key === 'state')?.value ?? ''));
+    const amounts = rows.map((row) => row.metrics.find((m) => m.key === 'amount'));
+    charts.push({
+      id: 'finance-cohort',
+      title: l.t('settlementCohortChart'),
+      kind: 'horizontalBar',
+      format: 'money',
+      labels: states.map((st) => l.t(st)),
+      datasets: [
+        {
+          key: 'cohort',
+          label: l.t('amount'),
+          values: amounts.map((m) => asNum(m?.value)),
+          color: states.map((st) => stateColors[st] ?? '#64748b'),
+          targets: amounts.map((m) => m?.links[0] ?? null),
+        },
+      ],
+      height: 178,
+    });
+  }
+
+  const channelEntries: { key: keyof FinanceSummary; color: string }[] = [
+    { key: 'visitorRevenue', color: '#0d9488' },
+    { key: 'subscriberParkingRevenue', color: '#2563eb' },
+    { key: 'officePayments', color: '#10243b' },
+    { key: 'newMembershipPayments', color: '#059669' },
+    { key: 'renewalPayments', color: '#d97706' },
+  ];
+  const activeChannels = channelEntries.filter(
+    (c) => typeof raw[c.key] === 'number' && (raw[c.key] as number) > 0,
+  );
+  if (activeChannels.length >= 2) {
+    charts.push({
+      id: 'finance-channels',
+      title: l.t('revenueChannelsChart'),
+      kind: 'horizontalBar',
+      format: 'money',
+      labels: activeChannels.map((c) => l.t(String(c.key))),
+      datasets: [
+        {
+          key: 'channels',
+          label: l.t('amount'),
+          values: activeChannels.map((c) => Number(raw[c.key] ?? 0)),
+          color: activeChannels.map((c) => c.color),
+          targets: activeChannels.map((c) => nav[String(c.key)] ?? null),
+        },
+      ],
+      height: 178,
+    });
+  }
+
+  return charts;
+}
+
+function buildMemberCharts(mem: MemberSummaryModel, l: Labels): ChartCardSpec[] {
+  const charts: ChartCardSpec[] = [];
+
+  const upcoming = mem.expiringSoon.find((e) => e.metric.key === 'Upcoming')?.metric;
+  const statusItems: { m: Metric; color: string }[] = [];
+  if (mem.active) statusItems.push({ m: mem.active, color: '#059669' });
+  if (mem.expired) statusItems.push({ m: mem.expired, color: '#94a3b8' });
+  if (upcoming) statusItems.push({ m: upcoming, color: '#2563eb' });
+
+  if (statusItems.length) {
+    charts.push({
+      id: 'members-status',
+      title: l.t('membershipStatusChart'),
+      kind: 'doughnut',
+      labels: statusItems.map((x) => l.t(x.m.key)),
+      datasets: [
+        {
+          key: 'status',
+          label: l.t('count'),
+          values: statusItems.map((x) => asNum(x.m.value)),
+          color: statusItems.map((x) => x.color),
+          targets: statusItems.map((x) => x.m.links[0] ?? null),
+        },
+      ],
+      centerValue: mem.active ? l.format(mem.active.key, mem.active.value) : undefined,
+      centerLabel: l.t('Active'),
+      height: 178,
+    });
+  }
+
+  const expiringItems = mem.expiringSoon.filter((e) => e.metric.key !== 'Upcoming');
+  if (expiringItems.length) {
+    const expColors: Record<string, string> = {
+      ExpiringToday: '#d20a24',
+      ExpiringTomorrow: '#ea580c',
+      ExpiringWithin7Days: '#d97706',
+      ExpiringWithin30Days: '#2563eb',
+    };
+    charts.push({
+      id: 'members-expiring',
+      title: l.t('expiringPipelineChart'),
+      kind: 'horizontalBar',
+      labels: expiringItems.map((e) => l.t(e.metric.key)),
+      datasets: [
+        {
+          key: 'expiring',
+          label: l.t('count'),
+          values: expiringItems.map((e) => asNum(e.metric.value)),
+          color: expiringItems.map((e) => expColors[e.metric.key] ?? '#10243b'),
+          targets: expiringItems.map((e) => e.metric.links[0] ?? null),
+        },
+      ],
+      height: 178,
+    });
+  }
+
+  if (mem.lifecycleGroups.length) {
+    const rows = mem.lifecycleGroups.map((lg) => lg.group.metrics);
+    const labels = rows.map((ms) => {
+      const act = ms.find((m) => m.key === 'action');
+      return act ? l.format(act.key, act.value) : '—';
+    });
+    const counts = rows.map((ms) => ms.find((m) => m.key === 'count'));
+    if (counts.some((m) => asNum(m?.value) > 0)) {
+      charts.push({
+        id: 'members-lifecycle',
+        title: l.t('membershipLifecycle'),
+        kind: 'bar',
+        labels,
+        datasets: [
+          {
+            key: 'lifecycle',
+            label: l.t('count'),
+            values: counts.map((m) => asNum(m?.value)),
+            color: ['#059669', '#2563eb', '#0d9488'],
+            targets: counts.map((m) => m?.links[0] ?? null),
+          },
+        ],
+        height: 178,
+      });
+    }
+  }
+
+  return charts;
+}
+
+function buildMemberTrendPlanCharts(mt: MemberTrendsModel, l: Labels): ChartCardSpec[] {
+  if (!mt.plans.length) return [];
+  const labels = mt.plans.map((p, i) =>
+    p.name ? l.format(p.name.key, p.name.value) : `#${i + 1}`,
+  );
+  return [
+    {
+      id: 'member-plans-active',
+      title: l.t('planActiveChart'),
+      kind: 'horizontalBar',
+      labels,
+      datasets: [
+        {
+          key: 'active',
+          label: l.t('Active'),
+          values: mt.plans.map((p) => asNum(p.active?.value)),
+          color: '#059669',
+          targets: mt.plans.map((p) => p.active?.links[0] ?? null),
+        },
+      ],
+      height: 176,
+    },
+    {
+      id: 'member-plans-revenue',
+      title: l.t('planRevenueChart'),
+      kind: 'horizontalBar',
+      format: 'money',
+      labels,
+      datasets: [
+        {
+          key: 'revenue',
+          label: l.t('confirmedRevenue'),
+          values: mt.plans.map((p) => asNum(p.confirmedRevenue?.value)),
+          color: '#10243b',
+          targets: mt.plans.map((p) => p.confirmedRevenue?.links[0] ?? null),
+        },
+      ],
+      height: 176,
+    },
+  ];
+}
+
+function buildGateMovementsChart(gModel: GatesModel, l: Labels): ChartCardSpec | null {
+  if (!gModel.gates.length) return null;
+  const labels = gModel.gates.map(
+    (g, idx) =>
+      `${l.t('Gate')} #${g.gateNumber ? l.format(g.gateNumber.key, g.gateNumber.value) : idx + 1}`,
+  );
+  return {
+    id: 'gates-movements',
+    title: l.t('gateMovementsChart'),
+    kind: 'bar',
+    labels,
+    datasets: [
+      {
+        key: 'entries',
+        label: l.t('entries'),
+        values: gModel.gates.map((g) => asNum(g.confirmedEntries?.value)),
+        color: '#10243b',
+        targets: gModel.gates.map((g) => g.confirmedEntries?.links[0] ?? null),
+      },
+      {
+        key: 'exits',
+        label: l.t('exits'),
+        values: gModel.gates.map((g) => asNum(g.completedExits?.value)),
+        color: '#0d9488',
+        targets: gModel.gates.map((g) => g.completedExits?.links[0] ?? null),
+      },
+    ],
+    height: 185,
+  };
+}
+
+function buildGatePerfChart(
+  gModel: GatesModel,
+  metric: GateChartMetric,
+  l: Labels,
+): ChartCardSpec | null {
+  if (!gModel.gates.length) return null;
+  const labels = gModel.gates.map(
+    (g, idx) =>
+      `${l.t('Gate')} #${g.gateNumber ? l.format(g.gateNumber.key, g.gateNumber.value) : idx + 1}`,
+  );
+  if (metric === 'successRate') {
+    return {
+      id: 'gates-success',
+      title: l.t('gatePerformanceChart'),
+      kind: 'bar',
+      format: 'percent',
+      labels,
+      datasets: [
+        {
+          key: 'successRate',
+          label: l.t('successRate'),
+          values: gModel.gates.map((g) =>
+            typeof g.hardware?.successRate?.value === 'number'
+              ? g.hardware.successRate.value
+              : null,
+          ),
+          color: '#059669',
+          targets: gModel.gates.map((g) => g.hardware?.successRate?.links[0] ?? null),
+        },
+      ],
+      height: 185,
+    };
+  }
+  if (metric === 'revenue') {
+    return {
+      id: 'gates-revenue',
+      title: l.t('gatePerformanceChart'),
+      kind: 'bar',
+      format: 'money',
+      labels,
+      datasets: [
+        {
+          key: 'revenue',
+          label: l.t('revenue'),
+          values: gModel.gates.map((g) => g.totalRevenue),
+          color: '#10243b',
+          targets: gModel.gates.map((g) => g.gateLink),
+        },
+      ],
+      height: 185,
+    };
+  }
+  return {
+    id: 'gates-latency',
+    title: l.t('gatePerformanceChart'),
+    kind: 'bar',
+    format: 'ms',
+    labels,
+    datasets: [
+      {
+        key: 'averageMs',
+        label: l.t('averageMs'),
+        values: gModel.gates.map((g) =>
+          typeof g.latency?.averageMs?.value === 'number' ? g.latency.averageMs.value : null,
+        ),
+        color: '#2563eb',
+        targets: gModel.gates.map((g) => g.latency?.averageMs?.links[0] ?? null),
+      },
+      {
+        key: 'maximumMs',
+        label: l.t('maximumMs'),
+        values: gModel.gates.map((g) =>
+          typeof g.latency?.maximumMs?.value === 'number' ? g.latency.maximumMs.value : null,
+        ),
+        color: '#cbd5e1',
+        targets: gModel.gates.map((g) => g.latency?.maximumMs?.links[0] ?? null),
+      },
+    ],
+    height: 185,
+  };
+}
+
+function buildAlertCharts(
+  rows: DashboardAlert[],
+  paginated: boolean,
+  l: Labels,
+): ChartCardSpec[] {
+  if (!rows.length) return [];
+  const subtitle = paginated ? l.t('currentPageOnly') : undefined;
+  const sevCounts = new Map<string, number>();
+  const reasonCounts = new Map<string, number>();
+  for (const row of rows) {
+    const sev = row.severity || 'Unknown';
+    sevCounts.set(sev, (sevCounts.get(sev) ?? 0) + 1);
+    const reason = row.reasonCode || 'Unknown';
+    reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+  }
+  const sevEntries = Array.from(sevCounts.entries()).sort((a, b) => b[1] - a[1]);
+  const sevColors: Record<string, string> = {
+    Critical: '#d20a24',
+    Warning: '#d97706',
+  };
+  const reasonEntries = Array.from(reasonCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 7);
+
+  return [
+    {
+      id: 'alerts-severity',
+      title: l.t('alertsBySeverity'),
+      subtitle,
+      kind: 'doughnut',
+      labels: sevEntries.map(([k]) => l.t(k)),
+      datasets: [
+        {
+          key: 'severity',
+          label: l.t('count'),
+          values: sevEntries.map(([, v]) => v),
+          color: sevEntries.map(([k]) => sevColors[k] ?? '#64748b'),
+        },
+      ],
+      centerValue: l.number(rows.length),
+      centerLabel: l.t('Alerts'),
+      height: 176,
+    },
+    {
+      id: 'alerts-reason',
+      title: l.t('alertsByReason'),
+      subtitle,
+      kind: 'horizontalBar',
+      labels: reasonEntries.map(([k]) => l.t(k)),
+      datasets: [
+        {
+          key: 'reason',
+          label: l.t('count'),
+          values: reasonEntries.map(([, v]) => v),
+          color: '#10243b',
+        },
+      ],
+      height: 176,
+    },
+  ];
+}
+
+function buildActivityCharts(
+  rows: DashboardEvent[],
+  paginated: boolean,
+  l: Labels,
+): ChartCardSpec[] {
+  if (!rows.length) return [];
+  const subtitle = paginated ? l.t('currentPageOnly') : undefined;
+  const typeCounts = new Map<string, number>();
+  const entityCounts = new Map<string, number>();
+  for (const row of rows) {
+    const ev = row.eventType || 'Unknown';
+    typeCounts.set(ev, (typeCounts.get(ev) ?? 0) + 1);
+    const ent = row.entityType || 'Unknown';
+    entityCounts.set(ent, (entityCounts.get(ent) ?? 0) + 1);
+  }
+  const typeEntries = Array.from(typeCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8);
+  const entityEntries = Array.from(entityCounts.entries()).sort((a, b) => b[1] - a[1]);
+
+  return [
+    {
+      id: 'activity-type',
+      title: l.t('activityByType'),
+      subtitle,
+      kind: 'horizontalBar',
+      labels: typeEntries.map(([k]) => l.t(k)),
+      datasets: [
+        {
+          key: 'eventType',
+          label: l.t('count'),
+          values: typeEntries.map(([, v]) => v),
+          color: '#10243b',
+        },
+      ],
+      height: 178,
+    },
+    {
+      id: 'activity-entity',
+      title: l.t('activityByEntity'),
+      subtitle,
+      kind: 'doughnut',
+      labels: entityEntries.map(([k]) => l.t(k)),
+      datasets: [
+        {
+          key: 'entityType',
+          label: l.t('count'),
+          values: entityEntries.map(([, v]) => v),
+          color: entityEntries.map((_, i) => ENTITY_COLORS[i % ENTITY_COLORS.length]),
+        },
+      ],
+      centerValue: l.number(rows.length),
+      centerLabel: l.t('records'),
+      height: 178,
+    },
+  ];
+}
+
 @Component({
   selector: 'np-panel',
-  imports: [RouterLink, Charts, Ledger, DestinationPipe],
+  imports: [RouterLink, Charts, ChartBox, Ledger, DestinationPipe],
   templateUrl: './panel.html',
   styleUrl: './panel.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -737,6 +1548,7 @@ export class Panel {
   readonly section = input.required<Section>();
   readonly state = input.required<{ id?: string; q: Query; today: string }>();
   readonly secondary = input(false);
+  readonly embedded = input(false);
   readonly page = output<Query>();
   readonly l = inject(Labels);
   readonly api = inject(DashboardService);
@@ -827,14 +1639,44 @@ export class Panel {
   readonly view = computed(() => {
     const r = this.result().snapshot;
     if (!r || r.metadata.dataStatus === 'Unavailable') return null;
+    // Track language direction so chart labels re-render cleanly on AR/EN switch.
+    this.l.rtl();
     const s = this.section();
     const { expected, expectedAmount } = this.state().q;
     const grouped = groups(s, r);
+    const overview = s === 'Overview' ? buildOverview(grouped.items, this.l) : null;
+    const capacity = s === 'Overview' ? (r.data as OverviewData).capacity : null;
+    const traffic = s === 'Traffic' ? buildTraffic(grouped.items) : null;
+    const finance = s === 'Finance' ? buildFinance(grouped.items) : null;
+    const members = s === 'MemberSummary' ? buildMembers(grouped.items) : null;
+    const memberTrends =
+      s === 'MemberTrends'
+        ? buildMemberTrends(grouped.items, r.data as MembershipAnalyticsData)
+        : null;
+    const gates = s === 'Gates' ? buildGates(grouped.items) : null;
+    const paginated = (r.pagination?.totalPages ?? 1) > 1;
+    const rawSummaryCharts: ChartCardSpec[] =
+      s === 'Overview' && overview
+        ? buildOverviewCharts(overview, capacity, this.l)
+        : s === 'Traffic' && traffic
+          ? buildTrafficCharts(traffic, this.l)
+          : s === 'Finance' && finance
+            ? buildFinanceCharts(finance, r.data as FinanceSummary, r.navigation, this.l)
+            : s === 'MemberSummary' && members
+              ? buildMemberCharts(members, this.l)
+              : s === 'MemberTrends' && memberTrends
+                ? buildMemberTrendPlanCharts(memberTrends, this.l)
+                : !this.secondary() && s === 'Alerts' && Array.isArray(r.data)
+                  ? buildAlertCharts(r.data as DashboardAlert[], paginated, this.l)
+                  : !this.secondary() && s === 'Activity' && Array.isArray(r.data)
+                    ? buildActivityCharts(r.data as DashboardEvent[], paginated, this.l)
+                    : [];
+    const summaryCharts = pruneEmptyCharts(rawSummaryCharts);
     return {
       r,
       ...grouped,
-      overview: s === 'Overview' ? buildOverview(grouped.items, this.l) : null,
-      traffic: s === 'Traffic' ? buildTraffic(grouped.items) : null,
+      overview,
+      traffic,
       trafficTrends:
         s === 'TrafficTrends'
           ? {
@@ -845,12 +1687,15 @@ export class Panel {
           : null,
       heatmap: s === 'Heatmap' ? buildHeatmap(grouped.items, this.l) : null,
       occupancy: s === 'Occupancy' ? buildOccupancy(grouped.items) : null,
-      finance: s === 'Finance' ? buildFinance(grouped.items) : null,
-      members: s === 'MemberSummary' ? buildMembers(grouped.items) : null,
-      memberTrends: s === 'MemberTrends' ? buildMemberTrends(grouped.items) : null,
-      gates: s === 'Gates' ? buildGates(grouped.items) : null,
+      finance,
+      financeTrends: s === 'FinanceTrends' ? buildFinanceTrends(grouped.items, this.l) : null,
+      members,
+      memberTrends,
+      gates,
+      summaryCharts,
+      gateMovementsChart: gates ? buildGateMovementsChart(gates, this.l) : null,
       table: r.pagination ? explorer(s, r) : null,
-      capacity: s === 'Overview' ? (r.data as OverviewData).capacity : null,
+      capacity,
       changed:
         (expected != null &&
           r.pagination != null &&
@@ -861,6 +1706,52 @@ export class Panel {
       chart: ['TrafficTrends', 'Heatmap', 'Occupancy', 'MemberTrends', 'FinanceTrends'].includes(s),
     };
   });
+  readonly financeTrendsTab = signal<'trends' | 'comparison'>('trends');
+  readonly memberTrendsTabOverride = signal<'plans' | 'trends' | null>(null);
+  readonly memberTrendsTab = computed<'plans' | 'trends'>(() => {
+    const manual = this.memberTrendsTabOverride();
+    if (manual) return manual;
+    const mt = this.view()?.memberTrends;
+    if (!mt) return 'plans';
+    if (mt.hasTrendActivity || !mt.plans.length) return 'trends';
+    return 'plans';
+  });
+  readonly visibleWarnings = computed(() => {
+    const warnings = this.result().snapshot?.metadata.warnings ?? [];
+    if (this.embedded() && this.section() === 'MemberTrends') {
+      return warnings.filter((w) => w !== 'NoPersistedExpirationEvents');
+    }
+    return warnings;
+  });
+  readonly gateMetricOverride = signal<GateChartMetric | null>(null);
+  readonly activeGateDetailTab = signal<number | 'config'>(0);
+  readonly selectedGateDetail = computed(() => {
+    const tab = this.activeGateDetailTab();
+    const gates = this.view()?.gates?.gates ?? [];
+    if (tab === 'config' || !gates.length) return null;
+    return gates[tab] ?? gates[0];
+  });
+  readonly gateMetric = computed<GateChartMetric>(() => {
+    const manual = this.gateMetricOverride();
+    if (manual) return manual;
+    const gates = this.view()?.gates?.gates ?? [];
+    if (gates.some((g) => typeof g.latency?.averageMs?.value === 'number' && g.latency.averageMs.value > 0))
+      return 'latency';
+    if (gates.some((g) => typeof g.hardware?.successRate?.value === 'number'))
+      return 'successRate';
+    return 'revenue';
+  });
+  readonly gatePerfChart = computed(() => {
+    const gModel = this.view()?.gates;
+    if (!gModel) return null;
+    this.l.rtl();
+    return buildGatePerfChart(gModel, this.gateMetric(), this.l);
+  });
+  readonly gateMetricOptions: { key: GateChartMetric; label: string }[] = [
+    { key: 'latency', label: 'latency' },
+    { key: 'successRate', label: 'successRate' },
+    { key: 'revenue', label: 'revenue' },
+  ];
   readonly back = computed(() => {
     // Re-evaluate after a filter or page change, keeping the original URL intact.
     this.state();

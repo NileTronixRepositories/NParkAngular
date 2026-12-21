@@ -9,6 +9,7 @@ import {
   Section,
   TrafficSeries,
 } from '../../Domain/DashboardV2/contracts';
+import { ChartBox, ChartDatasetSpec, ChartKind, ChartValueFormat } from './chart-box';
 import { DestinationPipe } from './destination.pipe';
 import { Labels } from './labels';
 
@@ -72,12 +73,42 @@ export function buckets(s: Section, data: object): Bucket[] {
       return [];
   }
 }
+
 @Component({
   selector: 'np-charts',
-  imports: [RouterLink, DestinationPipe],
+  imports: [RouterLink, DestinationPipe, ChartBox],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (section() === 'Heatmap') {
+      @if (hourlyChart(); as hc) {
+        <div class="dv2-heat-charts">
+          <div class="dv2-heat-chart-cell">
+            <np-chart-box
+              [title]="l.t('hourlyTrafficProfile')"
+              kind="line"
+              [labels]="hc.labels"
+              [datasets]="hc.datasets"
+              [parent]="parent()"
+              [height]="176"
+              [allowTypeToggle]="true"
+              [chronological]="true"
+            />
+          </div>
+          @if (weekdayChart(); as wc) {
+            <div class="dv2-heat-chart-cell">
+              <np-chart-box
+                [title]="l.t('weekdayTrafficProfile')"
+                kind="bar"
+                [labels]="wc.labels"
+                [datasets]="wc.datasets"
+                [parent]="parent()"
+                [height]="176"
+              />
+            </div>
+          }
+        </div>
+      }
+
       <div class="dv2-heat-toolbar">
         <div class="dv2-heat-seg" role="tablist">
           @for (kind of ['entries', 'exits']; track kind) {
@@ -157,60 +188,19 @@ export function buckets(s: Section, data: object): Bucket[] {
         </table>
       </div>
     } @else {
-      <div class="dv2-chart-head">
-        <div class="dv2-legend">
-          @for (bar of points()[0]?.bars; track bar.label) {
-            <button
-              type="button"
-              class="dv2-legend-item"
-              [class.is-hidden]="hiddenSeries().has(bar.label)"
-              [attr.aria-pressed]="!hiddenSeries().has(bar.label)"
-              (click)="toggleSeries(bar.label)"
-            >
-              <i [style.background]="colors[$index]"></i>{{ l.t(bar.label) }}
-            </button>
-          }
-        </div>
-        @if (points().length && allZero()) {
-          <span class="dv2-zero-note">{{ l.t('allZeroSeries') }}</span>
-        }
-      </div>
-      <div
-        class="plot"
-        [class.is-all-zero]="allZero()"
-        [class.is-dense]="visibleBarCount() >= 3"
-      >
-        @for (p of points(); track p.label) {
-          <div class="bucket">
-            <div class="bars">
-              @for (bar of p.bars; track bar.label) {
-                @if (!hiddenSeries().has(bar.label)) {
-                  @let caption =
-                    l.format('fromUtc', p.label) +
-                    ' · ' +
-                    l.t(bar.label) +
-                    ' ' +
-                    l.format(bar.label, bar.value);
-                  <a
-                    [state]="parent()"
-                    [routerLink]="bar.target | destination"
-                    [title]="caption"
-                    [attr.aria-label]="caption"
-                    [style.background]="colors[$index]"
-                    [style.height.%]="bar.value === null ? 0 : (100 * bar.value) / maximum()"
-                  >
-                    <span>{{ bar.value === null ? '—' : l.number(bar.value) }}</span></a
-                  >
-                }
-              }
-            </div>
-            <small [title]="l.format('fromUtc', p.label)">{{
-              sameDay() ? l.shortHour(p.label) : l.shortDate(p.label)
-            }}</small>
-          </div>
-        } @empty {
-          <div class="dv2-plot-empty">{{ l.t('empty') }}</div>
-        }
+      <div class="dv2-trend-frame" [class.dv2-trend-frame--embedded]="embedded()">
+        <np-chart-box
+          [title]="embedded() ? '' : l.t(section())"
+          [kind]="trendKind()"
+          [labels]="trendLabels()"
+          [datasets]="trendDatasets()"
+          [parent]="parent()"
+          [format]="trendFormat()"
+          [height]="222"
+          [allowTypeToggle]="true"
+          [chronological]="true"
+          [emptyText]="points().length ? l.t('allZeroSeries') : l.t('empty')"
+        />
       </div>
     }
   `,
@@ -218,8 +208,37 @@ export function buckets(s: Section, data: object): Bucket[] {
     :host {
       display: block;
       font-size: 0.76rem;
-      margin-block: 0.35rem;
+      margin-block: 0.3rem;
       color: #142238;
+    }
+    .dv2-trend-frame {
+      border: 1px solid #e6ecf3;
+      border-radius: 8px;
+      background: #ffffff;
+      padding: 0.6rem 0.75rem;
+    }
+    .dv2-trend-frame--embedded {
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      padding: 0;
+    }
+    .dv2-heat-charts {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border: 1px solid #e6ecf3;
+      border-radius: 8px;
+      background: #ffffff;
+      overflow: hidden;
+      margin-bottom: 0.6rem;
+    }
+    .dv2-heat-chart-cell {
+      padding: 0.55rem 0.75rem;
+      border-inline-end: 1px solid #eef2f7;
+      min-width: 0;
+    }
+    .dv2-heat-chart-cell:last-child {
+      border-inline-end: 0;
     }
     .dv2-heat-toolbar {
       display: flex;
@@ -292,41 +311,6 @@ export function buckets(s: Section, data: object): Bucket[] {
       background: #ffffff;
       padding: 0.3rem;
     }
-    .dv2-chart-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 0.35rem 0.65rem;
-      margin-bottom: 0.4rem;
-    }
-    .dv2-legend {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.3rem;
-    }
-    .dv2-zero-note {
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: #64748b;
-    }
-    .dv2-legend-item {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.14rem 0.52rem;
-      border: 0;
-      border-radius: 999px;
-      background: #f1f5f9;
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: #334155;
-      cursor: pointer;
-      transition: opacity 140ms ease;
-    }
-    .dv2-legend-item.is-hidden {
-      opacity: 0.42;
-      text-decoration: line-through;
-    }
     table {
       width: 100%;
       text-align: center;
@@ -370,96 +354,16 @@ export function buckets(s: Section, data: object): Bucket[] {
       outline: 2px solid #10243b;
       outline-offset: 1px;
     }
-    .plot {
-      display: flex;
-      gap: 0.45rem;
-      overflow-x: auto;
-      background:
-        repeating-linear-gradient(0deg, transparent 0 35px, #eef2f7 35px 36px), #fafbfd;
-      border: 1px solid #e6ecf3;
-      border-radius: 8px;
-      padding: 0.7rem 0.6rem 0.45rem;
-      scrollbar-width: thin;
-    }
-    .plot.is-all-zero {
-      background: #fafbfd;
-      padding: 0.5rem 0.65rem 0.4rem;
-    }
-    .plot.is-all-zero .bars {
-      height: 1.6rem;
-      margin-block: 0.75rem 0.25rem;
-    }
-    .dv2-plot-empty {
-      width: 100%;
-      text-align: center;
-      padding: 1.1rem;
-      color: #64748b;
-      font-weight: 700;
-    }
-    .bucket {
-      flex: 1 0 auto;
-      text-align: center;
-      min-width: max-content;
-    }
-    .bucket small {
-      display: block;
-      color: #64748b;
-      font-weight: 700;
-      font-size: 0.69rem;
-      white-space: nowrap;
-    }
-    .bars {
-      display: flex;
-      align-items: end;
-      justify-content: center;
-      height: 8.75rem;
-      gap: 0.2rem;
-      margin-block: 0.85rem 0.35rem;
-    }
-    .bars a {
-      position: relative;
-      width: clamp(1.35rem, 2.2vw, 2.4rem);
-      min-height: 4px;
-      border-radius: 4px 4px 0 0;
-      transition: opacity 140ms ease;
-    }
-    .plot.is-dense .bars a {
-      width: clamp(1.1rem, 1.7vw, 1.85rem);
-    }
-    .bars a[href]:hover {
-      opacity: 0.85;
-    }
-    .bars a::before {
-      content: '';
-      position: absolute;
-      inset: auto 0 0;
-      min-height: 1.5rem;
-    }
-    .bars span {
-      position: absolute;
-      inset-inline: 0;
-      bottom: calc(100% + 2px);
-      font-weight: 800;
-      font-size: 0.66rem;
-      color: #10243b;
-      white-space: nowrap;
-    }
-    i {
-      display: inline-block;
-      width: 0.58rem;
-      height: 0.58rem;
-      border-radius: 3px;
-      margin-inline-end: 0.3rem;
-    }
-    @media (max-width: 767.98px) {
-      .bars {
-        height: 7.5rem;
+    @media (max-width: 900px) {
+      .dv2-heat-charts {
+        grid-template-columns: minmax(0, 1fr);
       }
-      .bars a {
-        width: 1.25rem;
+      .dv2-heat-chart-cell {
+        border-inline-end: 0;
+        border-bottom: 1px solid #eef2f7;
       }
-      .plot.is-dense .bars a {
-        width: 1rem;
+      .dv2-heat-chart-cell:last-child {
+        border-bottom: 0;
       }
     }
   `,
@@ -468,17 +372,19 @@ export class Charts {
   readonly parent = input.required<{ parent: string; parentLabel: string }>();
   readonly section = input.required<Section>();
   readonly data = input.required<object>();
+  readonly embedded = input<boolean>(false);
   readonly l = inject(Labels);
-  readonly colors = ['#10243b', '#0d9488', '#2b4c7e', '#d97706', '#d20a24'];
+  readonly colors = ['#10243b', '#0d9488', '#2563eb', '#d97706', '#d20a24'];
   readonly hours = Array.from({ length: 24 }, (_, i) => i);
   readonly days = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
   readonly heatKind = signal<'entries' | 'exits'>('entries');
   readonly showAllDays = signal(false);
-  readonly hiddenSeries = signal<ReadonlySet<string>>(new Set());
 
   readonly cells = computed(
     () =>
-      new Map((this.data() as HeatmapData).cells.map((c) => [String(c.weekday) + c.hourOfDay, c])),
+      new Map(
+        ((this.data() as HeatmapData).cells ?? []).map((c) => [String(c.weekday) + c.hourOfDay, c]),
+      ),
   );
   readonly activeDays = computed(() => {
     const map = this.cells();
@@ -506,6 +412,59 @@ export class Charts {
       ...Array.from(this.cells().values(), (c) => (kind === 'entries' ? c.entries : c.exits)),
     );
   });
+
+  readonly hourlyChart = computed(() => {
+    if (this.section() !== 'Heatmap') return null;
+    const hourly = (this.data() as HeatmapData).hourly ?? [];
+    if (!hourly.length) return null;
+    const byHour = new Map(hourly.map((c) => [c.hourOfDay ?? -1, c]));
+    const labels = this.hours.map((h) => `${String(h).padStart(2, '0')}:00`);
+    const datasets: ChartDatasetSpec[] = [
+      {
+        key: 'entries',
+        label: this.l.t('entries'),
+        values: this.hours.map((h) => byHour.get(h)?.entries ?? 0),
+        color: '#10243b',
+        fill: true,
+        targets: this.hours.map((h) => byHour.get(h)?.entryDrillDown),
+      },
+      {
+        key: 'exits',
+        label: this.l.t('exits'),
+        values: this.hours.map((h) => byHour.get(h)?.exits ?? 0),
+        color: '#0d9488',
+        fill: true,
+        targets: this.hours.map((h) => byHour.get(h)?.exitDrillDown),
+      },
+    ];
+    return { labels, datasets };
+  });
+
+  readonly weekdayChart = computed(() => {
+    if (this.section() !== 'Heatmap') return null;
+    const weekdays = (this.data() as HeatmapData).weekdays ?? [];
+    if (!weekdays.length) return null;
+    const byDay = new Map(weekdays.map((c) => [String(c.weekday ?? ''), c]));
+    const labels = this.days.map((d) => this.l.t(d));
+    const datasets: ChartDatasetSpec[] = [
+      {
+        key: 'entries',
+        label: this.l.t('entries'),
+        values: this.days.map((d) => byDay.get(d)?.entries ?? 0),
+        color: '#10243b',
+        targets: this.days.map((d) => byDay.get(d)?.entryDrillDown),
+      },
+      {
+        key: 'exits',
+        label: this.l.t('exits'),
+        values: this.days.map((d) => byDay.get(d)?.exits ?? 0),
+        color: '#0d9488',
+        targets: this.days.map((d) => byDay.get(d)?.exitDrillDown),
+      },
+    ];
+    return { labels, datasets };
+  });
+
   readonly points = computed(() => buckets(this.section(), this.data()));
   readonly sameDay = computed(() => {
     const pts = this.points();
@@ -513,37 +472,54 @@ export class Charts {
     const first = this.l.cairoDateKey(pts[0].label);
     return !!first && pts.every((p) => this.l.cairoDateKey(p.label) === first);
   });
-  readonly visibleBarCount = computed(() => {
-    const first = this.points()[0]?.bars ?? [];
-    const hidden = this.hiddenSeries();
-    return first.filter((b) => !hidden.has(b.label)).length;
-  });
-  readonly allZero = computed(() => {
-    const hidden = this.hiddenSeries();
-    return this.points().every((p) =>
-      p.bars.every((b) => hidden.has(b.label) || !b.value),
-    );
-  });
-  readonly maximum = computed(() => {
-    const hidden = this.hiddenSeries();
-    return Math.max(
-      1,
-      ...this.points().flatMap((p) =>
-        p.bars.filter((b) => !hidden.has(b.label)).map((b) => b.value ?? 0),
-      ),
-    );
+
+  readonly trendKind = computed<ChartKind>(() =>
+    this.section() === 'Occupancy' ? 'line' : 'bar',
+  );
+
+  readonly trendFormat = computed<ChartValueFormat>(() =>
+    this.section() === 'FinanceTrends' ? 'money' : 'number',
+  );
+
+  readonly trendLabels = computed(() => {
+    const pts = this.points();
+    const singleDay = this.sameDay();
+    return pts.map((p) => (singleDay ? this.l.shortHour(p.label) : this.l.shortDate(p.label)));
   });
 
-  toggleSeries(label: string) {
-    this.hiddenSeries.update((cur) => {
-      const next = new Set(cur);
-      const total = this.points()[0]?.bars.length ?? 0;
-      if (next.has(label)) {
-        next.delete(label);
-      } else if (next.size < total - 1) {
-        next.add(label);
-      }
-      return next;
-    });
+  readonly trendDatasets = computed<ChartDatasetSpec[]>(() => {
+    const pts = this.points();
+    const first = pts[0]?.bars ?? [];
+    if (!first.length) return [];
+    const s = this.section();
+    return first.map((bar, idx) => ({
+      key: bar.label,
+      label: this.l.t(bar.label),
+      values: pts.map((p) => p.bars[idx]?.value ?? null),
+      color: this.seriesColor(s, bar.label, idx),
+      fill: s === 'Occupancy' ? idx >= 2 : true,
+      targets: pts.map((p) => p.bars[idx]?.target ?? null),
+    }));
+  });
+
+  private seriesColor(section: Section, key: string, index: number): string {
+    if (section === 'Occupancy') {
+      if (key === 'peak') return '#d20a24';
+      if (key === 'average') return '#0d9488';
+      if (key === 'opening') return '#2563eb';
+      if (key === 'closing') return '#10243b';
+    }
+    if (section === 'MemberTrends') {
+      if (key === 'Creation') return '#059669';
+      if (key === 'Renewal') return '#2563eb';
+    }
+    if (section === 'FinanceTrends') {
+      if (key === 'totalConfirmedRevenue') return '#10243b';
+      if (key === 'BaseRevenue') return '#2563eb';
+      if (key === 'SanctionRevenue') return '#d20a24';
+      if (key === 'MembershipRevenue') return '#0d9488';
+      if (key === 'settlements') return '#d97706';
+    }
+    return this.colors[index % this.colors.length];
   }
 }
