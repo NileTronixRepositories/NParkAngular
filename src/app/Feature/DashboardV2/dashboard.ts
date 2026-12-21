@@ -50,6 +50,51 @@ const flags =
   'missingCashier missingPaymentGate missingSupervisor office parkingOnly ambiguous unattributed undated invalidDuration legacyDuration missingIssuance resourcesReserved paymentConfirmed'.split(
     ' ',
   );
+const displayKeys = new Set(['sortBy', 'sortDirection', 'pageSize']);
+const dateScopeKeys = new Set([
+  'from',
+  'to',
+  'fromUtc',
+  'toUtc',
+  'asOfUtc',
+  'enteredBeforeUtc',
+  'weekday',
+  'hourOfDay',
+  'dateBasis',
+  'granularity',
+]);
+const idDurationKeys = new Set([
+  'minimumDurationMinutes',
+  'maximumDurationMinutes',
+  'ticketId',
+  'membershipId',
+  'entryRequestId',
+  'settlementId',
+  'sourceRecordId',
+  'pricingSchemeId',
+  'errorCode',
+]);
+const primaryExplorerKeys: Partial<Record<Section, string[]>> = {
+  Tickets: ['customerType', 'basePaymentStatus', 'settlementStatus', 'from', 'to'],
+  EntryRequests: ['status', 'customerType', 'from', 'to'],
+  GateOperations: ['status', 'operationType', 'completionMode', 'from', 'to'],
+  Memberships: ['from', 'to'],
+  Payments: ['from', 'to', 'paymentCategory', 'settlementStatus'],
+  Settlements: ['from', 'to', 'paymentCategory'],
+  EmployeeBalances: ['from', 'to', 'settlementStatus', 'paymentCategory'],
+};
+export interface FilterField {
+  key: string;
+  options?: string[];
+  type: string;
+}
+export interface FilterGroup {
+  id: string;
+  labelKey: string;
+  icon: string;
+  isFlags?: boolean;
+  fields: FilterField[];
+}
 const analytics: Partial<Record<Section, Section[]>> = {
   Traffic: ['TrafficTrends', 'Heatmap', 'Occupancy'],
   Finance: ['FinanceTrends'],
@@ -155,6 +200,8 @@ export class Dashboard {
     { requireSync: true },
   );
   readonly draft = signal<Query>({});
+  readonly filtersOpen = signal(false);
+  readonly isExplorer = computed(() => this.explorers.includes(this.section));
   value(key: string) {
     return this.draft()[key] ?? this.state().q[key] ?? '';
   }
@@ -163,9 +210,123 @@ export class Dashboard {
       (f) => this.state().q[f.key] && !['from', 'to', 'fromUtc', 'toUtc'].includes(f.key),
     ),
   );
-  readonly fields = computed(() =>
+  readonly fields = computed<FilterField[]>(() =>
     filterOptions(this.section, { ...this.state().q, ...this.draft() }),
   );
+  readonly viewField = computed(() => {
+    const f = this.fields().find((x) => x.key === 'view');
+    return f?.options?.length ? f : null;
+  });
+  readonly searchField = computed(() => this.fields().find((x) => x.key === 'search') ?? null);
+  readonly displayFields = computed(() => this.fields().filter((f) => displayKeys.has(f.key)));
+  readonly primaryFields = computed(() => {
+    if (!this.isExplorer()) return [] as FilterField[];
+    const preferred = primaryExplorerKeys[this.section] ?? [];
+    const byKey = new Map(this.fields().map((f) => [f.key, f]));
+    return preferred
+      .map((k) => byKey.get(k))
+      .filter((f): f is FilterField => !!f)
+      .slice(0, 3);
+  });
+  readonly advancedGroups = computed<FilterGroup[]>(() => {
+    const inlineKeys = new Set<string>([
+      ...displayKeys,
+      ...(this.isExplorer() && this.viewField() ? ['view'] : []),
+      ...(this.isExplorer() && this.searchField() ? ['search'] : []),
+      ...this.primaryFields().map((f) => f.key),
+    ]);
+    const rest = this.fields().filter((f) => !inlineKeys.has(f.key));
+    const dates: FilterField[] = [];
+    const operational: FilterField[] = [];
+    const ids: FilterField[] = [];
+    const diag: FilterField[] = [];
+    for (const f of rest) {
+      if (flags.includes(f.key)) diag.push(f);
+      else if (dateScopeKeys.has(f.key)) dates.push(f);
+      else if (idDurationKeys.has(f.key)) ids.push(f);
+      else operational.push(f);
+    }
+    const out: FilterGroup[] = [];
+    if (dates.length)
+      out.push({ id: 'dates', labelKey: 'filterGroupDates', icon: 'bi-calendar3', fields: dates });
+    if (operational.length)
+      out.push({
+        id: 'operational',
+        labelKey: 'filterGroupOperational',
+        icon: 'bi-funnel',
+        fields: operational,
+      });
+    if (ids.length)
+      out.push({
+        id: 'ids',
+        labelKey: 'filterGroupIds',
+        icon: 'bi-hash',
+        fields: ids,
+      });
+    if (diag.length)
+      out.push({
+        id: 'diagnostics',
+        labelKey: 'filterGroupDiagnostics',
+        icon: 'bi-shield-check',
+        isFlags: true,
+        fields: diag,
+      });
+    return out;
+  });
+  readonly hasAdvancedControls = computed(
+    () => this.advancedGroups().length > 0 || this.displayFields().length > 0,
+  );
+  readonly activeAdvancedCount = computed(() => {
+    const q = this.state().q;
+    const advKeys = new Set<string>([
+      ...this.advancedGroups().flatMap((g) => g.fields.map((f) => f.key)),
+      ...this.displayFields().map((f) => f.key),
+    ]);
+    let count = 0;
+    for (const k of advKeys) if (q[k]) count++;
+    return count;
+  });
+  readonly visibleActiveChips = computed(() => {
+    const hideView = !!this.viewField() && this.isExplorer();
+    return this.activeFilters().filter((f) => !(hideView && f.key === 'view'));
+  });
+  readonly hasActiveQueryFilters = computed(() => {
+    const q = this.state().q;
+    return this.visibleActiveChips().length > 0 || !!(q['from'] || q['to'] || q['fromUtc'] || q['toUtc']);
+  });
+  readonly hasPendingDraft = computed(() => {
+    const d = this.draft();
+    const q = this.state().q;
+    return Object.entries(d).some(([k, v]) => (q[k] ?? '') !== v);
+  });
+  readonly isFiltersPanelOpen = computed(
+    () => this.filtersOpen() || (!this.isExplorer() && this.state().q['period'] === 'custom'),
+  );
+  toggleFilters() {
+    this.filtersOpen.set(!this.isFiltersPanelOpen());
+  }
+  isViewActive(opt: string): boolean {
+    const cur = this.value('view');
+    if (cur) return cur === opt;
+    if (opt === '' || opt === 'All') return true;
+    if (this.section === 'EmployeeBalances' && opt === 'Current') return true;
+    if (this.section === 'Settlements' && opt === 'Lines') return true;
+    return false;
+  }
+  selectView(opt: string) {
+    this.draft.update((d) => ({ ...d, view: opt }));
+    this.apply();
+  }
+  removeFilter(key: string) {
+    this.draft.update((d) => ({ ...d, [key]: '' }));
+    this.apply();
+  }
+  clearDateRange() {
+    this.draft.update((d) => ({ ...d, from: '', to: '', fromUtc: '', toUtc: '' }));
+    const q = { ...this.state().q, ...this.draft() };
+    for (const k of ['from', 'to', 'fromUtc', 'toUtc', 'period']) delete q[k];
+    this.navigate(q);
+  }
   readonly subPanels = computed(() => analytics[this.section] ?? []);
   readonly activeSubPanel = signal<Section | null>(null);
   readonly selectedSubPanel = computed(() => {

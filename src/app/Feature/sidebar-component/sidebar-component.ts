@@ -42,6 +42,7 @@ export class SidebarComponent implements OnDestroy {
   private dict: Record<AppLang, Record<string, string>> = {
     ar: {
       overview: 'نظرة عامة',
+      vehiclesInside: 'المركبات بالداخل',
       parking: 'المواقف',
       gate: 'بوابات',
       entryGate: 'بوابة الدخول',
@@ -74,6 +75,7 @@ export class SidebarComponent implements OnDestroy {
     },
     en: {
       overview: 'Overview',
+      vehiclesInside: 'Vehicles Inside',
       parking: 'Parking',
       gate: 'Gate',
       entryGate: 'Entry Gate',

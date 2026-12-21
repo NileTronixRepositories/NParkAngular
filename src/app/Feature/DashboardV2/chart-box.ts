@@ -46,7 +46,7 @@ Chart.register(
   Tooltip,
 );
 
-export type ChartKind = 'doughnut' | 'bar' | 'horizontalBar' | 'line';
+export type ChartKind = 'doughnut' | 'gauge' | 'bar' | 'horizontalBar' | 'line';
 export type ChartValueFormat = 'number' | 'money' | 'percent' | 'ms';
 export type ChartTarget = Action | DrillDown | null | undefined;
 
@@ -69,6 +69,7 @@ export interface ChartCardSpec {
   format?: ChartValueFormat;
   centerValue?: string;
   centerLabel?: string;
+  centerTone?: 'ok' | 'warning' | 'danger' | 'neutral';
   height?: number;
   stacked?: boolean;
   allowTypeToggle?: boolean;
@@ -90,7 +91,7 @@ function hexToRgba(hex: string, alpha: number): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="dv2-cb">
-      @if (title() || subtitle() || (allowTypeToggle() && (kind() === 'bar' || kind() === 'line')) || (effectiveKind() !== 'doughnut' && datasets().length > 1)) {
+      @if (title() || subtitle() || (allowTypeToggle() && (kind() === 'bar' || kind() === 'line')) || (effectiveKind() !== 'doughnut' && effectiveKind() !== 'gauge' && datasets().length > 1)) {
         <div class="dv2-cb-head">
           <div class="dv2-cb-titles">
             @if (title()) {
@@ -99,7 +100,7 @@ function hexToRgba(hex: string, alpha: number): string {
             @if (subtitle()) {
               <span class="dv2-cb-sub">{{ subtitle() }}</span>
             }
-            @if (!title() && effectiveKind() !== 'doughnut' && datasets().length > 1) {
+            @if (!title() && effectiveKind() !== 'doughnut' && effectiveKind() !== 'gauge' && datasets().length > 1) {
               <div class="dv2-cb-legend">
                 @for (ds of datasets(); track ds.key) {
                   <button
@@ -150,7 +151,7 @@ function hexToRgba(hex: string, alpha: number): string {
         </div>
       }
 
-      @if (title() && effectiveKind() !== 'doughnut' && datasets().length > 1) {
+      @if (title() && effectiveKind() !== 'doughnut' && effectiveKind() !== 'gauge' && datasets().length > 1) {
         <div class="dv2-cb-legend">
           @for (ds of datasets(); track ds.key) {
             <button
@@ -175,6 +176,60 @@ function hexToRgba(hex: string, alpha: number): string {
         <div class="dv2-cb-empty">
           <i class="bi bi-bar-chart" aria-hidden="true"></i>
           <span>{{ emptyText() || l.t('allZeroSeries') }}</span>
+        </div>
+      } @else if (effectiveKind() === 'gauge') {
+        <div class="dv2-cb-gauge-layout">
+          <div
+            class="dv2-cb-gauge-stage"
+            [style.width.px]="gaugeWidth()"
+            [style.height.px]="gaugeHeight()"
+            (mouseleave)="hoveredDonutIndex.set(null)"
+          >
+            @if (centerValue()) {
+              <div class="dv2-cb-gauge-center" aria-hidden="true">
+                <strong class="dv2-cb-gauge-val" [attr.data-tone]="centerTone()"
+                  ><bdi>{{ centerValue() }}</bdi></strong
+                >
+                @if (centerLabel()) {
+                  <span class="dv2-cb-gauge-lbl"><bdi>{{ centerLabel() }}</bdi></span>
+                }
+              </div>
+            }
+            <canvas #canvasEl [attr.aria-label]="title()"></canvas>
+          </div>
+          <div class="dv2-cb-gauge-legend">
+            @for (row of doughnutRows(); track row.index) {
+              @if (row.clickable) {
+                <button
+                  type="button"
+                  class="dv2-cb-gauge-item is-clickable"
+                  [class.is-hovered]="hoveredDonutIndex() === row.index"
+                  (click)="openTarget(row.target)"
+                >
+                  <span
+                    class="dv2-cb-dot"
+                    [style.background]="row.color"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="dv2-cb-gauge-name">{{ row.label }}</span>
+                  <strong class="dv2-cb-gauge-num"><bdi>{{ row.formatted }}</bdi></strong>
+                </button>
+              } @else {
+                <span
+                  class="dv2-cb-gauge-item"
+                  [class.is-hovered]="hoveredDonutIndex() === row.index"
+                >
+                  <span
+                    class="dv2-cb-dot"
+                    [style.background]="row.color"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="dv2-cb-gauge-name">{{ row.label }}</span>
+                  <strong class="dv2-cb-gauge-num"><bdi>{{ row.formatted }}</bdi></strong>
+                </span>
+              }
+            }
+          </div>
         </div>
       } @else if (effectiveKind() === 'doughnut') {
         <div class="dv2-cb-donut-layout">
@@ -476,6 +531,93 @@ function hexToRgba(hex: string, alpha: number): string {
       font-weight: 600;
       color: #64748b;
     }
+    .dv2-cb-gauge-layout {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      min-width: 0;
+    }
+    .dv2-cb-gauge-stage {
+      position: relative;
+      flex-shrink: 0;
+    }
+    .dv2-cb-gauge-stage canvas {
+      position: relative;
+      z-index: 2;
+    }
+    .dv2-cb-gauge-center {
+      position: absolute;
+      inset-inline: 0;
+      bottom: 4px;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      text-align: center;
+      pointer-events: none;
+    }
+    .dv2-cb-gauge-val {
+      font-size: 1.4rem;
+      font-weight: 900;
+      color: #10243b;
+      line-height: 1.05;
+      font-variant-numeric: tabular-nums;
+    }
+    .dv2-cb-gauge-val[data-tone='ok'] {
+      color: #059669;
+    }
+    .dv2-cb-gauge-val[data-tone='warning'] {
+      color: #d97706;
+    }
+    .dv2-cb-gauge-val[data-tone='danger'] {
+      color: #d20a24;
+    }
+    .dv2-cb-gauge-lbl {
+      font-size: 0.71rem;
+      font-weight: 700;
+      color: #64748b;
+      margin-top: 0.14rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .dv2-cb-gauge-legend {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.3rem 0.65rem;
+      width: 100%;
+    }
+    .dv2-cb-gauge-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.14rem 0.42rem;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: #334155;
+      font-size: 0.72rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .dv2-cb-gauge-item.is-clickable {
+      cursor: pointer;
+    }
+    .dv2-cb-gauge-item.is-clickable:hover,
+    .dv2-cb-gauge-item.is-hovered {
+      background: #f1f5f9;
+      color: #10243b;
+    }
+    .dv2-cb-gauge-name {
+      color: #475569;
+    }
+    .dv2-cb-gauge-num {
+      color: #10243b;
+      font-weight: 800;
+    }
     @media (max-width: 575.98px) {
       .dv2-cb-donut-layout {
         flex-direction: column;
@@ -497,6 +639,7 @@ export class ChartBox {
   readonly format = input<ChartValueFormat>('number');
   readonly centerValue = input<string | undefined>(undefined);
   readonly centerLabel = input<string | undefined>(undefined);
+  readonly centerTone = input<'ok' | 'warning' | 'danger' | 'neutral'>('neutral');
   readonly height = input<number>(182);
   readonly stacked = input<boolean>(false);
   readonly allowTypeToggle = input<boolean>(false);
@@ -529,6 +672,8 @@ export class ChartBox {
   });
 
   readonly donutSize = computed(() => Math.min(168, Math.max(132, this.height() - 18)));
+  readonly gaugeWidth = computed(() => Math.min(220, Math.max(176, Math.round(this.height() * 1.28))));
+  readonly gaugeHeight = computed(() => Math.round(this.gaugeWidth() * 0.56));
 
   readonly computedHeight = computed(() => {
     const base = this.height();
@@ -539,7 +684,7 @@ export class ChartBox {
   });
 
   readonly doughnutRows = computed(() => {
-    if (this.effectiveKind() !== 'doughnut') return [];
+    if (this.effectiveKind() !== 'doughnut' && this.effectiveKind() !== 'gauge') return [];
     const ds = this.datasets()[0];
     if (!ds) return [];
     const lbls = this.labels();
@@ -582,7 +727,7 @@ export class ChartBox {
       if (!ctx) return;
 
       const visibleDatasets =
-        kind === 'doughnut'
+        kind === 'doughnut' || kind === 'gauge'
           ? allDatasets.slice(0, 1)
           : allDatasets.filter((ds) => !hidden.has(ds.key));
 
@@ -657,7 +802,8 @@ export class ChartBox {
     canvas: HTMLCanvasElement,
   ): ChartConfiguration {
     const isHorizontal = kind === 'horizontalBar';
-    const chartType = isHorizontal ? 'bar' : kind;
+    const isGauge = kind === 'gauge';
+    const chartType = isHorizontal ? 'bar' : isGauge ? 'doughnut' : kind;
 
     const chartDatasets = datasets.map((ds) => {
       if (chartType === 'doughnut') {
@@ -668,7 +814,8 @@ export class ChartBox {
           backgroundColor: bg,
           borderColor: '#ffffff',
           borderWidth: 2,
-          hoverOffset: 4,
+          borderRadius: isGauge ? 4 : 0,
+          hoverOffset: isGauge ? 3 : 4,
         };
       }
       if (chartType === 'line') {
@@ -785,7 +932,9 @@ export class ChartBox {
           },
         },
         ...(chartType === 'doughnut'
-          ? { cutout: '68%' }
+          ? isGauge
+            ? { cutout: '76%', rotation: -90, circumference: 180 }
+            : { cutout: '68%' }
           : {
               scales: isHorizontal
                 ? {

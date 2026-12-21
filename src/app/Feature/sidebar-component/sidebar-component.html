@@ -74,6 +74,25 @@
       <span class="nav-text" *ngIf="!collapsed">{{ t('overview') }}</span>
     </a>
 
+    <!-- Vehicles Inside (Dashboard V2 Tickets Inside) — Admin with Dashboard permission -->
+    <a
+      *ngIf="canViewDashboard"
+      class="nav-item"
+      routerLink="/overview/Tickets"
+      [queryParams]="{ view: 'Inside' }"
+      routerLinkActive="active"
+      [routerLinkActiveOptions]="{
+        paths: 'exact',
+        queryParams: 'subset',
+        fragment: 'ignored',
+        matrixParams: 'ignored',
+      }"
+      [attr.title]="collapsed ? t('vehiclesInside') : null"
+    >
+      <i class="fa-solid fa-car-side"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('vehiclesInside') }}</span>
+    </a>
+
     <!-- Parking section — Admin + EntranceCashier + ExitCashier + Supervisor -->
     <div
       class="nav-section-title"

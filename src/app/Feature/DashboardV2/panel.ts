@@ -27,7 +27,7 @@ import {
 } from '../../Services/DashboardV2/dashboard.service';
 import { Refresh } from '../../Services/DashboardV2/refresh';
 import { AuthService } from '../../Services/Auth/auth-service';
-import { Action, Group, Metric, Value, groups, explorer, Snapshot } from './presentation';
+import { Action, Group, Metric, Value, groups, explorer, isMoney, Snapshot } from './presentation';
 import { Ledger } from './ledger';
 import { Charts } from './charts';
 import { ChartBox, ChartCardSpec, ChartTarget } from './chart-box';
@@ -906,6 +906,135 @@ function buildDurationChart(
   };
 }
 
+function buildOverviewHeroCharts(
+  ov: OverviewModel,
+  capacity: Capacity | null,
+  l: Labels,
+): { gauge: ChartCardSpec | null; kpis: ChartCardSpec | null } {
+  if (!capacity) return { gauge: null, kpis: null };
+
+  const isDanger = capacity.isFull || capacity.isOverCapacity || !capacity.isCapacityConfigured;
+  const isWarning = !isDanger && capacity.capacityStatus === 'NearlyFull';
+  const primaryColor = isDanger ? '#d20a24' : isWarning ? '#d97706' : '#0d9488';
+  const centerTone: 'ok' | 'warning' | 'danger' = isDanger
+    ? 'danger'
+    : isWarning
+      ? 'warning'
+      : 'ok';
+
+  const gLabels: string[] = [];
+  const gValues: number[] = [];
+  const gColors: string[] = [];
+  const gTargets: ChartTarget[] = [];
+
+  const insideVal = Math.max(0, asNum(ov.vehiclesInside?.value ?? capacity.vehiclesInside));
+  const reservedVal = Math.max(0, asNum(ov.reservedSlots?.value ?? capacity.reservedEntrySlots));
+  const availVal = Math.max(0, asNum(ov.availableAdmission?.value ?? capacity.availableAdmissionSlots));
+
+  if (insideVal > 0 || capacity.isCapacityConfigured) {
+    gLabels.push(l.t('vehiclesInside'));
+    gValues.push(insideVal);
+    gColors.push(primaryColor);
+    gTargets.push(ov.vehiclesInside?.links[0] ?? null);
+  }
+  if (reservedVal > 0) {
+    gLabels.push(l.t('reserved'));
+    gValues.push(reservedVal);
+    gColors.push('#f59e0b');
+    gTargets.push(ov.reservedSlots?.links[0] ?? null);
+  }
+  if (capacity.isCapacityConfigured && availVal > 0) {
+    gLabels.push(l.t('availableAdmissionSlots'));
+    gValues.push(availVal);
+    gColors.push('#e2e8f0');
+    gTargets.push(ov.availableAdmission?.links[0] ?? null);
+  }
+
+  const gauge: ChartCardSpec | null =
+    gLabels.length && gValues.some((v) => v > 0)
+      ? {
+          id: 'overview-hero-gauge',
+          title: l.t('capacityGaugeChart'),
+          kind: 'gauge',
+          labels: gLabels,
+          datasets: [
+            {
+              key: 'occupancyGauge',
+              label: l.t('occupancyPercentage'),
+              values: gValues,
+              color: gColors,
+              targets: gTargets,
+            },
+          ],
+          centerValue:
+            capacity.occupancyPercentage != null
+              ? l.format('occupancyPercentage', capacity.occupancyPercentage)
+              : l.number(insideVal),
+          centerLabel:
+            capacity.totalCapacity != null
+              ? `${l.number(insideVal)} / ${l.number(capacity.totalCapacity)}`
+              : l.t('vehiclesInside'),
+          centerTone,
+          height: 162,
+        }
+      : null;
+
+  const kpiEntries: { metric?: Metric; color: string; target: ChartTarget }[] = [
+    {
+      metric: ov.vehiclesInside,
+      color: primaryColor,
+      target: ov.vehiclesInside?.links[0] ?? null,
+    },
+    {
+      metric: ov.availableAdmission,
+      color: isDanger ? '#d20a24' : '#059669',
+      target: ov.availableAdmission?.links[0] ?? null,
+    },
+    {
+      metric: ov.occupiedAndReserved ?? ov.reservedSlots,
+      color: '#2b4c7e',
+      target:
+        (ov.occupiedAndReserved ?? ov.reservedSlots)?.links.length === 1
+          ? (ov.occupiedAndReserved ?? ov.reservedSlots)!.links[0]
+          : null,
+    },
+    {
+      metric: ov.activeTickets,
+      color: '#10243b',
+      target: ov.activeTickets?.links[0] ?? null,
+    },
+  ];
+  const validKpis = kpiEntries.filter(
+    (x): x is { metric: Metric; color: string; target: ChartTarget } => !!x.metric,
+  );
+
+  const kpis: ChartCardSpec | null =
+    validKpis.length && validKpis.some((x) => asNum(x.metric.value) > 0)
+      ? {
+          id: 'overview-hero-kpis',
+          title: l.t('capacityMetricsChart'),
+          subtitle:
+            capacity.totalCapacity != null
+              ? `${l.t('totalCapacity')}: ${l.number(capacity.totalCapacity)}`
+              : undefined,
+          kind: 'horizontalBar',
+          labels: validKpis.map((x) => l.t(x.metric.key)),
+          datasets: [
+            {
+              key: 'heroKpis',
+              label: l.t('count'),
+              values: validKpis.map((x) => asNum(x.metric.value)),
+              color: validKpis.map((x) => x.color),
+              targets: validKpis.map((x) => x.target),
+            },
+          ],
+          height: 158,
+        }
+      : null;
+
+  return { gauge, kpis };
+}
+
 function buildOverviewCharts(
   ov: OverviewModel,
   capacity: Capacity | null,
@@ -1672,10 +1801,16 @@ export class Panel {
                     ? buildActivityCharts(r.data as DashboardEvent[], paginated, this.l)
                     : [];
     const summaryCharts = pruneEmptyCharts(rawSummaryCharts);
+    const heroCharts =
+      s === 'Overview' && overview
+        ? buildOverviewHeroCharts(overview, capacity, this.l)
+        : { gauge: null, kpis: null };
     return {
       r,
       ...grouped,
       overview,
+      heroGaugeChart: heroCharts.gauge,
+      heroKpiChart: heroCharts.kpis,
       traffic,
       trafficTrends:
         s === 'TrafficTrends'
@@ -1706,6 +1841,7 @@ export class Panel {
       chart: ['TrafficTrends', 'Heatmap', 'Occupancy', 'MemberTrends', 'FinanceTrends'].includes(s),
     };
   });
+  readonly overviewActionTab = signal<'alerts' | 'attention'>('alerts');
   readonly financeTrendsTab = signal<'trends' | 'comparison'>('trends');
   readonly memberTrendsTabOverride = signal<'plans' | 'trends' | null>(null);
   readonly memberTrendsTab = computed<'plans' | 'trends'>(() => {
@@ -1795,6 +1931,50 @@ export class Panel {
     if (key === 'classification') return v === 'Current' ? 'neutral' : 'info';
     if (key === 'relatedEntityType' || key === 'entityType') return 'neutral';
     return null;
+  }
+  readonly isExplorerFlush = computed(() => {
+    const v = this.view();
+    return (
+      !this.embedded() &&
+      !this.secondary() &&
+      !!v?.table &&
+      !v.items.length &&
+      !v.summaryCharts.length &&
+      !v.extra.length
+    );
+  });
+  isMoneyCell(key: string): boolean {
+    return isMoney(key);
+  }
+  isPlateCell(key: string): boolean {
+    return key === 'vehicleNumber';
+  }
+  isCodeCell(key: string): boolean {
+    return key === 'ticketCode' || key === 'commandId';
+  }
+  isDurationMinCell(key: string): boolean {
+    return key === 'durationMinutes';
+  }
+  isCustomerTypeCell(key: string): boolean {
+    return key === 'customerType';
+  }
+  isDateCell(key: string): boolean {
+    return /Utc$|^eventTime$|^endDate$|^businessDate$|^periodStart$|^createdAt$/i.test(key);
+  }
+  isLongStayMin(value: Value): boolean {
+    return typeof value === 'number' && value >= 1440;
+  }
+  isPositiveMoney(value: Value): boolean {
+    return typeof value === 'number' && value > 0;
+  }
+  pageRange(
+    p: { pageNumber: number; pageSize: number; totalItems: number },
+    rowCount: number,
+  ): { from: number; to: number } {
+    if (!p.totalItems || !rowCount) return { from: 0, to: 0 };
+    const from = (p.pageNumber - 1) * p.pageSize + 1;
+    const to = Math.min(from + rowCount - 1, p.totalItems);
+    return { from, to };
   }
   isShortId(key: string, value: Value): boolean {
     if (value == null) return false;
