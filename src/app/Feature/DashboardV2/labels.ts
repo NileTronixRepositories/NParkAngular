@@ -59,6 +59,50 @@ const en: Record<string, string> = {
   '400': 'Check the selected filters.',
   '409': 'The snapshot changed. Refresh this section.',
   Unavailable: 'Unavailable',
+  'subtitle.Overview': 'Real-time capacity, occupancy, and operational alerts',
+  'subtitle.Traffic': 'Entry and exit volume, peak hours, and occupancy trends',
+  'subtitle.Finance': 'Confirmed revenue, settlements, and cashier balances',
+  'subtitle.MemberSummary': 'Active subscriptions, renewals, and subscriber presence',
+  'subtitle.Gates': 'Gate hardware status, controller liveness, and latency',
+  'subtitle.Alerts': 'Active operational warnings and critical issues',
+  'subtitle.Activity': 'Chronological feed of parking and financial events',
+  attentionNeeded: 'Needs attention now',
+  allClear: 'No pending operational issues — operations are running normally',
+  attentionCount: 'items requiring review',
+  advancedDetails: 'Operational details & stay duration',
+  stayDuration: 'Stay duration',
+  durationBreakdown: 'Stay duration distribution',
+  allOperations: 'All operational counters',
+  capacityDetails: 'Capacity & configuration details',
+  dataDiagnostics: 'Sample & data quality',
+  occupancySplit: 'Inside breakdown',
+  ofCapacity: 'of capacity',
+  openRecords: 'View records',
+  technicalMeta: 'Snapshot info',
+  quickLinks: 'Quick shortcuts',
+  durationRange: 'Duration range',
+  minutesUnit: 'min',
+  revenueMix: 'Revenue breakdown',
+  periodComparison: 'Comparison with previous period',
+  financialDetails: 'Detailed breakdowns & data quality',
+  topPerformers: 'Top performers',
+  qualityAlerts: 'Data quality notes',
+  expiringAlerts: 'Upcoming expirations & status',
+  membershipLifecycle: 'Period lifecycle activity',
+  gateConfig: 'MQTT & hardware timeouts',
+  gateStatusOverview: 'Gates overview',
+  gatesDetails: 'Detailed gate diagnostics, outcomes & revenue',
+  gateCountLabel: 'gates',
+  movements: 'Movements',
+  occupied: 'Occupied',
+  free: 'Idle',
+  less: 'Less',
+  more: 'More',
+  vsPrevious: 'vs prev',
+  allZeroSeries: 'No activity recorded in this period',
+  activeDaysOnly: 'Active days',
+  allDays: 'All 7 days',
+  peakSummary: 'Peak highlights',
 };
 const ar: Record<string, string> = {
   AmbiguousPayments: 'توجد مدفوعات ملتبسة',
@@ -634,6 +678,50 @@ const ar: Record<string, string> = {
   attempts: 'المحاولات',
   hasCard: 'يوجد كارت',
   dateBasis: 'أساس التاريخ',
+  'subtitle.Overview': 'متابعة فورية للسعة، الإشغال، والتنبيهات التشغيلية',
+  'subtitle.Traffic': 'حجم الدخول والخروج، ساعات الذروة، واتجاهات الإشغال',
+  'subtitle.Finance': 'الإيرادات المؤكدة، التسويات، وأرصدة المحصلين',
+  'subtitle.MemberSummary': 'الاشتراكات النشطة، التجديدات، وتواجد المشتركين',
+  'subtitle.Gates': 'حالة البوابات، استجابة المتحكمات، وزمن التنفيذ',
+  'subtitle.Alerts': 'التنبيهات التشغيلية النشطة والحالات الحرجة',
+  'subtitle.Activity': 'سجل زمني لأحداث الدخول والخروج والمدفوعات',
+  attentionNeeded: 'تحتاج متابعة الآن',
+  allClear: 'لا توجد مشاكل تشغيلية معلقة — جميع العمليات مستقرة',
+  attentionCount: 'حالات تحتاج مراجعة',
+  advancedDetails: 'التفاصيل التشغيلية وتحليل المدد',
+  stayDuration: 'مدد الإقامة',
+  durationBreakdown: 'توزيع مدد الإقامة',
+  allOperations: 'كافة عدادات العمليات',
+  capacityDetails: 'تفاصيل السعة والإعدادات',
+  dataDiagnostics: 'جودة العينة والبيانات',
+  occupancySplit: 'توزيع المركبات بالداخل',
+  ofCapacity: 'من السعة',
+  openRecords: 'عرض السجلات',
+  technicalMeta: 'بيانات القراءة',
+  quickLinks: 'روابط سريعة',
+  durationRange: 'نطاق المدة',
+  minutesUnit: 'دقيقة',
+  revenueMix: 'توزيع الإيرادات',
+  periodComparison: 'المقارنة مع الفترة السابقة',
+  financialDetails: 'التوزيعات التفصيلية وجودة البيانات',
+  topPerformers: 'الأعلى أداءً',
+  qualityAlerts: 'ملاحظات جودة البيانات',
+  expiringAlerts: 'حالة الاشتراكات والانتهاء القريب',
+  membershipLifecycle: 'حركة الاشتراكات خلال الفترة',
+  gateConfig: 'إعدادات MQTT ومهل الأجهزة',
+  gateStatusOverview: 'حالة البوابات',
+  gatesDetails: 'التفاصيل المتقدمة للبوابات (النتائج، الإيرادات، والمشرفون)',
+  gateCountLabel: 'بوابات',
+  movements: 'الحركة',
+  occupied: 'مشغولة',
+  free: 'متاحة',
+  less: 'أقل',
+  more: 'أكثر',
+  vsPrevious: 'عن السابق',
+  allZeroSeries: 'لا توجد حركات مسجلة خلال هذه الفترة',
+  activeDaysOnly: 'أيام النشاط',
+  allDays: 'كل الأيام (٧)',
+  peakSummary: 'ملخص ساعات وأيام الذروة',
 };
 @Injectable()
 export class Labels {
@@ -646,6 +734,29 @@ export class Labels {
         timeStyle: 'medium',
       }),
   );
+  private readonly shortDates = ['en-GB', 'ar-EG'].map(
+    (locale) =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: CAIRO_TIMEZONE,
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+  );
+  private readonly shortHours = ['en-US', 'ar-EG'].map(
+    (locale) =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: CAIRO_TIMEZONE,
+        hour: 'numeric',
+      }),
+  );
+  private readonly dayKeyFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CAIRO_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
   private readonly decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
   private readonly money = new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -708,5 +819,68 @@ export class Labels {
   }
   error(code: string) {
     return this.t(['400', '401', '403', '404', '409'].includes(code) ? code : 'error');
+  }
+  hasSubtitle(section: string): boolean {
+    const key = 'subtitle.' + section;
+    return Object.hasOwn(ar, key) || Object.hasOwn(en, key);
+  }
+  formatDuration(minutes: Value): string {
+    if (typeof minutes !== 'number' || !Number.isFinite(minutes)) return this.t('Unavailable');
+    const total = Math.round(minutes);
+    const rtl = this.rtl();
+    if (total < 60) return rtl ? `${total} دقيقة` : `${total}m`;
+    const days = Math.floor(total / 1440);
+    const hours = Math.floor((total % 1440) / 60);
+    const mins = total % 60;
+    if (days > 0) {
+      if (rtl) {
+        const dLabel = days === 1 ? 'يوم' : days === 2 ? 'يومان' : days <= 10 ? `${days} أيام` : `${days} يوم`;
+        const dayPart = days <= 2 ? dLabel : dLabel;
+        return hours > 0 ? `${dayPart} و ${hours} س` : dayPart;
+      }
+      return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+    }
+    if (rtl) {
+      const hLabel = hours === 1 ? 'ساعة' : hours === 2 ? 'ساعتان' : hours <= 10 ? `${hours} ساعات` : `${hours} ساعة`;
+      return mins > 0 ? `${hLabel} و ${mins} د` : hLabel;
+    }
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  formatDurationBand(min: Value, max: Value): string {
+    const rtl = this.rtl();
+    const minNum = typeof min === 'number' ? min : null;
+    const maxNum = typeof max === 'number' ? max : null;
+    if (minNum === 0 && maxNum === 60) return rtl ? 'أقل من ساعة' : 'Under 1 hour';
+    if (minNum === 60 && maxNum === 240) return rtl ? '١ – ٤ ساعات' : '1 – 4 hours';
+    if (minNum === 240 && maxNum === 1440) return rtl ? '٤ – ٢٤ ساعة' : '4 – 24 hours';
+    if (minNum === 1440 && maxNum === null) return rtl ? 'أكثر من ٢٤ ساعة' : 'Over 24 hours';
+    if (minNum !== null && maxNum !== null)
+      return `${this.formatDuration(minNum)} — ${this.formatDuration(maxNum)}`;
+    if (minNum !== null) return rtl ? `أكثر من ${this.formatDuration(minNum)}` : `Over ${this.formatDuration(minNum)}`;
+    if (maxNum !== null) return rtl ? `حتى ${this.formatDuration(maxNum)}` : `Up to ${this.formatDuration(maxNum)}`;
+    return this.t('Unavailable');
+  }
+  shortId(value: Value): string {
+    const str = String(value ?? '');
+    return str.length > 14 && /^[\da-f]{8}-/i.test(str) ? `${str.slice(0, 8)}…${str.slice(-4)}` : str;
+  }
+  shortDate(value: string): string {
+    if (!Number.isFinite(Date.parse(value))) return value;
+    return this.shortDates[this.rtl() ? 1 : 0].format(new Date(value));
+  }
+  shortHour(value: string): string {
+    if (!Number.isFinite(Date.parse(value))) return value;
+    return this.shortHours[this.rtl() ? 1 : 0].format(new Date(value));
+  }
+  cairoDateKey(value: string): string {
+    if (!Number.isFinite(Date.parse(value))) return '';
+    return this.dayKeyFmt.format(new Date(value));
+  }
+  formatHourOfDay(hour: Value): string {
+    if (typeof hour !== 'number' || !Number.isFinite(hour)) return this.t('Unavailable');
+    const h = ((Math.trunc(hour) % 24) + 24) % 24;
+    const h12 = h % 12 || 12;
+    if (this.rtl()) return `${h12} ${h < 12 ? 'ص' : 'م'} (${String(h).padStart(2, '0')}:00)`;
+    return `${h12} ${h < 12 ? 'AM' : 'PM'} (${String(h).padStart(2, '0')}:00)`;
   }
 }
