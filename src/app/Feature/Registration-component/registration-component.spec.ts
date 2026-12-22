@@ -1,7 +1,7 @@
 import { indexPricingTree } from '../../Domain/Pricing/pricing-tree';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Validators } from '@angular/forms';
 import { of, Subject } from 'rxjs';
 
@@ -9,7 +9,10 @@ import { RegistrationComponent } from './registration-component';
 import { Registrationservice } from '../../Services/registration/registrationservice';
 import { RegistrationTourService } from '../../Services/registration/registration-tour.service';
 import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
-import { ScanHubService } from '../../Services/Gate/scan-hub.service';
+import { AuthService } from '../../Services/Auth/auth-service';
+import { ScanFileMessage, ScanHubService } from '../../Services/Gate/scan-hub.service';
+import { ToastServices } from '../../Services/Toster/toast-services';
+import { environment } from '../../Shared/environment/environment';
 import { SubscriptionPlan } from '../../Domain/Membership/membership-finance.models';
 import { ParkingMembershipDto } from '../../Domain/registration/registration-model';
 
@@ -274,5 +277,280 @@ describe('RegistrationComponent (FE-01 Reactive Form Submission State)', () => {
       }),
     ).toBe('Free Pass');
     expect(component.planNameForRow(legacyMember)).toBe('Retired 2024 Plan');
+  });
+});
+
+describe('RegistrationComponent direct Ambir scanner integration', () => {
+  const validPngBase64 = btoa('fake-reg-ambir-png');
+  const validJpegBase64 = btoa('fake-reg-signalr-jpg');
+  let envSnapshot: typeof environment;
+
+  const plans: SubscriptionPlan[] = [
+    {
+      id: 'plan-free',
+      name: 'Staff Free',
+      pricingSchemeType: 2,
+      price: 0,
+      durationType: 1,
+      durationValue: 30,
+    },
+  ];
+
+  const existingMember: ParkingMembershipDto = {
+    id: 'mem-1',
+    name: 'Karim Adel',
+    phone: '01012345678',
+    nationalId: '29801011234567',
+    vehicleNumber: '1234 أ ب ج',
+    cardNumber: 'AABBCC11',
+    pricingSchemeId: 'plan-free',
+    pricingSchemeName: 'Staff Free',
+    startTime: null,
+    endTime: null,
+    createdAt: '2024-01-01T09:00:00',
+    endDate: '2026-12-31T12:00:00',
+  };
+
+  async function setupRegistration(options: {
+    ambirEnabled?: boolean;
+    rejectSignalR?: boolean;
+  } = {}) {
+    localStorage.clear();
+    sessionStorage.clear();
+    environment.ambirScannerEnabled = options.ambirEnabled ?? true;
+    environment.ambirScannerBaseUrl = 'https://localhost:53052';
+
+    const token = createFakeJwt({
+      role: 'Admin',
+      sub: 'admin-1',
+      permission: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
+    });
+    sessionStorage.setItem('auth_token', token);
+    sessionStorage.setItem(
+      'auth_user',
+      JSON.stringify({
+        role: 'Admin',
+        permissions: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
+        gateId: null,
+      }),
+    );
+
+    const scan$ = new Subject<ScanFileMessage>();
+    const regSpy = jasmine.createSpyObj<Registrationservice>('Registrationservice', [
+      'getSubscriptionTree',
+      'getMemberships',
+      'addMembership',
+      'updateMembership',
+    ]);
+    regSpy.getSubscriptionTree.and.returnValue(of(subscriptionCatalog(plans)));
+    regSpy.getMemberships.and.returnValue(
+      of({
+        currentPage: 1,
+        pageSize: 10,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+        data: [existingMember],
+      }),
+    );
+    regSpy.addMembership.and.returnValue(
+      of({
+        membershipId: 'new-mem-1',
+        requestId: 'req-1',
+        receiptNumber: 'R-1',
+        amountPaid: 0,
+        issuedAt: '2026-12-22T12:00:00Z',
+        startDate: '2026-12-22T12:00:00Z',
+        endDate: '2027-01-21T12:00:00Z',
+        pricingSchemeId: 'plan-free',
+        pricingSchemeName: 'Staff Free',
+        durationType: 1,
+        durationValue: 30,
+      } as any),
+    );
+
+    await TestBed.configureTestingModule({
+      imports: [RegistrationComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Registrationservice, useValue: regSpy },
+        { provide: RegistrationTourService, useValue: { startTour: () => {}, cancelTour: () => {} } },
+        { provide: NfcReaderService, useValue: { readUID: async () => '' } },
+        {
+          provide: ScanHubService,
+          useValue: {
+            start: options.rejectSignalR
+              ? () => Promise.reject(new Error('ReadNfc offline'))
+              : async () => {},
+            joinStation: () => {},
+            scan$,
+          },
+        },
+      ],
+    }).compileComponents();
+
+    const http = TestBed.inject(HttpTestingController);
+    const toast = TestBed.inject(ToastServices);
+    const errorSpy = spyOn(toast, 'error');
+    const auth = TestBed.inject(AuthService);
+
+    const fixture = TestBed.createComponent(RegistrationComponent);
+    fixture.detectChanges();
+
+    return {
+      fixture,
+      component: fixture.componentInstance,
+      http,
+      regSpy,
+      scan$,
+      errorSpy,
+      auth,
+    };
+  }
+
+  beforeEach(() => {
+    envSnapshot = { ...environment };
+  });
+
+  afterEach(() => {
+    Object.assign(environment, envSnapshot);
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('hides Start Scan when ambirScannerEnabled is false while preserving camera upload', async () => {
+    const { fixture } = await setupRegistration({ ambirEnabled: false });
+
+    expect(fixture.nativeElement.querySelector('.btn-cam-scan')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.btn-ambir-scan')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('scans duplex pages directly, guards double-clicks, coexists with SignalR, submits all files, and revokes removed blob URLs', async () => {
+    const { fixture, component, http, regSpy, scan$ } = await setupRegistration({
+      ambirEnabled: true,
+    });
+
+    const scanBtn = fixture.nativeElement.querySelector('.btn-ambir-scan') as HTMLButtonElement;
+    expect(scanBtn).not.toBeNull();
+
+    // Double-click emits only one POST /api/twain request.
+    scanBtn.click();
+    fixture.detectChanges();
+    expect(scanBtn.disabled).toBeTrue();
+    scanBtn.click();
+    component.startAmbirScan();
+
+    const revokeSpy = spyOn(URL, 'revokeObjectURL').and.callThrough();
+
+    const req = http.expectOne('https://localhost:53052/api/twain');
+    expect(req.request.method).toBe('POST');
+    req.flush({
+      commandId: 'cmd-reg-duplex',
+      method: 'scan',
+      results: {},
+      data: {
+        images: [
+          {
+            imageId: 'reg-front',
+            pageNumber: 1,
+            sheetNumber: 1,
+            side: 0,
+            base64Data: validPngBase64,
+            format: 'png',
+            mimeType: 'image/png',
+          },
+          {
+            imageId: 'reg-back',
+            pageNumber: 2,
+            sheetNumber: 1,
+            side: 1,
+            base64Data: validPngBase64,
+            format: 'png',
+            mimeType: 'image/png',
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    expect(component.ambirScanLoading()).toBeFalse();
+    expect(component.documents().length).toBe(2);
+    expect(component.documents().every((d) => d.file instanceof File)).toBeTrue();
+    expect(component.documents().every((d) => d.dataUrl.startsWith('blob:'))).toBeTrue();
+    // Duplex page 2 must NOT revoke page 1's still-attached blob URL.
+    expect(revokeSpy).not.toHaveBeenCalled();
+    // Does not auto-submit the membership form.
+    expect(regSpy.addMembership).not.toHaveBeenCalled();
+
+    // SignalR image coexists alongside Ambir images in the same documents list.
+    scan$.next({
+      fileName: 'legacy-reg.jpg',
+      contentType: 'image/jpeg',
+      bytes: validJpegBase64,
+    });
+    expect(component.documents().length).toBe(3);
+
+    // Removing a scanned document revokes its blob URL.
+    const removedUrl = component.documents()[2].dataUrl;
+    component.removeDocument(2);
+    expect(component.documents().length).toBe(2);
+    expect(revokeSpy).toHaveBeenCalledWith(removedUrl);
+
+    // Submitting membership includes both duplex Ambir File attachments.
+    component.form.patchValue({
+      subscriberName: 'Sara Ali',
+      phone: '01012345678',
+      nationalId: '29801011234567',
+      cardNo: 'AABB1122',
+      pricingSchemaId: 'plan-free',
+      plate: { p1: '', p2: 'أ ب ج', p3: '', p4: '1234' },
+    });
+    component.save();
+
+    expect(regSpy.addMembership).toHaveBeenCalledTimes(1);
+    const submitted = regSpy.addMembership.calls.mostRecent().args[0];
+    expect(submitted.files.length).toBe(2);
+    expect(submitted.files[0].name).toContain('p1-front');
+    expect(submitted.files[1].name).toContain('p2-back');
+
+    fixture.destroy();
+    http.verify();
+  });
+
+  it('works when ReadNfc fails, handles Ambir errors, and cancels in-flight scans on logout or mode switch', async () => {
+    const { fixture, component, http, errorSpy, auth } = await setupRegistration({
+      ambirEnabled: true,
+      rejectSignalR: true,
+    });
+    await Promise.resolve();
+
+    // Ambir error shows localized error without crashing.
+    component.startAmbirScan();
+    http
+      .expectOne('https://localhost:53052/api/twain')
+      .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    expect(errorSpy).toHaveBeenCalled();
+    expect(component.ambirScanLoading()).toBeFalse();
+
+    // Switching to edit mode cancels an in-flight scan.
+    component.startAmbirScan();
+    const editCancelledReq = http.expectOne('https://localhost:53052/api/twain');
+    component.editMembership(existingMember);
+    expect(editCancelledReq.cancelled).toBeTrue();
+    expect(component.ambirScanLoading()).toBeFalse();
+
+    // Logout / session change cancels an in-flight scan.
+    component.startAmbirScan();
+    const logoutCancelledReq = http.expectOne('https://localhost:53052/api/twain');
+    auth.clearUserData();
+    expect(logoutCancelledReq.cancelled).toBeTrue();
+    expect(component.ambirScanLoading()).toBeFalse();
+    expect(component.documents().length).toBe(0);
+
+    fixture.destroy();
+    http.verify();
   });
 });

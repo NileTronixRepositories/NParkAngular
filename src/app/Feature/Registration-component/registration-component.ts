@@ -37,7 +37,7 @@ import { createMembershipPurchase } from '../../Services/Membership/membership-p
 import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subscription, map, merge } from 'rxjs';
+import { Subscription, finalize, map, merge } from 'rxjs';
 import { MembershipFinanceService } from '../../Services/Membership/membership-finance.service';
 import {
   MembershipRecoveryService,
@@ -56,6 +56,8 @@ import { ToastServices } from '../../Services/Toster/toast-services';
 import { RegistrationTourService } from '../../Services/registration/registration-tour.service';
 import { SafePipe } from '../../Pipes/safe.pipe';
 import { ScanFileMessage, ScanHubService } from '../../Services/Gate/scan-hub.service';
+import { AmbirScannerError, AmbirScannerService } from '../../Services/Gate/ambir-scanner.service';
+import { ScannerAttachmentService } from '../../Services/Gate/scanner-attachment.service';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { environment } from '../../Shared/environment/environment';
@@ -148,6 +150,23 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
           close: 'إغلاق',
           scanner_ready: 'الماسح جاهز',
           save_to_pc: 'حفظ على الجهاز',
+          start_scan: 'بدء المسح',
+          scanning_document: 'جاري المسح…',
+          ambir_scan_unavailable:
+            'خدمة الماسح الضوئي غير متاحة. تأكد من تشغيل Ambir Web Connect واعتماد شهادة HTTPS وسماح المتصفح بالوصول المحلي.',
+          ambir_scan_busy:
+            'الماسح الضوئي مشغول حالياً أو قيد المسح. يرجى الانتظار والمحاولة مرة أخرى.',
+          ambir_scan_disconnected:
+            'الماسح الضوئي غير متصل أو غير متعرف عليه. تحقق من توصيل الجهاز.',
+          ambir_scan_no_paper: 'لا يوجد مستند في الماسح الضوئي. ضع المستند وحاول مرة أخرى.',
+          ambir_scan_paper_jam:
+            'يوجد انحشار ورق في الماسح الضوئي. أزل الورق العالق وحاول مرة أخرى.',
+          ambir_scan_cancelled: 'تم إلغاء عملية المسح الضوئي.',
+          ambir_scan_timeout: 'انتهت مهلة المسح الضوئي. تحقق من الماسح وحاول مرة أخرى.',
+          ambir_scan_empty: 'لم يرجع الماسح الضوئي أي صور.',
+          ambir_scan_invalid_image: 'أرجع الماسح الضوئي بيانات صورة غير صالحة أو غير مدعومة.',
+          ambir_scan_partial_invalid: 'تعذر معالجة بعض الصفحات الممسوحة وتم تخطيها.',
+          ambir_scan_failed: 'فشل مسح المستند ضوئياً. يرجى المحاولة مرة أخرى.',
 
           // ===== preview overlay =====
           previewCloseAria: 'إغلاق',
@@ -289,6 +308,23 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
           close: 'Close',
           scanner_ready: 'Scanner ready',
           save_to_pc: 'Save to PC',
+          start_scan: 'Start Scan',
+          scanning_document: 'Scanning...',
+          ambir_scan_unavailable:
+            'Document scanner service is unavailable. Make sure Ambir Web Connect is running, the local HTTPS certificate is trusted, and browser local access is allowed.',
+          ambir_scan_busy:
+            'Document scanner is busy or already scanning. Please wait and try again.',
+          ambir_scan_disconnected:
+            'Document scanner is disconnected or not detected. Check the scanner connection.',
+          ambir_scan_no_paper:
+            'No document detected in the scanner feeder. Insert a document and try again.',
+          ambir_scan_paper_jam: 'Paper jam detected in the scanner. Clear the scanner and try again.',
+          ambir_scan_cancelled: 'Document scan was cancelled.',
+          ambir_scan_timeout: 'Document scan timed out. Please check the scanner and try again.',
+          ambir_scan_empty: 'No scanned images were returned by the scanner.',
+          ambir_scan_invalid_image: 'The scanner returned invalid or unsupported image data.',
+          ambir_scan_partial_invalid: 'Some scanned pages could not be processed and were skipped.',
+          ambir_scan_failed: 'Failed to scan document. Please try again.',
 
           // ===== preview overlay =====
           previewCloseAria: 'Close',
@@ -378,6 +414,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   private dict = inject<I18nDict>(I18N_DICT as any);
   private regTour = inject(RegistrationTourService);
   private scanHub = inject(ScanHubService);
+  private ambirScanner = inject(AmbirScannerService);
+  private scannerAttachment = inject(ScannerAttachmentService);
   private sanitizer = inject(DomSanitizer);
   private cdr = inject(ChangeDetectorRef);
   private auth = inject(AuthService);
@@ -385,6 +423,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   private recoverySvc = inject(MembershipRecoveryService);
   private financeSvc = inject(MembershipFinanceService);
   private hubSubscriptions = new Subscription();
+  private ambirScanSub?: Subscription;
+  private activeAuthContextKey = '';
 
   // ===== Permissions =====
   get canCreate(): boolean {
@@ -401,6 +441,13 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   get canViewHistory(): boolean {
     return this.auth.hasPermission('ReadMembershipHistory');
+  }
+
+  get canUseAmbirScanner(): boolean {
+    if (!this.ambirScanner.isEnabled() || !this.auth.isLoggedIn()) {
+      return false;
+    }
+    return this.isEditing() ? this.canEdit : this.canCreate;
   }
 
   // ===== State (list/paging) =====
@@ -436,6 +483,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   schemasError = signal<string | null>(null);
 
   readingCard = signal(false);
+  ambirScanLoading = signal(false);
+  ambirScanError = signal<string | null>(null);
 
   scannedFile = signal<{
     name: string;
@@ -547,13 +596,23 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       }),
     );
 
+    this.activeAuthContextKey = this.currentAuthContextKey();
+    this.hubSubscriptions.add(
+      this.auth.sessionChanged$?.subscribe(() => {
+        this.cancelAmbirScan();
+      }),
+    );
+
     // Initialize scanner hub connection
-    this.scanHub.start().then(() => {
-      const gateId = this.auth.getGateId();
-      if (gateId) {
-        this.scanHub.joinStation(gateId.toString());
-      }
-    });
+    void this.scanHub
+      .start()
+      .then(() => {
+        const gateId = this.auth.getGateId();
+        if (gateId) {
+          void Promise.resolve(this.scanHub.joinStation(gateId.toString())).catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
 
     // Subscribe to scan events
     this.hubSubscriptions.add(
@@ -564,6 +623,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.cancelAmbirScan();
+    this.revokeAllDocumentBlobUrls();
     this.regTour.cancelTour();
     this.hubSubscriptions.unsubscribe();
   }
@@ -652,54 +713,226 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   private handleScannedFile(msg: ScanFileMessage): void {
-    this.toast.success(this.t('scanner_ready') + ': ' + msg.fileName);
+    if (!this.auth.isLoggedIn() || !this.isSameAuthContext(this.activeAuthContextKey)) {
+      return;
+    }
+    const attached = this.attachScannedMessage(msg, true);
+    if (attached) {
+      this.toast.success(this.t('scanner_ready') + ': ' + msg.fileName);
+    }
+  }
 
-    if (this.scannedFile()?.url) {
-      URL.revokeObjectURL(this.scannedFile()!.url);
+  startAmbirScan(): void {
+    if (
+      this.ambirScanLoading() ||
+      this.isCreateFrozen() ||
+      this.saving() ||
+      this.hubSubscriptions.closed ||
+      !this.canUseAmbirScanner
+    ) {
+      return;
+    }
+
+    const contextKey = this.currentScanContextKey();
+    this.ambirScanLoading.set(true);
+    this.ambirScanError.set(null);
+    this.cdr.markForCheck();
+
+    this.ambirScanSub?.unsubscribe();
+    this.ambirScanSub = this.ambirScanner
+      .scan()
+      .pipe(
+        finalize(() => {
+          this.ambirScanLoading.set(false);
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (result) => {
+          if (
+            this.hubSubscriptions.closed ||
+            !this.auth.isLoggedIn() ||
+            !this.isSameScanContext(contextKey)
+          ) {
+            return;
+          }
+
+          let attachedCount = 0;
+          let invalidCount = result.skippedInvalidCount;
+
+          for (const page of result.pages) {
+            const attached = this.attachScannedMessage(
+              {
+                fileName: page.fileName,
+                contentType: page.contentType,
+                bytes: page.base64Data,
+              },
+              false,
+            );
+            if (attached) {
+              attachedCount += 1;
+            } else {
+              invalidCount += 1;
+            }
+          }
+
+          if (attachedCount === 0) {
+            const message = this.t('ambir_scan_invalid_image');
+            this.ambirScanError.set(message);
+            this.toast.error(message);
+            this.cdr.markForCheck();
+            return;
+          }
+
+          this.ambirScanError.set(null);
+          if (invalidCount > 0) {
+            this.toast.warn(this.t('ambir_scan_partial_invalid'));
+          }
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          if (
+            this.hubSubscriptions.closed ||
+            !this.auth.isLoggedIn() ||
+            !this.isSameScanContext(contextKey)
+          ) {
+            return;
+          }
+          const message = this.mapAmbirScannerError(err);
+          this.ambirScanError.set(message);
+          this.toast.error(message);
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  private attachScannedMessage(msg: ScanFileMessage, showToastOnError: boolean): boolean {
+    if (!msg?.fileName?.trim() || !this.hasScanPayloadBytes(msg.bytes)) {
+      if (showToastOnError) this.toast.error(this.t('ambir_scan_invalid_image'));
+      return false;
     }
 
     try {
-      let data: Uint8Array;
-      if (typeof msg.bytes === 'string') {
-        const binaryString = window.atob(msg.bytes);
-        data = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-          data[i] = binaryString.charCodeAt(i);
-        }
-      } else if (msg.bytes instanceof ArrayBuffer) {
-        data = new Uint8Array(msg.bytes);
-      } else {
-        data = new Uint8Array(msg.bytes as any);
+      const attachment = this.scannerAttachment.fromScanMessage(msg);
+      if (!attachment.size) {
+        this.scannerAttachment.revokeUrl(attachment.url);
+        if (showToastOnError) this.toast.error(this.t('ambir_scan_invalid_image'));
+        return false;
       }
 
-      const blob = new Blob([data as any], { type: msg.contentType });
-      const rawUrl = URL.createObjectURL(blob);
-      const safeUrl = this.sanitizer.bypassSecurityTrustResourceUrl(rawUrl);
+      const previousPreviewUrl = this.scannedFile()?.url;
+      if (
+        previousPreviewUrl?.startsWith('blob:') &&
+        !this.documents().some((doc) => doc.dataUrl === previousPreviewUrl)
+      ) {
+        this.scannerAttachment.revokeUrl(previousPreviewUrl);
+      }
 
       this.scannedFile.set({
-        name: msg.fileName,
-        url: rawUrl,
-        safeUrl: safeUrl,
-        type: msg.contentType,
-        bytes: msg.bytes,
+        name: attachment.name,
+        url: attachment.url,
+        safeUrl: attachment.safeUrl,
+        type: attachment.type,
+        bytes: attachment.bytes,
       });
 
-      const scFile = new File([blob], msg.fileName, { type: msg.contentType });
       const doc: DocumentItem = {
-        name: msg.fileName,
-        mime: msg.contentType,
-        size: data.length,
-        dataUrl: rawUrl,
-        isImage: msg.contentType.startsWith('image/'),
-        file: scFile,
+        name: attachment.name,
+        mime: attachment.type,
+        size: attachment.size,
+        dataUrl: attachment.url,
+        isImage: attachment.type.startsWith('image/'),
+        file: attachment.file,
       };
 
       this.documents.set([...this.documents(), doc]);
       this.cdr.markForCheck();
-    } catch (err) {
-      console.error('RegistrationComponent: Error rendering scan', err);
-      this.toast.error('Error rendering scan');
+      return true;
+    } catch {
+      if (showToastOnError) this.toast.error(this.t('ambir_scan_invalid_image'));
+      return false;
     }
+  }
+
+  private hasScanPayloadBytes(bytes: unknown): boolean {
+    if (typeof bytes === 'string') return bytes.trim().length > 0;
+    if (bytes instanceof ArrayBuffer) return bytes.byteLength > 0;
+    if (ArrayBuffer.isView(bytes)) return bytes.byteLength > 0;
+    if (Array.isArray(bytes)) return bytes.length > 0;
+    return false;
+  }
+
+  private mapAmbirScannerError(err: unknown): string {
+    if (err instanceof AmbirScannerError) {
+      switch (err.code) {
+        case 'service_unavailable':
+        case 'invalid_config':
+          return this.t('ambir_scan_unavailable');
+        case 'busy':
+        case 'scan_in_progress':
+          return this.t('ambir_scan_busy');
+        case 'disconnected':
+          return this.t('ambir_scan_disconnected');
+        case 'no_paper':
+          return this.t('ambir_scan_no_paper');
+        case 'paper_jam':
+          return this.t('ambir_scan_paper_jam');
+        case 'cancelled':
+          return this.t('ambir_scan_cancelled');
+        case 'timeout':
+          return this.t('ambir_scan_timeout');
+        case 'empty_response':
+          return this.t('ambir_scan_empty');
+        case 'invalid_image':
+          return this.t('ambir_scan_invalid_image');
+        default:
+          return this.t('ambir_scan_failed');
+      }
+    }
+    return this.t('ambir_scan_failed');
+  }
+
+  private cancelAmbirScan(): void {
+    this.ambirScanSub?.unsubscribe();
+    this.ambirScanSub = undefined;
+    this.ambirScanLoading.set(false);
+    this.ambirScanError.set(null);
+  }
+
+  private currentAuthContextKey(): string {
+    return `${String(this.auth.userId ?? '')}::${String(this.auth.getGateId() ?? '')}`;
+  }
+
+  private isSameAuthContext(expectedKey: string): boolean {
+    return (
+      !this.hubSubscriptions.closed &&
+      (!expectedKey || this.currentAuthContextKey() === expectedKey)
+    );
+  }
+
+  private currentScanContextKey(): string {
+    return `${this.currentAuthContextKey()}::${String(this.editingId() ?? 'create')}`;
+  }
+
+  private isSameScanContext(expectedKey: string): boolean {
+    return !this.hubSubscriptions.closed && this.currentScanContextKey() === expectedKey;
+  }
+
+  private revokeAllDocumentBlobUrls(): void {
+    const urls = new Set<string>();
+    for (const doc of this.documents()) {
+      if (doc.dataUrl?.startsWith('blob:')) {
+        urls.add(doc.dataUrl);
+      }
+    }
+    const previewUrl = this.scannedFile()?.url;
+    if (previewUrl?.startsWith('blob:')) {
+      urls.add(previewUrl);
+    }
+    for (const url of urls) {
+      this.scannerAttachment.revokeUrl(url);
+    }
+    this.scannedFile.set(null);
   }
 
   // ===== i18n helper =====
@@ -891,8 +1124,15 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     if (this.isCreateFrozen()) return;
     const arr = [...this.documents()];
     const doc = arr[index];
+    if (!doc) return;
     if (doc.remoteId) {
       this.removedRemoteIds.set([...this.removedRemoteIds(), doc.remoteId]);
+    }
+    if (doc.dataUrl?.startsWith('blob:')) {
+      this.scannerAttachment.revokeUrl(doc.dataUrl);
+      if (this.scannedFile()?.url === doc.dataUrl) {
+        this.scannedFile.set(null);
+      }
     }
     arr.splice(index, 1);
     this.documents.set(arr);
@@ -1123,6 +1363,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   reset() {
+    this.cancelAmbirScan();
+    this.revokeAllDocumentBlobUrls();
     this.editOutcomeUncertain.set(false);
     this.paymentConfirmed.set(false);
     this.selectedPlanId.set(null);
@@ -1186,6 +1428,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   private populateEditForm(row: ParkingMembershipDto): void {
+    this.cancelAmbirScan();
+    this.revokeAllDocumentBlobUrls();
     this.editingMembership.set(row);
     this.paymentConfirmed.set(false);
     this.removedRemoteIds.set([]);

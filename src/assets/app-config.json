@@ -5,6 +5,6 @@
   "printBaseUrl": "http://localhost:9100/api",
   "qrPrinterName": "RONGTA 80mm Series Printer",
   "receiptPrinterName": "XP-80C",
-  "ambirScannerEnabled": false,
-  "ambirScannerBaseUrl": "https://localhost:53052"
+  "ambirScannerEnabled": true,
+  "ambirScannerBaseUrl": "https://192.168.1.8:53052"
 }
