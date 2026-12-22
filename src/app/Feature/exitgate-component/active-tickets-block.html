@@ -63,7 +63,7 @@
 
   @if (result(); as data) {
     <div class="table-responsive atb-table-wrap">
-      <table class="table table-sm align-middle text-nowrap atb-table">
+      <table class="table table-sm align-middle atb-table">
         <thead>
           <tr>
             @for (
@@ -71,7 +71,6 @@
                 'v2Identity',
                 'v2Vehicle',
                 'v2Entry',
-                'startDate',
                 'v2Validity',
                 'v2Base',
                 'v2PaidSanctions',
@@ -85,23 +84,23 @@
         <tbody>
           @for (row of data.data; track row.ticketId) {
             <tr class="atb-row" [class.atb-row--expanded]="selected === row.ticketId">
-              <td>
-                <button
-                  type="button"
-                  class="atb-ticket-btn"
-                  [attr.aria-expanded]="selected === row.ticketId"
-                  (click)="selected = selected === row.ticketId ? null : row.ticketId"
-                >
-                  <i
-                    class="fa-solid"
-                    [class.fa-chevron-up]="selected === row.ticketId"
-                    [class.fa-chevron-down]="selected !== row.ticketId"
-                    aria-hidden="true"
-                  ></i>
-                  <span class="atb-mono" dir="ltr">{{ row.ticketNumber }}</span>
-                  <span class="atb-details-cue">· {{ 'v2Details' | t }}</span>
-                </button>
-                <div>
+              <td class="atb-cell-identity" [attr.data-label]="'v2Identity' | t">
+                <div class="atb-identity-stack">
+                  <button
+                    type="button"
+                    class="atb-ticket-btn"
+                    [attr.aria-expanded]="selected === row.ticketId"
+                    [attr.title]="'v2Details' | t"
+                    (click)="selected = selected === row.ticketId ? null : row.ticketId"
+                  >
+                    <i
+                      class="fa-solid"
+                      [class.fa-chevron-up]="selected === row.ticketId"
+                      [class.fa-chevron-down]="selected !== row.ticketId"
+                      aria-hidden="true"
+                    ></i>
+                    <span class="atb-mono" dir="ltr">{{ row.ticketNumber }}</span>
+                  </button>
                   <span
                     class="atb-actor-badge"
                     [class.atb-actor-badge--member]="row.isSubscriber"
@@ -117,10 +116,10 @@
                   </span>
                 </div>
               </td>
-              <td>
+              <td [attr.data-label]="'v2Vehicle' | t">
                 <div class="atb-vehicle-cell">
                   <span class="atb-vehicle-line">
-                    <i class="fa-solid fa-car-side" aria-hidden="true"></i>
+                    <i class="fa-solid fa-car-side atb-vehicle-icon" aria-hidden="true"></i>
                     <bdi>{{ row.vehicleNumber || '—' }}</bdi>
                   </span>
                   <span class="atb-vehicle-line atb-vehicle-line--sub atb-mono">
@@ -129,20 +128,35 @@
                   </span>
                 </div>
               </td>
-              <td>
-                <span class="atb-gate-chip atb-mono" dir="ltr">{{ row.entryGateNumber }}</span>
+              <td [attr.data-label]="'v2Entry' | t">
+                <span class="atb-gate-chip atb-mono" dir="ltr">
+                  <i class="fa-solid fa-door-open" aria-hidden="true"></i>
+                  <span>{{ row.entryGateNumber }}</span>
+                </span>
               </td>
-              <td class="atb-mono"><bdi>{{ row.startDate.replace('T', ' ') }}</bdi></td>
-              <td class="atb-mono fw-semibold"><bdi>{{ row.validExitDate }}</bdi></td>
-              <td>
-                @if (row.basePriceCalculated) {
-                  <div class="atb-mono fw-bold">
-                    <bdi>{{ row.basePrice | number: '1.2-2' }}</bdi>
-                  </div>
-                } @else {
-                  <span class="atb-uncalculated">{{ 'v2Unknown' | t }}</span>
-                }
-                <div>
+              <td [attr.data-label]="'v2Validity' | t">
+                <div class="atb-entry-cell">
+                  <span class="atb-valid-date atb-mono">
+                    <bdi>{{ row.validExitDate }}</bdi>
+                  </span>
+                  <span
+                    class="atb-start-date atb-mono"
+                    [attr.title]="row.startDate.replace('T', ' ')"
+                  >
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    <bdi>{{ row.startDate.replace('T', ' ').slice(0, 19) }}</bdi>
+                  </span>
+                </div>
+              </td>
+              <td [attr.data-label]="'v2Base' | t">
+                <div class="atb-base-cell">
+                  @if (row.basePriceCalculated) {
+                    <span class="atb-mono fw-bold">
+                      <bdi>{{ row.basePrice | number: '1.2-2' }}</bdi>
+                    </span>
+                  } @else {
+                    <span class="atb-uncalculated">{{ 'v2Unknown' | t }}</span>
+                  }
                   <span
                     class="atb-pay-pill"
                     [class.atb-pay-pill--paid]="row.basePaymentStatus === 'Paid'"
@@ -155,22 +169,23 @@
                 </div>
               </td>
               <td
-                class="atb-mono"
+                class="atb-mono atb-nowrap"
                 [class.atb-sanction-due]="row.sanctionAmount > row.paidSanctionAmount"
+                [attr.data-label]="'v2PaidSanctions' | t"
               >
                 <bdi>{{ row.paidSanctionAmount | number: '1.2-2' }} / {{ row.sanctionAmount | number: '1.2-2' }}</bdi>
               </td>
             </tr>
             @if (selected === row.ticketId) {
               <tr class="atb-details-row">
-                <td colspan="7" class="text-break">
+                <td colspan="6" class="atb-details-cell">
                   <app-active-ticket-details [ticket]="row" />
                 </td>
               </tr>
             }
           } @empty {
-            <tr>
-              <td colspan="7" class="atb-empty-cell">
+            <tr class="atb-empty-row">
+              <td colspan="6" class="atb-empty-cell">
                 <i class="fa-regular fa-folder-open me-1" aria-hidden="true"></i>
                 {{ 'v2Empty' | t }}
               </td>

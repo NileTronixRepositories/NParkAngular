@@ -77,236 +77,251 @@
       </div>
     </div>
 
-    <div class="mb-2">
-      <div class="gate-quick-strip">
-        <div class="gate-strip-section gate-strip-info">
-          <div class="gate-connection-line">
-            <span class="gate-strip-icon">
-              <i class="fa-solid fa-network-wired"></i>
-            </span>
-            <h6 class="mb-0 fw-bold gate-connection-title">
-              {{ t('gate_info') }}
-            </h6>
-            <span
-              class="spinner-border spinner-border-sm text-secondary"
-              *ngIf="gateConnectionLoading"
-            ></span>
-          </div>
+    <div class="exit-ops-bar mb-2">
+      <div class="gate-quick-strip" role="status">
+        <div class="exit-realtime-badges">
+          <span
+            class="exit-status-chip"
+            [class.exit-status-chip--navy]="gateConnectionInfo.lprAutomationMode === 'Backend'"
+            [class.exit-status-chip--amber]="gateConnectionInfo.lprAutomationMode === 'Frontend'"
+          >
+            <i
+              class="fa-solid"
+              [class.fa-server]="gateConnectionInfo.lprAutomationMode === 'Backend'"
+              [class.fa-desktop]="gateConnectionInfo.lprAutomationMode === 'Frontend'"
+              aria-hidden="true"
+            ></i>
+            <span>{{ t('v2Mode') }}</span>
+            <strong>{{ t('v2' + gateConnectionInfo.lprAutomationMode) }}</strong>
+          </span>
+
+          <span
+            class="exit-status-chip"
+            [class.exit-status-chip--connected]="lprSignalR.state() === 'Connected'"
+            [class.exit-status-chip--warn]="
+              lprSignalR.state() === 'Connecting' || lprSignalR.state() === 'Reconnecting'
+            "
+            [class.exit-status-chip--danger]="lprSignalR.state() === 'Unauthorized'"
+          >
+            <span class="exit-status-dot" aria-hidden="true"></span>
+            <span>LPR</span>
+            <strong>{{ t('v2' + lprSignalR.state()) }}</strong>
+          </span>
+
+          <span
+            class="exit-status-chip"
+            [class.exit-status-chip--connected]="dashboardHub.state() === 'Connected'"
+            [class.exit-status-chip--warn]="
+              dashboardHub.state() === 'Connecting' || dashboardHub.state() === 'Reconnecting'
+            "
+            [class.exit-status-chip--danger]="dashboardHub.state() === 'Unauthorized'"
+          >
+            <span class="exit-status-dot" aria-hidden="true"></span>
+            <span>{{ t('v2Events') }}</span>
+            <strong>{{ t('v2' + dashboardHub.state()) }}</strong>
+          </span>
+
+          <span class="exit-status-chip exit-status-chip--soft" *ngIf="operationalPriceType !== null">
+            <i class="fa-solid fa-tags" aria-hidden="true"></i>
+            <span>{{
+              operationalPriceType === 0 ? t('pricing_mode_enter') : t('pricing_mode_exit')
+            }}</span>
+          </span>
+
+          <details class="gate-hw-popover" *ngIf="gateConnectionInfo as info">
+            <summary class="gate-hw-trigger">
+              <i class="fa-solid fa-network-wired" aria-hidden="true"></i>
+              <span>{{ t('gate_info') }}</span>
+              <span
+                class="spinner-border spinner-border-sm text-secondary"
+                *ngIf="gateConnectionLoading"
+              ></span>
+              <i class="fa-solid fa-chevron-down gate-hw-chevron" aria-hidden="true"></i>
+            </summary>
+
+            <div class="gate-hw-panel">
+              <div class="gate-info-grid">
+                <div class="gate-info-item">
+                  <i class="fa-solid fa-desktop" aria-hidden="true"></i>
+                  <span>{{ t('pc_device') }}</span>
+                  <strong class="mono" dir="ltr">{{ info.pcIp || '--' }}</strong>
+                </div>
+
+                <div class="gate-info-item">
+                  <i class="fa-solid fa-video" aria-hidden="true"></i>
+                  <span>{{ t('lpr_device') }}</span>
+                  <strong class="mono" dir="ltr">{{ info.lprIp || '--' }}</strong>
+                </div>
+
+                <div class="gate-info-item">
+                  <i class="fa-solid fa-microchip" aria-hidden="true"></i>
+                  <span>{{ t('controller_device') }}</span>
+                  <strong class="mono" dir="ltr">{{ info.controlIp || '--' }}</strong>
+                </div>
+
+                <div
+                  class="gate-info-item printer-info-item"
+                  [class.printer-on]="info.hasQrPrinterName"
+                  [class.printer-off]="!info.hasQrPrinterName"
+                >
+                  <i class="fa-solid fa-qrcode" aria-hidden="true"></i>
+                  <span>{{ t('print_qr') }}</span>
+                  <strong class="text-truncate">{{
+                    info.hasQrPrinterName ? info.qrPrinterName || '--' : '--'
+                  }}</strong>
+                </div>
+
+                <div
+                  class="gate-info-item printer-info-item"
+                  [class.printer-on]="info.hasReceiptPrinterName"
+                  [class.printer-off]="!info.hasReceiptPrinterName"
+                >
+                  <i class="fa-solid fa-print" aria-hidden="true"></i>
+                  <span>{{ t('print_receipt') }}</span>
+                  <strong class="text-truncate">{{
+                    info.hasReceiptPrinterName ? info.receiptPrinterName || '--' : '--'
+                  }}</strong>
+                </div>
+              </div>
+            </div>
+          </details>
 
           <div class="gate-error-pill" *ngIf="gateConnectionError">
-            <i class="fa-solid fa-triangle-exclamation"></i>
+            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
             <span>{{ gateConnectionError }}</span>
           </div>
-
-          <div class="gate-info-grid" *ngIf="gateConnectionInfo as info">
-            <div class="gate-info-item">
-              <i class="fa-solid fa-desktop"></i>
-              <span>{{ t('pc_device') }}</span>
-              <strong class="mono">{{ info.pcIp || '--' }}</strong>
-            </div>
-
-            <div class="gate-info-item">
-              <i class="fa-solid fa-video"></i>
-              <span>{{ t('lpr_device') }}</span>
-              <strong class="mono">{{ info.lprIp || '--' }}</strong>
-            </div>
-
-            <div class="gate-info-item">
-              <i class="fa-solid fa-microchip"></i>
-              <span>{{ t('controller_device') }}</span>
-              <strong class="mono">{{ info.controlIp || '--' }}</strong>
-            </div>
-
-            <div class="gate-info-item" *ngIf="operationalPriceType !== null">
-              <i class="fa-solid fa-tags"></i>
-              <span>{{
-                operationalPriceType === 0 ? t('pricing_mode_enter') : t('pricing_mode_exit')
-              }}</span>
-            </div>
-
-            <div
-              class="gate-info-item printer-info-item"
-              [class.printer-on]="info.hasQrPrinterName"
-              [class.printer-off]="!info.hasQrPrinterName"
-            >
-              <i class="fa-solid fa-qrcode"></i>
-              <span>{{ t('print_qr') }}</span>
-              <strong class="text-truncate">{{
-                info.hasQrPrinterName ? info.qrPrinterName || '--' : '--'
-              }}</strong>
-            </div>
-
-            <div
-              class="gate-info-item printer-info-item"
-              [class.printer-on]="info.hasReceiptPrinterName"
-              [class.printer-off]="!info.hasReceiptPrinterName"
-            >
-              <i class="fa-solid fa-print"></i>
-              <span>{{ t('print_receipt') }}</span>
-              <strong class="text-truncate">{{
-                info.hasReceiptPrinterName ? info.receiptPrinterName || '--' : '--'
-              }}</strong>
-            </div>
-          </div>
         </div>
 
-        <div
-          class="gate-manual-open-slot"
-          *ngIf="isExitGateConnectionReady && gateConnectionInfo.enableExitGateMqtt"
-        >
-          <button
-            *ngIf="!confirmingManualOpen"
-            type="button"
-            class="btn btn-np-outline-navy btn-sm d-inline-flex align-items-center gap-2"
-            data-scanner-focus-stop="true"
-            [disabled]="manualOpenLoading || addingExitTicket"
-            (click)="requestManualOpenGate()"
+        @if (observedCapture; as capture) {
+          <div
+            class="exit-capture-banner"
+            [class.exit-capture-banner--denied]="
+              capture.disposition === 'NotEligible' || capture.disposition === 'Rejected'
+            "
           >
-            <span *ngIf="manualOpenLoading" class="spinner-border spinner-border-sm"></span>
-            <i *ngIf="!manualOpenLoading" class="fa-solid fa-door-open"></i>
-            <span>{{ t('manual_open_gate') }}</span>
+            <i class="fa-solid fa-car-side" aria-hidden="true"></i>
+            <strong class="mono"><bdi>{{ capture.vehicleNumber }}</bdi></strong>
+            <span class="exit-capture-sep">·</span>
+            <span>{{ captureMessage }}</span>
+            @if (
+              !isSupervisor &&
+              cashierReady &&
+              capture.disposition === 'NotEligible' &&
+              capture.vehicleNumberKey
+            ) {
+              <button
+                type="button"
+                class="btn btn-np-navy-xs"
+                data-scanner-focus-stop="true"
+                [disabled]="paymentBusy || !!pendingBasePaymentAttempt || !!pendingSanctionRecovery"
+                (click)="loadDeniedCapture(capture)"
+              >
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <span>{{ t('validate') }}</span>
+              </button>
+            }
+          </div>
+        }
+
+        <div class="exit-ops-actions">
+          <button
+            type="button"
+            class="btn btn-np-outline-navy btn-sm d-inline-flex align-items-center gap-1"
+            (click)="resync()"
+          >
+            <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+            <span>{{ t('v2Refresh') }}</span>
           </button>
 
-          <div class="manual-open-confirm-bar" *ngIf="confirmingManualOpen">
-            <i class="fa-solid fa-triangle-exclamation text-warning"></i>
-            <span class="x-small fw-bold text-navy">{{ t('manual_open_confirm') }}</span>
+          <ng-container *ngIf="isExitGateConnectionReady && gateConnectionInfo.enableExitGateMqtt">
             <button
+              *ngIf="!confirmingManualOpen"
               type="button"
-              class="btn btn-np-red-sm btn-sm fw-bold"
+              class="btn btn-np-outline-navy btn-sm d-inline-flex align-items-center gap-1"
               data-scanner-focus-stop="true"
-              [disabled]="manualOpenLoading"
-              (click)="confirmManualOpenGate()"
+              [disabled]="manualOpenLoading || addingExitTicket"
+              (click)="requestManualOpenGate()"
             >
               <span *ngIf="manualOpenLoading" class="spinner-border spinner-border-sm"></span>
-              <span *ngIf="!manualOpenLoading">{{ t('confirm') }}</span>
+              <i *ngIf="!manualOpenLoading" class="fa-solid fa-door-open" aria-hidden="true"></i>
+              <span>{{ t('manual_open_gate') }}</span>
             </button>
-            <button
-              type="button"
-              class="btn btn-outline-secondary btn-sm"
-              data-scanner-focus-stop="true"
-              [disabled]="manualOpenLoading"
-              (click)="cancelManualOpenGate()"
-            >
-              {{ t('cancel') }}
-            </button>
-          </div>
+
+            <div class="manual-open-confirm-bar" *ngIf="confirmingManualOpen">
+              <i class="fa-solid fa-triangle-exclamation manual-open-warn-icon" aria-hidden="true"></i>
+              <span class="x-small fw-bold text-navy">{{ t('manual_open_confirm') }}</span>
+              <button
+                type="button"
+                class="btn btn-np-red-sm btn-sm fw-bold"
+                data-scanner-focus-stop="true"
+                [disabled]="manualOpenLoading"
+                (click)="confirmManualOpenGate()"
+              >
+                <span *ngIf="manualOpenLoading" class="spinner-border spinner-border-sm"></span>
+                <span *ngIf="!manualOpenLoading">{{ t('confirm') }}</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-np-ghost-sm btn-sm"
+                data-scanner-focus-stop="true"
+                [disabled]="manualOpenLoading"
+                (click)="cancelManualOpenGate()"
+              >
+                {{ t('cancel') }}
+              </button>
+            </div>
+          </ng-container>
         </div>
       </div>
     </div>
 
-    <div class="exit-realtime-strip mb-2" role="status">
-      <div class="exit-realtime-badges">
-        <span
-          class="exit-status-chip"
-          [class.exit-status-chip--navy]="gateConnectionInfo.lprAutomationMode === 'Backend'"
-          [class.exit-status-chip--amber]="gateConnectionInfo.lprAutomationMode === 'Frontend'"
-        >
-          <i
-            class="fa-solid"
-            [class.fa-server]="gateConnectionInfo.lprAutomationMode === 'Backend'"
-            [class.fa-desktop]="gateConnectionInfo.lprAutomationMode === 'Frontend'"
-            aria-hidden="true"
-          ></i>
-          <span>{{ t('v2Mode') }}</span>
-          <strong>{{ t('v2' + gateConnectionInfo.lprAutomationMode) }}</strong>
-        </span>
-
-        <span
-          class="exit-status-chip"
-          [class.exit-status-chip--connected]="lprSignalR.state() === 'Connected'"
-          [class.exit-status-chip--warn]="
-            lprSignalR.state() === 'Connecting' || lprSignalR.state() === 'Reconnecting'
-          "
-          [class.exit-status-chip--danger]="lprSignalR.state() === 'Unauthorized'"
-        >
-          <span class="exit-status-dot" aria-hidden="true"></span>
-          <span>LPR</span>
-          <strong>{{ t('v2' + lprSignalR.state()) }}</strong>
-        </span>
-
-        <span
-          class="exit-status-chip"
-          [class.exit-status-chip--connected]="dashboardHub.state() === 'Connected'"
-          [class.exit-status-chip--warn]="
-            dashboardHub.state() === 'Connecting' || dashboardHub.state() === 'Reconnecting'
-          "
-          [class.exit-status-chip--danger]="dashboardHub.state() === 'Unauthorized'"
-        >
-          <span class="exit-status-dot" aria-hidden="true"></span>
-          <span>{{ t('v2Events') }}</span>
-          <strong>{{ t('v2' + dashboardHub.state()) }}</strong>
-        </span>
-      </div>
-
-      @if (observedCapture; as capture) {
-        <div
-          class="exit-capture-banner"
-          [class.exit-capture-banner--denied]="
-            capture.disposition === 'NotEligible' || capture.disposition === 'Rejected'
-          "
-        >
-          <i class="fa-solid fa-car-side" aria-hidden="true"></i>
-          <strong class="mono"><bdi>{{ capture.vehicleNumber }}</bdi></strong>
-          <span class="exit-capture-sep">·</span>
-          <span>{{ captureMessage }}</span>
-          @if (
-            !isSupervisor &&
-            cashierReady &&
-            capture.disposition === 'NotEligible' &&
-            capture.vehicleNumberKey
-          ) {
-            <button
-              type="button"
-              class="btn btn-np-navy-xs"
-              data-scanner-focus-stop="true"
-              [disabled]="paymentBusy || !!pendingBasePaymentAttempt || !!pendingSanctionRecovery"
-              (click)="loadDeniedCapture(capture)"
-            >
-              <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-              <span>{{ t('validate') }}</span>
-            </button>
-          }
-        </div>
-      }
-
-      <button
-        type="button"
-        class="btn btn-np-outline-navy btn-sm exit-resync-btn d-inline-flex align-items-center gap-1"
-        (click)="resync()"
-      >
-        <i class="fa-solid fa-rotate" aria-hidden="true"></i>
-        <span>{{ t('v2Refresh') }}</span>
-      </button>
-    </div>
-
-    <!-- Supervisor Non-Execution Reconciliation Panel (TimedOut / Unknown Gate Operations) -->
-    <div
-      class="card border-warning bg-warning-subtle bg-opacity-25 mb-2 p-2 p-sm-3"
+    <!-- Supervisor Non-Execution Reconciliation Panel (Collapsed Alert Ribbon by Default) -->
+    <details
+      class="supervisor-reconcile-card mb-2"
       *ngIf="isSupervisor && reconcilableGateOperations.length > 0"
     >
-      <div class="d-flex align-items-center gap-2 fw-bold x-small text-warning-emphasis mb-2">
-        <i class="fa-solid fa-shield-halved"></i>
-        <span>{{ t('unresolved_gate_ops_title') }}</span>
-        <span class="badge bg-warning text-dark mono">{{ reconcilableGateOperations.length }}</span>
-      </div>
-      <div class="d-flex flex-column gap-2">
+      <summary class="supervisor-reconcile__header">
+        <span class="supervisor-reconcile__title-group">
+          <span class="supervisor-reconcile__icon" aria-hidden="true">
+            <i class="fa-solid fa-shield-halved"></i>
+          </span>
+          <span class="supervisor-reconcile__title">{{ t('unresolved_gate_ops_title') }}</span>
+          <span class="supervisor-reconcile__count mono" dir="ltr">
+            {{ reconcilableGateOperations.length }}
+          </span>
+        </span>
+        <i
+          class="fa-solid fa-chevron-down supervisor-reconcile__chevron"
+          aria-hidden="true"
+        ></i>
+      </summary>
+
+      <div class="supervisor-reconcile__list">
         <div
-          class="p-2 bg-white rounded-3 border d-flex flex-column flex-md-row align-items-stretch align-items-md-center gap-2"
+          class="supervisor-reconcile__row"
           *ngFor="let op of reconcilableGateOperations"
         >
-          <div class="d-flex flex-column min-w-0 flex-grow-1">
-            <div class="d-flex align-items-center gap-2 x-small">
-              <span class="badge bg-danger-subtle text-danger border mono">{{ op.status }}</span>
-              <span class="mono fw-bold text-truncate" dir="ltr">{{ op.operationId }}</span>
+          <div class="supervisor-reconcile__info">
+            <div class="supervisor-reconcile__meta">
+              <span class="supervisor-reconcile__status mono">
+                <i class="fa-solid fa-clock" aria-hidden="true"></i>
+                <span>{{ op.status }}</span>
+              </span>
+              <span
+                class="supervisor-reconcile__op-id mono"
+                dir="ltr"
+                [attr.title]="op.operationId"
+              >{{ op.operationId }}</span>
             </div>
-            <div class="x-small text-muted" *ngIf="op.reasonMessage || op.reasonCode">
+            <div class="supervisor-reconcile__reason" *ngIf="op.reasonMessage || op.reasonCode">
               {{ op.reasonMessage || op.reasonCode }}
             </div>
           </div>
-          <div class="d-flex align-items-center gap-1 flex-grow-1">
+
+          <div class="supervisor-reconcile__controls">
             <input
               type="text"
-              class="form-control form-control-sm"
+              class="supervisor-reconcile__input"
               maxlength="500"
               [(ngModel)]="supervisorReconcileEvidence[op.operationId]"
               [attr.aria-label]="t('reconcile_evidence_placeholder')"
@@ -315,19 +330,20 @@
             />
             <button
               type="button"
-              class="btn btn-outline-danger btn-sm flex-shrink-0"
+              class="supervisor-reconcile__btn"
               [disabled]="
                 reconcilingOperation || !(supervisorReconcileEvidence[op.operationId] || '').trim()
               "
               (click)="onSupervisorReconcileOperation(op.operationId)"
             >
               <span *ngIf="reconcilingOperation" class="spinner-border spinner-border-sm"></span>
+              <i *ngIf="!reconcilingOperation" class="fa-solid fa-check" aria-hidden="true"></i>
               <span *ngIf="!reconcilingOperation">{{ t('confirm') }}</span>
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </details>
 
     <!-- Responsive workspace grid -->
     @if (!isSupervisor) {
@@ -415,7 +431,7 @@
         </div>
       </div>
     }
-    <div class="d-grid gap-2">
+    <div class="exit-main-stack" [class.exit-supervisor-grid]="isSupervisor && canFinance">
       @if (canFinance) {
         <app-exit-gate-balance
           [gateId]="gateConnectionInfo.gateId"

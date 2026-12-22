@@ -5,8 +5,9 @@
 
 .gate-devices-card {
   height: 100%;
-  border: 1px solid #d7dce3;
-  box-shadow: none;
+  border: 1px solid var(--np-border, #e3e9f1);
+  border-radius: var(--np-radius, 12px);
+  box-shadow: var(--np-shadow, 0 1px 4px rgba(16, 36, 59, 0.05));
 }
 
 :host .device-row {
@@ -40,7 +41,7 @@
 }
 
 .header-vehicle-label {
-  color: #2563eb;
+  color: #2b4c7e;
   font-size: 9px;
   font-weight: 700;
 }
@@ -456,8 +457,8 @@
 
 :host .gate-devices-card > .card-header {
   min-height: 44px;
-  background: #f8fafc !important;
-  border-bottom: 1px solid #e2e8f0 !important;
+  background: #f7f9fc !important;
+  border-bottom: 1px solid #eef2f7 !important;
   padding: 0.5rem 0.75rem !important;
   display: flex;
   align-items: center;
@@ -474,8 +475,8 @@
 :host .card-header-icon {
   width: 26px;
   height: 26px;
-  background: #e0f2fe !important;
-  color: #0284c7 !important;
+  background: #eaf0f6 !important;
+  color: #10243b !important;
   border-radius: 7px;
 }
 

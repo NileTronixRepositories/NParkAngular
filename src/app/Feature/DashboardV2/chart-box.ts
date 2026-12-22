@@ -897,7 +897,11 @@ export class ChartBox {
 
     const showHorizontalLabels = isHorizontal && !stacked && datasets.length === 1;
     const showVerticalLabels =
-      !isHorizontal && chartType === 'bar' && !stacked && datasets.length === 1 && labels.length <= 10;
+      !isHorizontal &&
+      chartType === 'bar' &&
+      !stacked &&
+      datasets.length === 1 &&
+      labels.length <= 10;
 
     const valueLabelsPlugin: Plugin | null =
       showHorizontalLabels || showVerticalLabels
