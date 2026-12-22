@@ -169,6 +169,32 @@ export const routes: Routes = [
             './Feature/supervisor-membership-collection/supervisor-membership-collection'
           ).then((m) => m.SupervisorMembershipCollectionComponent),
       },
+      {
+        path: 'supervisor/gate-membership-collection',
+        canActivate: [authGuard],
+        data: {
+          roles: ['Supervisor'],
+          permissions: ['SettleMemberships'],
+          sessionScope: 'gate',
+        },
+        loadComponent: () =>
+          import(
+            './Feature/supervisor-membership-collection/supervisor-membership-collection'
+          ).then((m) => m.SupervisorMembershipCollectionComponent),
+      },
+      {
+        path: 'supervisor/reports',
+        canActivate: [authGuard],
+        data: {
+          roles: ['Supervisor'],
+          permissions: ['CollectTickets'],
+          sessionScope: 'gate',
+        },
+        loadComponent: () =>
+          import('./Feature/supervisor-reports/supervisor-reports').then(
+            (m) => m.SupervisorReportsPageComponent,
+          ),
+      },
 
       // Finance V2: Gate-scoped Supervisor Parking Settlement & Collection Center
       {

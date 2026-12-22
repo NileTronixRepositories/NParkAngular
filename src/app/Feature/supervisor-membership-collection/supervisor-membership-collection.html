@@ -10,7 +10,10 @@
       class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-2"
     >
       <div class="d-flex align-items-center gap-2 gap-sm-3 min-w-0">
-        <div class="header-icon-wrapper d-flex align-items-center justify-content-center" aria-hidden="true">
+        <div
+          class="header-icon-wrapper d-flex align-items-center justify-content-center"
+          aria-hidden="true"
+        >
           <i class="fa-solid fa-hand-holding-dollar header-icon"></i>
         </div>
         <div class="min-w-0">
@@ -19,11 +22,49 @@
         </div>
       </div>
 
-      <div class="d-flex align-items-center gap-2 header-actions-wrap">
-        <a
-          routerLink="/supervisor/workspace-selection"
-          class="btn btn-workspace-pill"
+      <div class="d-flex flex-wrap align-items-center gap-2 header-actions-wrap">
+        <span
+          class="scope-badge-pill"
+          [class.scope-badge-pill--gate]="hasGateScope"
+          [class.scope-badge-pill--office]="!hasGateScope"
         >
+          <i
+            class="fa-solid"
+            [ngClass]="hasGateScope ? 'fa-door-open' : 'fa-building-columns'"
+            aria-hidden="true"
+          ></i>
+          <span>
+            {{ (hasGateScope ? 'scopeGateBadge' : 'scopeOfficeBadge') | t }}
+            @if (hasGateScope && activeGateNumber !== null) {
+              (#{{ activeGateNumber }})
+            }
+          </span>
+        </span>
+        @if (activeGateRoute; as gateRoute) {
+          <a [routerLink]="gateRoute" class="btn btn-workspace-pill">
+            <i class="fa-solid fa-door-open" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'شاشة البوابة' : 'Gate Screen' }}</span>
+          </a>
+        }
+        @if (canAccessParkingSettlement) {
+          <a routerLink="/finance/settlement" class="btn btn-workspace-pill">
+            <i class="fa-solid fa-coins" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'مركز التسوية' : 'Settlement Center' }}</span>
+          </a>
+        }
+        @if (canAccessSupervisorReports) {
+          <a routerLink="/supervisor/reports" class="btn btn-workspace-pill">
+            <i class="fa-solid fa-chart-pie" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'التقارير' : 'Reports' }}</span>
+          </a>
+        }
+        @if (hasGateScope) {
+          <a routerLink="/gate-selection" class="btn btn-workspace-pill">
+            <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'تبديل البوابة' : 'Switch Gate' }}</span>
+          </a>
+        }
+        <a routerLink="/supervisor/workspace-selection" class="btn btn-workspace-pill">
           <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
           <span>{{ 'backToWorkspaces' | t }}</span>
         </a>
@@ -122,17 +163,128 @@
 
   <!-- ==================== TAB 1: UNSETTLED TRANSACTIONS ==================== -->
   @if (activeTab() === 'unsettled') {
-    <!-- NPark Unified KPI Strip (FE-03 Authoritative Totals) -->
-    <section class="kpi-strip mb-3" aria-label="Unsettled Revenue Summary">
-      <!-- 1. Total Unsettled Revenue (Server Authoritative) -->
+    <!-- NPark Unified KPI Strip (Section 17: 5 Authoritative Totals + Selected Batch) -->
+    <section class="kpi-strip kpi-strip--membership mb-3" aria-label="Membership Revenue Summary">
+      <!-- 1. New Membership Revenue -->
       <article class="kpi-cell">
         <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'totalUnsettledRevenue' | t }}</span>
+          <span class="kpi-cell__label">{{ 'newMembershipRevenue' | t }}</span>
+          <span class="kpi-icon kpi-icon--blue" aria-hidden="true">
+            <i class="fa-solid fa-user-plus"></i>
+          </span>
+        </div>
+        <div class="kpi-cell__value-row kpi-cell__value-row--split">
+          <strong class="kpi-cell__value" [class.kpi-cell__value--muted]="!!unsettledLoadError()">
+            @if (unsettledLoadError()) {
+              {{ 'unavailableTotal' | t }}
+            } @else if (unsettledTotals(); as tot) {
+              <span class="num-isolate" dir="ltr">{{
+                formatAmount(tot.newMembershipRevenue)
+              }}</span>
+            } @else {
+              —
+            }
+          </strong>
+          @if (!unsettledLoadError() && unsettledTotals(); as tot) {
+            <span class="batch-quota-pill mono" dir="ltr">{{
+              tot.newMembershipTransactionsCount
+            }}</span>
+          }
+        </div>
+      </article>
+
+      <!-- 2. Membership Renewal Revenue -->
+      <article class="kpi-cell">
+        <div class="kpi-cell__head">
+          <span class="kpi-cell__label">{{ 'renewalRevenue' | t }}</span>
+          <span class="kpi-icon kpi-icon--blue" aria-hidden="true">
+            <i class="fa-solid fa-arrows-rotate"></i>
+          </span>
+        </div>
+        <div class="kpi-cell__value-row kpi-cell__value-row--split">
+          <strong class="kpi-cell__value" [class.kpi-cell__value--muted]="!!unsettledLoadError()">
+            @if (unsettledLoadError()) {
+              {{ 'unavailableTotal' | t }}
+            } @else if (unsettledTotals(); as tot) {
+              <span class="num-isolate" dir="ltr">{{
+                formatAmount(tot.membershipRenewalRevenue)
+              }}</span>
+            } @else {
+              —
+            }
+          </strong>
+          @if (!unsettledLoadError() && unsettledTotals(); as tot) {
+            <span class="batch-quota-pill mono" dir="ltr">{{ tot.renewalTransactionsCount }}</span>
+          }
+        </div>
+      </article>
+
+      <!-- 3. Total Membership Revenue -->
+      <article class="kpi-cell">
+        <div class="kpi-cell__head">
+          <span class="kpi-cell__label">{{ 'totalMembershipRevenue' | t }}</span>
           <span class="kpi-icon kpi-icon--navy" aria-hidden="true">
-            <i class="fa-solid fa-vault"></i>
+            <i class="fa-solid fa-coins"></i>
           </span>
         </div>
         <div class="kpi-cell__value-row">
+          <strong
+            class="kpi-cell__value kpi-cell__value--navy"
+            [class.kpi-cell__value--muted]="!!unsettledLoadError()"
+          >
+            @if (unsettledLoadError()) {
+              {{ 'unavailableTotal' | t }}
+            } @else if (unsettledTotals(); as tot) {
+              <span class="num-isolate" dir="ltr">{{
+                formatAmount(tot.totalMembershipRevenue)
+              }}</span>
+            } @else {
+              —
+            }
+          </strong>
+        </div>
+      </article>
+
+      <!-- 4. Settled Membership Revenue -->
+      <article class="kpi-cell">
+        <div class="kpi-cell__head">
+          <span class="kpi-cell__label">{{ 'settledMembershipRevenue' | t }}</span>
+          <span class="kpi-icon kpi-icon--green" aria-hidden="true">
+            <i class="fa-solid fa-circle-check"></i>
+          </span>
+        </div>
+        <div class="kpi-cell__value-row kpi-cell__value-row--split">
+          <strong
+            class="kpi-cell__value kpi-cell__value--emerald"
+            [class.kpi-cell__value--muted]="!!unsettledLoadError()"
+          >
+            @if (unsettledLoadError()) {
+              {{ 'unavailableTotal' | t }}
+            } @else if (unsettledTotals(); as tot) {
+              <span class="num-isolate" dir="ltr">{{
+                formatAmount(tot.settledMembershipRevenue)
+              }}</span>
+            } @else {
+              —
+            }
+          </strong>
+          @if (!unsettledLoadError() && unsettledTotals(); as tot) {
+            <span class="batch-quota-pill mono" dir="ltr">{{
+              tot.settledMembershipTransactionsCount
+            }}</span>
+          }
+        </div>
+      </article>
+
+      <!-- 5. Unsettled Membership Revenue (Server Authoritative) -->
+      <article class="kpi-cell">
+        <div class="kpi-cell__head">
+          <span class="kpi-cell__label">{{ 'totalUnsettledRevenue' | t }}</span>
+          <span class="kpi-icon kpi-icon--amber" aria-hidden="true">
+            <i class="fa-solid fa-vault"></i>
+          </span>
+        </div>
+        <div class="kpi-cell__value-row kpi-cell__value-row--split">
           <strong
             class="kpi-cell__value kpi-cell__value--navy"
             [class.kpi-cell__value--muted]="!!unsettledLoadError()"
@@ -147,48 +299,13 @@
               —
             }
           </strong>
+          @if (!unsettledLoadError() && unsettledTotalItems() !== null) {
+            <span class="batch-quota-pill mono" dir="ltr">{{ unsettledTotalItems() }}</span>
+          }
         </div>
       </article>
 
-      <!-- 2. Unsettled Transactions Count (Server totalItems) -->
-      <article class="kpi-cell">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'totalUnsettledCount' | t }}</span>
-          <span class="kpi-icon kpi-icon--amber" aria-hidden="true">
-            <i class="fa-solid fa-layer-group"></i>
-          </span>
-        </div>
-        <div class="kpi-cell__value-row">
-          <strong class="kpi-cell__value">
-            <span class="num-isolate" dir="ltr">
-              {{ unsettledLoadError() ? '—' : (unsettledTotalItems() ?? '—') }}
-            </span>
-          </strong>
-        </div>
-      </article>
-
-      <!-- 3. Visible Page Subtotal (Client Page Sum) -->
-      <article class="kpi-cell">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'visibleUnsettledRevenue' | t }}</span>
-          <span class="kpi-icon kpi-icon--blue" aria-hidden="true">
-            <i class="fa-solid fa-file-invoice-dollar"></i>
-          </span>
-        </div>
-        <div class="kpi-cell__value-row">
-          <strong class="kpi-cell__value">
-            @if (unsettledLoadError()) {
-              —
-            } @else {
-              <span class="num-isolate" dir="ltr">
-                {{ formatAmount(visiblePageUnsettledTotal()) }}
-              </span>
-            }
-          </strong>
-        </div>
-      </article>
-
-      <!-- 4. Selected Batch Subtotal (Client Preview) -->
+      <!-- 6. Selected Batch Subtotal (Client Preview) -->
       <article class="kpi-cell" [class.kpi-cell--active-batch]="selectedCount() > 0">
         <div class="kpi-cell__head">
           <span class="kpi-cell__label text-truncate">
@@ -198,7 +315,7 @@
             }
           </span>
           <span class="kpi-icon kpi-icon--green" aria-hidden="true">
-            <i class="fa-solid fa-circle-check"></i>
+            <i class="fa-solid fa-list-check"></i>
           </span>
         </div>
         <div class="kpi-cell__value-row kpi-cell__value-row--split">
@@ -273,6 +390,20 @@
           </div>
 
           <div>
+            <label class="form-label field-label mb-1" for="unsettledMemIdFilter">
+              {{ 'membershipIdFilter' | t }}
+            </label>
+            <input
+              id="unsettledMemIdFilter"
+              type="text"
+              class="form-control sc-input mono"
+              dir="ltr"
+              [placeholder]="'membershipIdPlaceholder' | t"
+              [(ngModel)]="filterMembershipId"
+            />
+          </div>
+
+          <div>
             <label class="form-label field-label mb-1" for="unsettledFromFilter">
               {{ 'fromDate' | t }}
             </label>
@@ -306,7 +437,11 @@
               (click)="applyUnsettledFilters()"
             >
               @if (unsettledLoading()) {
-                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                <span
+                  class="spinner-border spinner-border-sm"
+                  role="status"
+                  aria-hidden="true"
+                ></span>
               } @else {
                 <i class="fa-solid fa-filter" aria-hidden="true"></i>
               }
@@ -368,7 +503,11 @@
             (click)="requestPreview()"
           >
             @if (previewLoading()) {
-              <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+              <span
+                class="spinner-border spinner-border-sm"
+                role="status"
+                aria-hidden="true"
+              ></span>
             } @else {
               <i class="fa-solid fa-calculator" aria-hidden="true"></i>
             }
@@ -502,9 +641,7 @@
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                   <span
                     class="sc-pill"
-                    [ngClass]="
-                      row.transactionType === 2 ? 'sc-pill--indigo' : 'sc-pill--emerald'
-                    "
+                    [ngClass]="row.transactionType === 2 ? 'sc-pill--indigo' : 'sc-pill--emerald'"
                   >
                     {{ operationLabel(row.transactionType) }}
                   </span>
@@ -532,7 +669,9 @@
       </div>
 
       <!-- Pagination Footer (Matches NPark Pager) -->
-      <div class="card-footer sc-card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div
+        class="card-footer sc-card-footer d-flex flex-wrap align-items-center justify-content-between gap-2"
+      >
         <div class="x-small text-muted fw-semibold">
           {{ 'total' | t }}: <b class="text-dark mono">{{ unsettledTotalItems() ?? 0 }}</b> —
           {{ 'page' | t }} <b class="text-dark mono">{{ unsettledPage() }}</b> {{ 'of' | t }}
@@ -689,6 +828,19 @@
             </select>
           </div>
 
+          <div class="d-flex align-items-center pb-1">
+            <label
+              class="d-inline-flex align-items-center gap-2 cursor-pointer mb-0 small fw-semibold text-dark"
+            >
+              <input
+                type="checkbox"
+                class="form-check-input sc-checkbox mt-0"
+                [(ngModel)]="historyOnlyMine"
+              />
+              <span>{{ 'mySettlementsOnly' | t }}</span>
+            </label>
+          </div>
+
           <div class="filter-action-btns">
             <button
               type="button"
@@ -697,7 +849,11 @@
               (click)="applyHistoryFilters()"
             >
               @if (historyLoading()) {
-                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                <span
+                  class="spinner-border spinner-border-sm"
+                  role="status"
+                  aria-hidden="true"
+                ></span>
               } @else {
                 <i class="fa-solid fa-filter" aria-hidden="true"></i>
               }
@@ -726,7 +882,9 @@
             <i class="fa-solid fa-receipt"></i>
           </span>
           <h6 class="mb-0 fw-bold">{{ 'historyListTitle' | t }}</h6>
-          <span class="count-pill count-pill--indigo mono" dir="ltr">{{ historyTotalItems() }}</span>
+          <span class="count-pill count-pill--indigo mono" dir="ltr">{{
+            historyTotalItems()
+          }}</span>
         </div>
       </div>
 
@@ -833,7 +991,9 @@
         }
       </div>
 
-      <div class="card-footer sc-card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div
+        class="card-footer sc-card-footer d-flex flex-wrap align-items-center justify-content-between gap-2"
+      >
         <div class="x-small text-muted fw-semibold">
           {{ 'total' | t }}: <b class="text-dark mono">{{ historyTotalItems() }}</b> —
           {{ 'page' | t }} <b class="text-dark mono">{{ historyPage() }}</b> {{ 'of' | t }}
@@ -912,14 +1072,14 @@
           <div>
             <span
               class="sc-pill"
-              [ngClass]="preview.eligible ? 'sc-pill--emerald' : 'sc-pill--danger'"
+              [ngClass]="isPreviewEffectivelyEligible() ? 'sc-pill--emerald' : 'sc-pill--danger'"
             >
-              {{ (preview.eligible ? 'eligibleYes' : 'eligibleNo') | t }}
+              {{ (isPreviewEffectivelyEligible() ? 'eligibleYes' : 'eligibleNo') | t }}
             </span>
           </div>
         </div>
 
-        @if (!preview.eligible) {
+        @if (!isPreviewEffectivelyEligible()) {
           <div class="alert alert-danger small mb-3" role="alert">
             <div class="fw-bold mb-1">
               <i class="fa-solid fa-ban me-1"></i>{{ 'ineligibleWarning' | t }}
@@ -968,7 +1128,7 @@
           </table>
         </div>
 
-        @if (preview.eligible) {
+        @if (isPreviewEffectivelyEligible()) {
           <label
             class="confirm-checkbox-box"
             [class.confirm-checkbox-box--checked]="supervisorConfirmed()"
@@ -1038,6 +1198,10 @@
             <strong class="mono x-small" dir="ltr">{{ receipt.settlementId }}</strong>
           </div>
           <div>
+            <span>{{ 'colRequestId' | t }}</span>
+            <strong class="mono x-small" dir="ltr">{{ receipt.requestId }}</strong>
+          </div>
+          <div>
             <span>{{ 'colSupervisor' | t }}</span>
             <strong>{{ receipt.supervisorName }}</strong>
           </div>
@@ -1087,7 +1251,9 @@
           </span>
           <div class="min-w-0">
             <h5 class="mb-0 fw-bold">{{ 'detailsTitle' | t }}</h5>
-            <div class="x-small mono text-muted" dir="ltr">{{ record.settlementId }}</div>
+            <div class="x-small mono text-muted" dir="ltr">
+              {{ record.settlementId }} · {{ 'colRequestId' | t }}: {{ record.requestId }}
+            </div>
           </div>
         </div>
         <button type="button" class="sc-close-btn" (click)="closeDetails()">

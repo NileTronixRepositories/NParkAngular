@@ -17,12 +17,25 @@ export class GateOperationService {
   private readonly base = `${environment.baseUrl}/Gate`;
 
   openGate(request: OpenGateRequest): Observable<HttpResponse<GateOperationResponse>> {
+    const controllerId = String(request?.controllerId ?? '').trim();
+    const numericControllerId = Number(controllerId);
+    if (
+      !/^\d+$/.test(controllerId) ||
+      !Number.isInteger(numericControllerId) ||
+      numericControllerId < 1 ||
+      numericControllerId > 65535
+    ) {
+      return throwError(
+        () => new Error('ControllerId must be a numeric string between 1 and 65535.'),
+      );
+    }
+
     const body: Record<string, unknown> = {
-      controllerId: String(request.controllerId).trim(),
+      controllerId,
       operationType: request.operationType,
       requestId: request.requestId?.trim() || generateGateRequestId(),
     };
-    if (request.ticketId) {
+    if (request.operationType !== 'Manual' && request.ticketId) {
       body['ticketId'] = request.ticketId;
     }
 
@@ -95,7 +108,18 @@ export class GateOperationService {
         `${this.base}/operations/${encodeURIComponent(operationId)}/reconcile-non-execution`,
         { evidence: trimmed },
       )
-      .pipe(map((res) => normalizeGateOperationResponse(res)));
+      .pipe(
+        map((res) =>
+          res && typeof res === 'object'
+            ? normalizeGateOperationResponse(res)
+            : normalizeGateOperationResponse({
+                operationId,
+                status: 'Unknown',
+                operationType: 'Manual',
+                completionMode: 'Hardware',
+              }),
+        ),
+      );
   }
 
   private normalizeHttpResponse(

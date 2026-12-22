@@ -1,0 +1,535 @@
+<section class="sgo-panel mb-2" [attr.dir]="dir()" [class.sgo-rtl]="isRTL()">
+  <!-- Compact Toolbar Header -->
+  <header class="sgo-header">
+    <div class="sgo-title-group">
+      <span class="sgo-icon" aria-hidden="true">
+        <i class="fa-solid fa-microchip"></i>
+      </span>
+      <h2 class="sgo-title">{{ 'title' | t }}</h2>
+      <span class="sgo-pill sgo-pill--neutral mono" dir="ltr">{{ operations().length }}</span>
+      @if (reconcilableCount() > 0) {
+        <span class="sgo-pill sgo-pill--amber">
+          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+          <span>{{ 'reconcilableCountLabel' | t }}: {{ reconcilableCount() }}</span>
+        </span>
+      }
+    </div>
+
+    <div class="sgo-actions">
+      @if (canManualOpen && validControllerId()) {
+        <button
+          type="button"
+          class="sgo-btn sgo-btn--navy"
+          [disabled]="isManualOpenBlocked()"
+          (click)="openManualConfirmDialog()"
+        >
+          @if (manualOpenSubmitting()) {
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          } @else {
+            <i class="fa-solid fa-door-open" aria-hidden="true"></i>
+          }
+          <span>{{ 'manualOpenBtn' | t }}</span>
+        </button>
+      }
+
+      <button
+        type="button"
+        class="sgo-btn sgo-btn--outline"
+        [disabled]="loading()"
+        (click)="loadOperations()"
+      >
+        <i class="fa-solid fa-rotate" [class.fa-spin]="loading()" aria-hidden="true"></i>
+        <span>{{ 'refresh' | t }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="sgo-btn sgo-btn--soft"
+        [attr.aria-expanded]="expanded()"
+        (click)="toggleExpanded()"
+      >
+        <span>{{ (expanded() ? 'hideOperations' : 'showOperations') | t }}</span>
+        <i
+          class="fa-solid"
+          [class.fa-chevron-up]="expanded()"
+          [class.fa-chevron-down]="!expanded()"
+          aria-hidden="true"
+        ></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Active Manual Open Status / Lost Response Banner -->
+  @if (pendingManualRequestId(); as reqId) {
+    <div class="sgo-status-strip sgo-status-strip--amber" role="alert">
+      <div class="sgo-status-strip__copy">
+        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+        <span>{{ 'manualLostResponseNotice' | t }}</span>
+        <span class="mono sgo-ref" dir="ltr">{{ shortId(reqId) }}</span>
+      </div>
+      <button
+        type="button"
+        class="sgo-btn sgo-btn--outline"
+        [disabled]="checkingManualStatus()"
+        (click)="checkManualRequestStatus(reqId)"
+      >
+        @if (checkingManualStatus()) {
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        } @else {
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        }
+        <span>{{ 'checkManualStatusBtn' | t }}</span>
+      </button>
+    </div>
+  } @else if (activeManualOp(); as manual) {
+    <div
+      class="sgo-status-strip"
+      [class.sgo-status-strip--emerald]="manual.status === 'Completed'"
+      [class.sgo-status-strip--crimson]="manual.status === 'Failed'"
+      [class.sgo-status-strip--amber]="manual.status === 'TimedOut' || manual.status === 'Unknown'"
+      [class.sgo-status-strip--info]="
+        manual.status === 'Pending' ||
+        manual.status === 'Published' ||
+        manual.status === 'Acknowledged'
+      "
+      role="status"
+    >
+      <div class="sgo-status-strip__copy">
+        @if (
+          manual.status === 'Pending' ||
+          manual.status === 'Published' ||
+          manual.status === 'Acknowledged'
+        ) {
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        } @else if (manual.status === 'Completed') {
+          <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+        } @else {
+          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+        }
+        <strong>{{ statusLabel(manual.status) }}</strong>
+        <span class="mono sgo-ref" dir="ltr" [title]="manual.operationId">{{
+          shortId(manual.operationId)
+        }}</span>
+        @if (manual.reasonMessage) {
+          <span>· {{ manual.reasonMessage }}</span>
+        }
+      </div>
+      <div class="d-inline-flex align-items-center gap-1">
+        @if (canReconcileOperation(manual)) {
+          <button type="button" class="sgo-btn sgo-btn--soft" (click)="openReconcileModal(manual)">
+            <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+            <span>{{ 'reconcileBtn' | t }}</span>
+          </button>
+        }
+        <button
+          type="button"
+          class="sgo-btn sgo-btn--outline"
+          (click)="openDetails(manual.operationId)"
+        >
+          <span>{{ 'detailsBtn' | t }}</span>
+        </button>
+      </div>
+    </div>
+  } @else if (manualOpenError(); as mErr) {
+    <div class="sgo-status-strip sgo-status-strip--crimson" role="alert">
+      <div class="sgo-status-strip__copy">
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+        <span>{{ mErr }}</span>
+      </div>
+    </div>
+  }
+
+  <!-- Collapsible Operations History -->
+  @if (expanded()) {
+    <div class="sgo-body">
+      <div class="sgo-filter-bar">
+        <select
+          class="form-select form-select-sm sgo-select"
+          [ngModel]="statusFilter()"
+          (ngModelChange)="onStatusFilterChange($event)"
+          [attr.aria-label]="'colStatus' | t"
+        >
+          <option value="">{{ 'allStatuses' | t }}</option>
+          <option value="Pending">{{ 'statusPending' | t }}</option>
+          <option value="Published">{{ 'statusPublished' | t }}</option>
+          <option value="Acknowledged">{{ 'statusAcknowledged' | t }}</option>
+          <option value="Completed">{{ 'statusCompleted' | t }}</option>
+          <option value="Failed">{{ 'statusFailed' | t }}</option>
+          <option value="TimedOut">{{ 'statusTimedOut' | t }}</option>
+          <option value="Unknown">{{ 'statusUnknown' | t }}</option>
+        </select>
+      </div>
+
+      @if (loadError(); as lErr) {
+        <div class="sgo-status-strip sgo-status-strip--crimson" role="alert">
+          <div class="sgo-status-strip__copy">
+            <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+            <span>{{ lErr }}</span>
+          </div>
+          <button type="button" class="sgo-btn sgo-btn--outline" (click)="loadOperations()">
+            {{ 'refresh' | t }}
+          </button>
+        </div>
+      } @else if (loading() && operations().length === 0) {
+        <div class="sgo-empty">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <span>{{ 'loading' | t }}</span>
+        </div>
+      } @else if (operations().length === 0) {
+        <div class="sgo-empty">
+          <i class="fa-regular fa-circle-check" aria-hidden="true"></i>
+          <span>{{ 'noOperations' | t }}</span>
+        </div>
+      } @else {
+        <div class="table-responsive sgo-table-wrap">
+          <table class="table table-sm align-middle mb-0 sgo-table">
+            <thead>
+              <tr>
+                <th>{{ 'colOpId' | t }}</th>
+                <th>{{ 'colType' | t }}</th>
+                <th>{{ 'colController' | t }}</th>
+                <th>{{ 'colMode' | t }}</th>
+                <th>{{ 'colStatus' | t }}</th>
+                <th>{{ 'colCreated' | t }}</th>
+                <th>{{ 'colReason' | t }}</th>
+                <th class="text-center">{{ 'colActions' | t }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (op of operations(); track op.operationId) {
+                <tr>
+                  <td>
+                    <span class="mono sgo-ref" dir="ltr" [title]="op.operationId">
+                      {{ shortId(op.operationId) }}
+                    </span>
+                  </td>
+                  <td>{{ typeLabel(op.operationType) }}</td>
+                  <td class="mono" dir="ltr">{{ op.controllerId || '—' }}</td>
+                  <td>{{ modeLabel(op.completionMode) }}</td>
+                  <td>
+                    <span
+                      class="sgo-pill"
+                      [class.sgo-pill--emerald]="op.status === 'Completed'"
+                      [class.sgo-pill--crimson]="op.status === 'Failed'"
+                      [class.sgo-pill--amber]="op.status === 'TimedOut' || op.status === 'Unknown'"
+                      [class.sgo-pill--info]="
+                        op.status === 'Pending' ||
+                        op.status === 'Published' ||
+                        op.status === 'Acknowledged'
+                      "
+                    >
+                      {{ statusLabel(op.status) }}
+                    </span>
+                  </td>
+                  <td class="mono sgo-date" dir="ltr">{{ formatUtc(op.createdAtUtc) }}</td>
+                  <td class="sgo-reason">{{ op.reasonMessage || op.reasonCode || '—' }}</td>
+                  <td class="text-center">
+                    <div
+                      class="d-inline-flex align-items-center gap-1 flex-wrap justify-content-center"
+                    >
+                      <button
+                        type="button"
+                        class="sgo-btn sgo-btn--xs sgo-btn--outline"
+                        (click)="openDetails(op.operationId)"
+                      >
+                        {{ 'detailsBtn' | t }}
+                      </button>
+
+                      @if (canRetryCompletion(op)) {
+                        <button
+                          type="button"
+                          class="sgo-btn sgo-btn--xs sgo-btn--navy"
+                          [disabled]="retryingOpId() === op.operationId"
+                          (click)="retryCompletion(op)"
+                        >
+                          @if (retryingOpId() === op.operationId) {
+                            <span
+                              class="spinner-border spinner-border-sm"
+                              aria-hidden="true"
+                            ></span>
+                          }
+                          <span>{{ 'retryBtn' | t }}</span>
+                        </button>
+                      }
+
+                      @if (canReconcileOperation(op)) {
+                        <button
+                          type="button"
+                          class="sgo-btn sgo-btn--xs sgo-btn--amber"
+                          (click)="openReconcileModal(op)"
+                        >
+                          {{ 'reconcileBtn' | t }}
+                        </button>
+                      } @else if (isReconciled(op.operationId)) {
+                        <span class="sgo-pill sgo-pill--neutral">{{ 'reconciledTag' | t }}</span>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  }
+</section>
+
+<!-- ==================== MANUAL OPEN CONFIRMATION MODAL ==================== -->
+@if (showManualConfirmModal()) {
+  <div class="sgo-modal-backdrop" role="dialog" aria-modal="true" [attr.dir]="dir()">
+    <div class="sgo-modal-card">
+      <header class="sgo-modal-header">
+        <h5 class="mb-0 fw-bold">{{ 'manualConfirmTitle' | t }}</h5>
+        <button
+          type="button"
+          class="sgo-modal-close"
+          [disabled]="manualOpenSubmitting()"
+          (click)="closeManualConfirmDialog()"
+          [attr.aria-label]="'close' | t"
+        >
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </header>
+      <div class="sgo-modal-body">
+        <p class="sgo-modal-note mb-3">{{ 'manualConfirmBody' | t }}</p>
+        <dl class="sgo-kv-grid">
+          <div>
+            <dt>{{ 'gateLabel' | t }}</dt>
+            <dd>{{ gateName || gateId }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'controllerLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ validControllerId() }}</dd>
+          </div>
+        </dl>
+      </div>
+      <footer class="sgo-modal-footer">
+        <button
+          type="button"
+          class="sgo-btn sgo-btn--outline"
+          [disabled]="manualOpenSubmitting()"
+          (click)="closeManualConfirmDialog()"
+        >
+          {{ 'cancel' | t }}
+        </button>
+        <button
+          type="button"
+          class="sgo-btn sgo-btn--navy"
+          [disabled]="manualOpenSubmitting()"
+          (click)="confirmManualOpen()"
+        >
+          @if (manualOpenSubmitting()) {
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>{{ 'sendingOpen' | t }}</span>
+          } @else {
+            <i class="fa-solid fa-door-open" aria-hidden="true"></i>
+            <span>{{ 'confirmOpenBtn' | t }}</span>
+          }
+        </button>
+      </footer>
+    </div>
+  </div>
+}
+
+<!-- ==================== RECONCILIATION MODAL (API 32) ==================== -->
+@if (reconcileTarget(); as op) {
+  <div class="sgo-modal-backdrop" role="dialog" aria-modal="true" [attr.dir]="dir()">
+    <div class="sgo-modal-card sgo-modal-card--lg">
+      <header class="sgo-modal-header">
+        <div>
+          <h5 class="mb-0 fw-bold">{{ 'reconcileModalTitle' | t }}</h5>
+          <small class="text-muted">{{ 'reconcileModalSubtitle' | t }}</small>
+        </div>
+        <button
+          type="button"
+          class="sgo-modal-close"
+          [disabled]="reconcileSubmitting()"
+          (click)="closeReconcileModal()"
+          [attr.aria-label]="'close' | t"
+        >
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </header>
+      <div class="sgo-modal-body">
+        <dl class="sgo-kv-grid mb-3">
+          <div>
+            <dt>{{ 'colOpId' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ op.operationId }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'gateLabel' | t }}</dt>
+            <dd>{{ gateName || op.gateId }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'controllerLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ op.controllerId }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'colType' | t }}</dt>
+            <dd>{{ typeLabel(op.operationType) }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'colStatus' | t }}</dt>
+            <dd>{{ statusLabel(op.status) }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'colCreated' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ formatUtc(op.createdAtUtc) }}</dd>
+          </div>
+        </dl>
+
+        <div class="mb-3">
+          <div class="d-flex align-items-center justify-content-between mb-1">
+            <label class="form-label small fw-bold mb-0" for="sgoReconcileEvidence">
+              {{ 'evidenceLabel' | t }}
+            </label>
+            <span class="mono sgo-char-count" dir="ltr">
+              {{ reconcileEvidence.trim().length }} / 500
+            </span>
+          </div>
+          <textarea
+            id="sgoReconcileEvidence"
+            class="form-control sgo-textarea"
+            rows="3"
+            maxlength="500"
+            [(ngModel)]="reconcileEvidence"
+            [placeholder]="'evidencePlaceholder' | t"
+            [disabled]="reconcileSubmitting()"
+          ></textarea>
+        </div>
+
+        <label class="sgo-confirm-check mb-2">
+          <input
+            type="checkbox"
+            class="form-check-input mt-0"
+            [checked]="reconcileConfirmed()"
+            [disabled]="reconcileSubmitting()"
+            (change)="reconcileConfirmed.set($any($event.target).checked)"
+          />
+          <span>{{ 'reconcileCheckboxLabel' | t }}</span>
+        </label>
+
+        @if (reconcileError(); as rErr) {
+          <div class="sgo-status-strip sgo-status-strip--crimson mt-2" role="alert">
+            <div class="sgo-status-strip__copy">
+              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+              <span>{{ rErr }}</span>
+            </div>
+          </div>
+        }
+      </div>
+      <footer class="sgo-modal-footer">
+        <button
+          type="button"
+          class="sgo-btn sgo-btn--outline"
+          [disabled]="reconcileSubmitting()"
+          (click)="closeReconcileModal()"
+        >
+          {{ 'cancel' | t }}
+        </button>
+        <button
+          type="button"
+          class="sgo-btn sgo-btn--navy"
+          [disabled]="!canSubmitReconciliation()"
+          (click)="submitReconciliation()"
+        >
+          @if (reconcileSubmitting()) {
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>{{ 'submitting' | t }}</span>
+          } @else {
+            <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+            <span>{{ 'submitReconcileBtn' | t }}</span>
+          }
+        </button>
+      </footer>
+    </div>
+  </div>
+}
+
+<!-- ==================== OPERATION DETAILS MODAL (API 30) ==================== -->
+@if (detailsOp(); as detail) {
+  <div
+    class="sgo-modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    [attr.dir]="dir()"
+    (click)="closeDetails()"
+  >
+    <div class="sgo-modal-card sgo-modal-card--lg" (click)="$event.stopPropagation()">
+      <header class="sgo-modal-header">
+        <div class="d-flex align-items-center gap-2">
+          <h5 class="mb-0 fw-bold">{{ 'detailsTitle' | t }}</h5>
+          @if (detailsLoading()) {
+            <span class="spinner-border spinner-border-sm text-secondary" aria-hidden="true"></span>
+          }
+        </div>
+        <button
+          type="button"
+          class="sgo-modal-close"
+          (click)="closeDetails()"
+          [attr.aria-label]="'close' | t"
+        >
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </header>
+      <div class="sgo-modal-body">
+        <dl class="sgo-kv-grid">
+          <div>
+            <dt>{{ 'colOpId' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ detail.operationId }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'commandIdLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ detail.commandId || '—' }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'colType' | t }}</dt>
+            <dd>{{ typeLabel(detail.operationType) }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'colStatus' | t }}</dt>
+            <dd>{{ statusLabel(detail.status) }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'colMode' | t }}</dt>
+            <dd>{{ modeLabel(detail.completionMode) }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'controllerLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ detail.controllerId }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'ticketIdLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ detail.ticketId || '—' }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'ackCodeLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ detail.ackStatusCode ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'colCreated' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ formatUtc(detail.createdAtUtc) }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'publishedAtLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ formatUtc(detail.publishedAtUtc) }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'ackAtLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ formatUtc(detail.acknowledgedAtUtc) }}</dd>
+          </div>
+          <div>
+            <dt>{{ 'completedAtLabel' | t }}</dt>
+            <dd class="mono" dir="ltr">{{ formatUtc(detail.completedAtUtc) }}</dd>
+          </div>
+        </dl>
+      </div>
+      <footer class="sgo-modal-footer">
+        <button type="button" class="sgo-btn sgo-btn--navy" (click)="closeDetails()">
+          {{ 'close' | t }}
+        </button>
+      </footer>
+    </div>
+  </div>
+}

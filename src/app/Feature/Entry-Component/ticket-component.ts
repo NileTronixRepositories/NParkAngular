@@ -12,7 +12,7 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
 import { Subscription, defer, firstValueFrom, of, retry, throwError, timer } from 'rxjs';
 import { catchError, exhaustMap, finalize, switchMap, take } from 'rxjs/operators';
-import { Router } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 import {
   LocalPrintJobRequest,
   PrintJobOutcome,
@@ -88,6 +88,7 @@ import { ParkingSettlementReceipt } from '../../Domain/finance/finance.models';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
+import { SupervisorGateOperationsComponent } from '../Shared/supervisor-gate-operations/supervisor-gate-operations';
 import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 import {
   EntranceLeaf,
@@ -119,12 +120,14 @@ interface EntryVehicleImage {
   standalone: true,
   imports: [
     CommonModule,
+    RouterModule,
     GateDevicesBlockComponent,
     IssueTicketBlockComponent,
     TicketsTableBlockComponent,
     SearchBlockComponent,
     GateBalance,
     SupervisorFinanceV2ModalComponent,
+    SupervisorGateOperationsComponent,
     TicketDetailsModalBlockComponent,
     TranslatePipePipe,
   ],
@@ -437,8 +440,41 @@ export class TicketComponent implements OnInit, OnDestroy {
     return this.auth.isSupervisor;
   }
 
+  get canFinance(): boolean {
+    return !this.isSupervisor || this.auth.hasPermission('CollectTickets');
+  }
+
+  get canReadMemberships(): boolean {
+    return this.isSupervisor && !!this.auth.canAccessGateMembershipSettlement;
+  }
+
+  get supervisorName(): string | null {
+    return this.auth.userName;
+  }
+
   get activeGateId(): string | number | null {
     return this.auth.getGateId();
+  }
+
+  get activeGateIdString(): string | null {
+    const raw = this.auth.getGateId();
+    return raw !== null && raw !== undefined && String(raw).trim() ? String(raw).trim() : null;
+  }
+
+  get canSupervisorManualOpen(): boolean {
+    return (
+      this.isSupervisor &&
+      this.auth.hasPermission('GetTickets') &&
+      this.isOperationalConfigReady &&
+      !!this.gateConnectionInfo?.controlIp
+    );
+  }
+
+  refreshSupervisorEntryView(): void {
+    this.loadEntryTicketsForCurrentMode();
+    if (this.canFinance) {
+      this.refreshBalance();
+    }
   }
 
   // =======================
@@ -938,9 +974,6 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.loadParkingCollectionMode();
 
     this.hubSubscriptions.add(this.auth.sessionChanged$?.subscribe(() => this.stopSession()));
-    this.hubSubscriptions.add(
-      this.scanHub.joinFailed$?.subscribe(() => this.toast.error(this.t('scanner_join_failed'))),
-    );
     this.loadGateConnectionInfo();
 
     const connectionFailed = () => {
@@ -990,6 +1023,7 @@ export class TicketComponent implements OnInit, OnDestroy {
             }
           }
         }
+        this.loadEntryTicketsForCurrentMode();
       }),
     );
 
@@ -1034,13 +1068,29 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private handleScannedFile(msg: ScanFileMessage): void {
-    if (!this.isCurrentGateEvent(msg.stationId) || this.isSupervisor) return;
-    if (!supportsVehicleImage(msg.fileName, msg.contentType)) {
+    if (
+      this.isSupervisor ||
+      !this.auth.isLoggedIn() ||
+      !this.auth.getGateId() ||
+      !this.isSameAuthContext(this.activeAuthContextKey)
+    ) {
+      return;
+    }
+    if (!msg?.fileName || !supportsVehicleImage(msg.fileName, msg.contentType ?? '')) {
       this.toast.warn(this.t('invalid_vehicle_image'));
       return;
     }
+    if (!this.hasScanPayloadBytes(msg.bytes)) {
+      this.toast.error(this.t('invalid_vehicle_image'));
+      return;
+    }
     try {
-      const { name, url, safeUrl, type, file } = this.scannerAttachment.fromScanMessage(msg);
+      const { name, url, safeUrl, type, file, size } = this.scannerAttachment.fromScanMessage(msg);
+      if (!size) {
+        this.scannerAttachment.revokeUrl(url);
+        this.toast.error(this.t('invalid_vehicle_image'));
+        return;
+      }
       this.uploadedVehicleImages = [
         ...this.uploadedVehicleImages,
         { name, url, safeUrl, type, file, source: 'scanner' },
@@ -1049,6 +1099,14 @@ export class TicketComponent implements OnInit, OnDestroy {
     } catch {
       this.toast.error(this.t('invalid_vehicle_image'));
     }
+  }
+
+  private hasScanPayloadBytes(bytes: unknown): boolean {
+    if (typeof bytes === 'string') return bytes.trim().length > 0;
+    if (bytes instanceof ArrayBuffer) return bytes.byteLength > 0;
+    if (ArrayBuffer.isView(bytes)) return bytes.byteLength > 0;
+    if (Array.isArray(bytes)) return bytes.length > 0;
+    return false;
   }
 
   ngOnDestroy(): void {
@@ -1199,7 +1257,13 @@ export class TicketComponent implements OnInit, OnDestroy {
             }
           }
           if (!this.isSupervisor && this.gatePeripheral?.hasScanner !== false) {
-            void this.scanHub.joinStation(String(gateId));
+            void this.scanHub.start().catch(() => {
+              if (!this.hubSubscriptions.closed && this.isSameAuthContext(contextKey)) {
+                this.toast.error(this.t('scanner_join_failed'));
+              }
+            });
+          } else {
+            void this.scanHub.stop().catch(() => undefined);
           }
 
           const cameraUrl = this.gatePeripheralFacade.cameraUrl(info);
@@ -1336,10 +1400,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private clearStaleOpenGateError(): void {
-    if (
-      this.submissionGuardState !== 'Idle' ||
-      this.hasUnresolvedEntry(this.activeEntryRequest)
-    ) {
+    if (this.submissionGuardState !== 'Idle' || this.hasUnresolvedEntry(this.activeEntryRequest)) {
       return;
     }
     if (this.openGateError !== null) {
@@ -1444,6 +1505,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   onPlateAction(): void {
+    if (this.isSupervisor) return;
     if (
       this.entrySubmissionBlocked ||
       this.lprMembershipStatus === 'checking' ||
@@ -1457,7 +1519,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   private preparingIssue = false;
 
   async createTicket(): Promise<void> {
-    if (this.preparingIssue || this.hubSubscriptions.closed) return;
+    if (this.isSupervisor || this.preparingIssue || this.hubSubscriptions.closed) return;
     if (this.entrySubmissionBlocked) {
       if (this.submissionGuardState === 'SubmissionOutcomeUnknown') {
         this.toast.warn(this.t('entry_submission_outcome_unknown'));
@@ -3030,7 +3092,11 @@ export class TicketComponent implements OnInit, OnDestroy {
     }
 
     const currentGateId = String(this.auth.getGateId() ?? '');
-    if (event?.gateId && currentGateId && String(event.gateId) !== currentGateId) {
+    if (
+      event?.gateId &&
+      currentGateId &&
+      String(event.gateId).trim().toLowerCase() !== currentGateId.trim().toLowerCase()
+    ) {
       return;
     }
 
@@ -3075,7 +3141,10 @@ export class TicketComponent implements OnInit, OnDestroy {
     const message =
       code && keys[code]
         ? this.t(keys[code])
-        : this.toast.getReasonMessage(code, this.errorExtractor.extractErrorMessage(err, this.t('create_ticket_failed')));
+        : this.toast.getReasonMessage(
+            code,
+            this.errorExtractor.extractErrorMessage(err, this.t('create_ticket_failed')),
+          );
 
     this.currentIssuedQr = null;
     this.currentIssuedQrType = null;
@@ -3629,7 +3698,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   // NFC read card
   // =======================
   async readCard(): Promise<void> {
-    if (this.readingCard()) return;
+    if (this.isSupervisor || this.readingCard()) return;
     this.clearStaleOpenGateError();
     this.readingCard.set(true);
 
@@ -3751,9 +3820,9 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.loading = true;
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
-    const list = this.isSupervisor
-      ? this.ticketsSvc.getUncollectedEnterTickets()
-      : this.ticketsSvc.getTicketsForEntry(startOfDay.toISOString(), '');
+    // API 08: Both Cashiers and Supervisors with GetTickets read today's entry tickets via GetTicketForEntry
+    // (never mixing legacy CollectTickets-gated uncollected-enter-tickets into entry monitoring).
+    const list = this.ticketsSvc.getTicketsForEntry(startOfDay.toISOString(), '');
     this.ticketList = list
       .pipe(
         finalize(() => {

@@ -102,7 +102,10 @@
     </div>
 
     <!-- Gate with submenu -->
-    <div class="nav-group" *ngIf="isAdmin || isEntranceCashier || isExitCashier || isSupervisor">
+    <div
+      class="nav-group"
+      *ngIf="isAdmin || isEntranceCashier || isExitCashier || canAccessGateMonitoring"
+    >
       <button
         class="nav-item nav-toggle"
         type="button"
@@ -131,7 +134,7 @@
           <span class="nav-text">{{ t('entryGate') }}</span>
         </a>
         <a
-          *ngIf="isEntranceCashier || isSupervisor"
+          *ngIf="isEntranceCashier || canAccessGateMonitoring"
           class="nav-item submenu-item"
           (click)="onEntryGateClick()"
           [class.active]="isEntryRoute"
@@ -151,7 +154,7 @@
           <span class="nav-text">{{ t('exitGate') }}</span>
         </a>
         <a
-          *ngIf="isExitCashier || isSupervisor"
+          *ngIf="isExitCashier || canAccessGateMonitoring"
           class="nav-item submenu-item"
           (click)="onExitGateClick()"
           [class.active]="isExitRoute"
@@ -186,9 +189,21 @@
       <span class="nav-text" *ngIf="!collapsed">{{ t('parkingSettlement') }}</span>
     </a>
 
-    <!-- Supervisor Office Membership Collection -->
+    <!-- Supervisor Financial Reports (Gate-scoped, CollectTickets) -->
     <a
-      *ngIf="canAccessMembershipSettlement && !hasGateScope"
+      *ngIf="canAccessSupervisorReports"
+      class="nav-item"
+      routerLink="/supervisor/reports"
+      routerLinkActive="active"
+      [attr.title]="collapsed ? t('supervisorReports') : null"
+    >
+      <i class="fa-solid fa-chart-pie"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('supervisorReports') }}</span>
+    </a>
+
+    <!-- Supervisor Office Membership Collection (Gateless) -->
+    <a
+      *ngIf="canAccessOfficeMembershipSettlement"
       class="nav-item"
       routerLink="/supervisor/membership-collection"
       routerLinkActive="active"
@@ -196,6 +211,18 @@
     >
       <i class="fa-solid fa-hand-holding-dollar"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('membershipCollection') }}</span>
+    </a>
+
+    <!-- Supervisor Gate Membership Collection (Gate-scoped) -->
+    <a
+      *ngIf="canAccessGateMembershipSettlement"
+      class="nav-item"
+      routerLink="/supervisor/gate-membership-collection"
+      routerLinkActive="active"
+      [attr.title]="collapsed ? t('gateMembershipCollection') : null"
+    >
+      <i class="fa-solid fa-hand-holding-dollar"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('gateMembershipCollection') }}</span>
     </a>
 
     <!-- Gate Selection — Cashiers + Supervisor -->

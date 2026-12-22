@@ -45,7 +45,7 @@
               </span>
               <span class="supervisor-mode-pill" *ngIf="isSupervisor">
                 <i class="fa-solid fa-shield-halved"></i>
-                <span>{{ t('supervisor_mode') }}</span>
+                <span>{{ t('supervisor_mode') }}<ng-container *ngIf="supervisorName"> · {{ supervisorName }}</ng-container></span>
               </span>
             </h1>
             <p class="page-subtitle mb-0 text-truncate">{{ t('ticketsExit') }}</p>
@@ -64,7 +64,29 @@
           ></app-search-block-component>
         </div>
 
-        <div class="d-flex align-items-center gap-2 align-self-stretch align-self-md-auto">
+        <div class="d-flex align-items-center gap-2 flex-wrap align-self-stretch align-self-md-auto">
+          @if (isSupervisor) {
+            @if (canFinance) {
+              <a routerLink="/finance/settlement" class="btn-sup-header-pill">
+                <i class="fa-solid fa-coins" aria-hidden="true"></i>
+                <span>{{ lang.isRTL() ? 'مركز التسوية' : 'Settlement Center' }}</span>
+              </a>
+              <a routerLink="/supervisor/reports" class="btn-sup-header-pill">
+                <i class="fa-solid fa-chart-pie" aria-hidden="true"></i>
+                <span>{{ lang.isRTL() ? 'التقارير' : 'Reports' }}</span>
+              </a>
+            }
+            @if (canSettleMemberships) {
+              <a routerLink="/supervisor/gate-membership-collection" class="btn-sup-header-pill">
+                <i class="fa-solid fa-id-badge" aria-hidden="true"></i>
+                <span>{{ lang.isRTL() ? 'اشتراكات البوابة' : 'Gate Memberships' }}</span>
+              </a>
+            }
+            <a routerLink="/gate-selection" class="btn-sup-header-pill">
+              <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+              <span>{{ lang.isRTL() ? 'تبديل البوابة' : 'Switch Gate' }}</span>
+            </a>
+          }
           <button
             type="button"
             class="btn btn-outline-light rounded-pill btn-sm d-flex align-items-center justify-content-center gap-2 btn-help-tour flex-grow-1 flex-md-grow-0"
@@ -233,7 +255,7 @@
             <span>{{ t('v2Refresh') }}</span>
           </button>
 
-          <ng-container *ngIf="isExitGateConnectionReady && gateConnectionInfo.enableExitGateMqtt">
+          <ng-container *ngIf="!isSupervisor && isExitGateConnectionReady && gateConnectionInfo.enableExitGateMqtt">
             <button
               *ngIf="!confirmingManualOpen"
               type="button"
@@ -275,75 +297,17 @@
       </div>
     </div>
 
-    <!-- Supervisor Non-Execution Reconciliation Panel (Collapsed Alert Ribbon by Default) -->
-    <details
-      class="supervisor-reconcile-card mb-2"
-      *ngIf="isSupervisor && reconcilableGateOperations.length > 0"
-    >
-      <summary class="supervisor-reconcile__header">
-        <span class="supervisor-reconcile__title-group">
-          <span class="supervisor-reconcile__icon" aria-hidden="true">
-            <i class="fa-solid fa-shield-halved"></i>
-          </span>
-          <span class="supervisor-reconcile__title">{{ t('unresolved_gate_ops_title') }}</span>
-          <span class="supervisor-reconcile__count mono" dir="ltr">
-            {{ reconcilableGateOperations.length }}
-          </span>
-        </span>
-        <i
-          class="fa-solid fa-chevron-down supervisor-reconcile__chevron"
-          aria-hidden="true"
-        ></i>
-      </summary>
-
-      <div class="supervisor-reconcile__list">
-        <div
-          class="supervisor-reconcile__row"
-          *ngFor="let op of reconcilableGateOperations"
-        >
-          <div class="supervisor-reconcile__info">
-            <div class="supervisor-reconcile__meta">
-              <span class="supervisor-reconcile__status mono">
-                <i class="fa-solid fa-clock" aria-hidden="true"></i>
-                <span>{{ op.status }}</span>
-              </span>
-              <span
-                class="supervisor-reconcile__op-id mono"
-                dir="ltr"
-                [attr.title]="op.operationId"
-              >{{ op.operationId }}</span>
-            </div>
-            <div class="supervisor-reconcile__reason" *ngIf="op.reasonMessage || op.reasonCode">
-              {{ op.reasonMessage || op.reasonCode }}
-            </div>
-          </div>
-
-          <div class="supervisor-reconcile__controls">
-            <input
-              type="text"
-              class="supervisor-reconcile__input"
-              maxlength="500"
-              [(ngModel)]="supervisorReconcileEvidence[op.operationId]"
-              [attr.aria-label]="t('reconcile_evidence_placeholder')"
-              [placeholder]="t('reconcile_evidence_placeholder')"
-              [disabled]="reconcilingOperation"
-            />
-            <button
-              type="button"
-              class="supervisor-reconcile__btn"
-              [disabled]="
-                reconcilingOperation || !(supervisorReconcileEvidence[op.operationId] || '').trim()
-              "
-              (click)="onSupervisorReconcileOperation(op.operationId)"
-            >
-              <span *ngIf="reconcilingOperation" class="spinner-border spinner-border-sm"></span>
-              <i *ngIf="!reconcilingOperation" class="fa-solid fa-check" aria-hidden="true"></i>
-              <span *ngIf="!reconcilingOperation">{{ t('confirm') }}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </details>
+    <!-- Supervisor Gate Operations Monitor, Manual Open, Retry Completion & Reconciliation Modal (API 28-32) -->
+    @if (isSupervisor && currentGateId) {
+      <app-supervisor-gate-operations
+        [gateId]="currentGateId"
+        [gateName]="gatePeripheral?.gateNumber ? (t('gate') + ' ' + gatePeripheral?.gateNumber) : currentGateId"
+        [controllerId]="gateConnectionInfo.controlIp ?? null"
+        [canManualOpen]="isExitGateConnectionReady && !!gateConnectionInfo.enableExitGateMqtt"
+        [canReconcile]="canFinance"
+        [refreshTrigger]="balanceRefresh"
+      ></app-supervisor-gate-operations>
+    }
 
     <!-- Responsive workspace grid -->
     @if (!isSupervisor) {
@@ -442,6 +406,11 @@
       }
       <app-active-tickets [refresh]="ticketsRefresh" />
     </div>
+
+    <!-- API 09: Today's Archived Exit Tickets (Supervisor Monitoring) -->
+    @if (isSupervisor) {
+      <app-exit-today-tickets [refresh]="ticketsRefresh" />
+    }
 
     <!-- Finance V2 Supervisor Parking Settlement Modal (WP J) -->
     <app-supervisor-finance-v2-modal

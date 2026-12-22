@@ -15,7 +15,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subject, finalize, takeUntil } from 'rxjs';
+import { Subject, catchError, finalize, of, takeUntil } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GateType } from '../../../Domain/Auth/auth.models';
 import {
@@ -73,6 +73,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
 
   /** Ephemeral in-memory temporary supervisor session (never written to localStorage/sessionStorage or AuthService). */
   tempSupervisor = signal<TemporarySupervisorSession | null>(null);
+  private readonly discoveredUsers = signal<ReadonlyMap<string, string>>(new Map());
 
   /** Current step number in the single-surface 3-step drawer (1: Auth, 2: Review & Confirm, 3: Receipt). */
   get currentStep(): 1 | 2 | 3 {
@@ -93,7 +94,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   }
 
   readonly userDirectory = computed<ReadonlyMap<string, string>>(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, string>(this.discoveredUsers());
     const currentId = String(this.auth.userId ?? '').trim();
     const currentName = String(this.auth.userName ?? '').trim();
     if (currentId && currentName) {
@@ -105,6 +106,16 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
     }
     return map;
   });
+
+  get gateTypeLabel(): string {
+    if (this.gateType === GateType.Entrance) {
+      return this.isRTL() ? 'بوابة دخول' : 'Entrance Gate';
+    }
+    if (this.gateType === GateType.Exit) {
+      return this.isRTL() ? 'بوابة خروج' : 'Exit Gate';
+    }
+    return '';
+  }
 
   readonly gateDirectory = computed<ReadonlyMap<string, string>>(() => {
     const map = new Map<string, string>();
@@ -196,7 +207,20 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    if (this.gateNumber == null || Number(this.gateNumber) <= 0) {
+    if (user.length > 100) {
+      this.authError.set(
+        this.isRTL()
+          ? 'اسم المستخدم يجب ألا يتجاوز 100 حرف.'
+          : 'Username must not exceed 100 characters.',
+      );
+      return;
+    }
+
+    if (
+      this.gateNumber == null ||
+      Number(this.gateNumber) <= 0 ||
+      (this.gateType !== GateType.Entrance && this.gateType !== GateType.Exit)
+    ) {
       this.authError.set(
         this.isRTL() ? 'يرجى اختيار البوابة أولاً.' : 'Please select an active gate first.',
       );
@@ -253,8 +277,12 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
             this.disposeTemporaryCredentials();
             return;
           }
-          this.expiryTimer = setTimeout(() => this.disposeTemporaryCredentials(), session.expiresAt - Date.now());
+          this.expiryTimer = setTimeout(
+            () => this.onReauthRequested(),
+            session.expiresAt - Date.now(),
+          );
           this.tempSupervisor.set(session);
+          this.enrichCashierNames(session.gateId, session.token);
         },
         error: (err) => {
           const fallback = this.isRTL()
@@ -266,9 +294,36 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   }
 
   onReauthRequested(): void {
-    // Allow supervisor to re-authenticate in-place for original-operation recovery
+    // Allow supervisor to re-authenticate in-place for original-operation recovery without affecting cashier session
+    const hadTemp = !!this.tempSupervisor();
     this.disposeTemporaryCredentials();
+    if (hadTemp) {
+      this.authError.set(
+        this.isRTL()
+          ? 'انتهت صلاحية جلسة المشرف المؤقتة. يرجى إعادة تسجيل الدخول للمتابعة (جلسة الكاشير لم تتأثر).'
+          : 'Temporary supervisor session expired. Sign in again to continue (active cashier session is untouched).',
+      );
+    }
     this.scheduleAuthInputFocus();
+  }
+
+  private enrichCashierNames(gateId: string, token: string): void {
+    this.financeSvc
+      .getGateOutstandingBalance(gateId, 1, undefined, { token, skipErrorToast: true })
+      .pipe(
+        takeUntil(this.closedSession),
+        catchError(() => of(null)),
+      )
+      .subscribe((balance) => {
+        if (!balance?.employees?.length) return;
+        const map = new Map(this.discoveredUsers());
+        for (const emp of balance.employees) {
+          if (emp.employeeUserId && emp.employeeName?.trim()) {
+            map.set(emp.employeeUserId.toLowerCase(), emp.employeeName.trim());
+          }
+        }
+        this.discoveredUsers.set(map);
+      });
   }
 
   onPanelStepChanged(step: 'review' | 'receipt'): void {
@@ -307,5 +362,6 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
     this.panelStep.set('review');
     this.panelSubmitting.set(false);
     this.tempSupervisor.set(null);
+    this.discoveredUsers.set(new Map());
   }
 }

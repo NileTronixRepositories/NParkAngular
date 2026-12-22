@@ -16,6 +16,22 @@
       </div>
 
       <div class="d-flex flex-wrap align-items-center gap-2">
+        <a *ngIf="activeGateRoute as gateRoute" [routerLink]="gateRoute" class="btn-workspace-pill">
+          <i class="fa-solid fa-door-open"></i>
+          <span>{{ lang.isRTL() ? 'شاشة البوابة' : 'Gate Screen' }}</span>
+        </a>
+        <a *ngIf="canViewReports" routerLink="/supervisor/reports" class="btn-workspace-pill">
+          <i class="fa-solid fa-chart-pie"></i>
+          <span>{{ lang.isRTL() ? 'تقارير المشرف' : 'Supervisor Reports' }}</span>
+        </a>
+        <a
+          *ngIf="canReadMemberships"
+          routerLink="/supervisor/gate-membership-collection"
+          class="btn-workspace-pill"
+        >
+          <i class="fa-solid fa-id-badge"></i>
+          <span>{{ lang.isRTL() ? 'اشتراكات البوابة' : 'Gate Memberships' }}</span>
+        </a>
         <a routerLink="/supervisor/workspace-selection" class="btn-workspace-pill">
           <i class="fa-solid fa-layer-group"></i>
           <span>{{ lang.isRTL() ? 'مساحات العمل' : 'Workspaces' }}</span>
@@ -38,8 +54,11 @@
     [canReadMemberships]="canReadMemberships"
     [userDirectory]="userDirectory()"
     [gateDirectory]="gateDirectory()"
+    [paymentMetaDirectory]="paymentMetaDirectory()"
+    [gateOverview]="gateOverview()"
     [receiptPrinterName]="receiptPrinterName()"
     [autoPrintReceipt]="!!receiptPrinterName()"
+    (receiptConfirmed)="onReceiptConfirmed()"
     (reauthRequired)="onReauthRequired()"
   ></app-parking-settlement-panel>
 </div>

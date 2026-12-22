@@ -21,16 +21,26 @@ import { ToastServices } from '../../Services/Toster/toast-services';
           pageTitle: 'اختر نوع العمل',
           pageSubtitle: 'اختر مساحة العمل المناسبة لمهامك الحالية كمشرف',
           supervisorLabel: 'المشرف',
+          permissionsLabel: 'الصلاحيات المتاحة',
+          permGetTickets: 'متابعة التذاكر والبوابات',
+          permCollectTickets: 'تحصيل العهد والتسويات',
+          permSettleMemberships: 'تسوية إيرادات الاشتراكات',
+          noPermissionsAssigned: 'لا توجد صلاحيات مفعّلة لهذا الحساب',
+          logoutBtn: 'تسجيل الخروج',
           sessionGateless: 'جلسة مكتب (بدون بوابة)',
           sessionGateScoped: 'جلسة مرتبطة ببوابة',
           gateOpsTitle: 'إدارة وتحصيل البوابات',
           gateOpsDesc: 'إدارة عمليات البوابات وتحصيل إيرادات تذاكر المواقف والغرامات.',
           gateOpsCta: 'متابعة إلى اختيار البوابة',
           gateOpsNote: 'يتطلب اختيار بوابة وتفعيل جلسة البوابة',
+          gateOpsNoPermMsg:
+            'لا يمتلك حسابك صلاحيات عمليات البوابات (GetTickets / CollectTickets).',
           membershipColTitle: 'تحصيل إيرادات الاشتراكات',
           membershipColDesc: 'مراجعة وتحصيل دفعات الاشتراكات المؤكدة المستلمة من موظفي الاشتراكات.',
-          membershipColCta: 'فتح تحصيل الاشتراكات',
+          membershipColCta: 'فتح تحصيل اشتراكات المكتب',
+          gateMembershipColCta: 'تحصيل اشتراكات البوابة الحالية',
           membershipColNote: 'لا يتطلب اختيار بوابة — يستخدم جلسة المكتب الحالية',
+          membershipGateNote: 'نطاق البوابة الحالية — لتسوية اشتراكات المكتب أعد تسجيل الدخول',
           noPermissionBadge: 'صلاحية غير متوفرة',
           noPermissionMsg:
             'لا يمتلك حسابك صلاحية (SettleMemberships) لتحصيل إيرادات الاشتراكات. إذا تم منحك الصلاحية مؤخراً، يرجى تسجيل الخروج وإعادة تسجيل الدخول.',
@@ -44,17 +54,27 @@ import { ToastServices } from '../../Services/Toster/toast-services';
           pageTitle: 'Select Workspace',
           pageSubtitle: 'Choose the operational workspace for your current Supervisor session',
           supervisorLabel: 'Supervisor',
+          permissionsLabel: 'Available Permissions',
+          permGetTickets: 'Gate & Tickets Monitoring',
+          permCollectTickets: 'Cash Collection & Settlements',
+          permSettleMemberships: 'Membership Revenue Settlement',
+          noPermissionsAssigned: 'No permissions assigned to this account',
+          logoutBtn: 'Sign Out',
           sessionGateless: 'Office Session (No Gate)',
           sessionGateScoped: 'Gate-Scoped Session',
           gateOpsTitle: 'Gate Operations',
           gateOpsDesc: 'Manage gate operations and collect parking ticket and sanction revenue.',
           gateOpsCta: 'Continue to Gate Selection',
           gateOpsNote: 'Proceeds to gate selection and gate-scoped authorization',
+          gateOpsNoPermMsg:
+            'Your account does not have gate operation permissions (GetTickets / CollectTickets).',
           membershipColTitle: 'Membership Revenue Collection',
           membershipColDesc:
             'Review and settle membership payments received by membership employees.',
-          membershipColCta: 'Open Membership Collection',
+          membershipColCta: 'Open Office Membership Collection',
+          gateMembershipColCta: 'Open Current Gate Membership Collection',
           membershipColNote: 'No gate selection required — uses your gateless office session',
+          membershipGateNote: 'Current gate scope — sign in without a gate for office collection',
           noPermissionBadge: 'Access Unavailable',
           noPermissionMsg:
             'Your account does not have the SettleMemberships permission required for membership collection. If your permissions were recently updated, please sign out and sign in again.',
@@ -88,6 +108,34 @@ export class SupervisorWorkspaceSelectionComponent {
     return this.auth.isSupervisor && this.auth.hasPermission('SettleMemberships');
   }
 
+  get hasGetTicketsPermission(): boolean {
+    return this.auth.isSupervisor && this.auth.hasPermission('GetTickets');
+  }
+
+  get hasCollectTicketsPermission(): boolean {
+    return this.auth.isSupervisor && this.auth.hasPermission('CollectTickets');
+  }
+
+  get canEnterGateOperations(): boolean {
+    return (
+      this.hasGetTicketsPermission ||
+      this.hasCollectTicketsPermission ||
+      this.hasSettlePermission
+    );
+  }
+
+  get availablePermissionKeys(): string[] {
+    const keys: string[] = [];
+    if (this.hasGetTicketsPermission) keys.push('permGetTickets');
+    if (this.hasCollectTicketsPermission) keys.push('permCollectTickets');
+    if (this.hasSettlePermission) keys.push('permSettleMemberships');
+    return keys;
+  }
+
+  get activeGateNumber(): number | null {
+    return this.auth.getGateData()?.gateNumber ?? null;
+  }
+
   get hasGateScope(): boolean {
     return this.auth.hasGateScope();
   }
@@ -102,8 +150,25 @@ export class SupervisorWorkspaceSelectionComponent {
     return this.hasSettlePermission && !this.hasGateScope;
   }
 
+  get canEnterGateMembershipCollection(): boolean {
+    return this.hasSettlePermission && this.hasGateScope;
+  }
+
   selectGateOperations(): void {
+    if (!this.canEnterGateOperations) {
+      this.toast.error(
+        this.lang.isRTL()
+          ? 'ليس لديك صلاحيات كافية لدخول عمليات البوابات.'
+          : 'You do not have sufficient permissions for gate operations.',
+      );
+      return;
+    }
     this.router.navigate(['/gate-selection']);
+  }
+
+  selectGateMembershipCollection(): void {
+    if (!this.canEnterGateMembershipCollection) return;
+    this.router.navigate(['/supervisor/gate-membership-collection']);
   }
 
   selectMembershipCollection(): void {

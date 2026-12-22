@@ -197,10 +197,15 @@ export class ToastServices {
     }
 
     if (status === 429) {
+      const retryAfter = err?.headers?.get?.('Retry-After') ?? err?.error?.errors?.[0]?.retryAfter;
       this.warn(
-        lang === 'ar'
-          ? 'تم تجاوز الحد المسموح من الطلبات، حاول لاحقاً'
-          : 'Too many requests. Please try again later.',
+        retryAfter
+          ? lang === 'ar'
+            ? `تم تجاوز الحد المسموح من الطلبات. يرجى الانتظار ${retryAfter} ثانية ثم المحاولة.`
+            : `Too many requests. Please wait ${retryAfter} seconds before trying again.`
+          : lang === 'ar'
+            ? 'تم تجاوز الحد المسموح من الطلبات، حاول لاحقاً'
+            : 'Too many requests. Please try again later.',
       );
       return;
     }
@@ -309,6 +314,30 @@ export class ToastServices {
       GateDispatchTimeout: 'انتهت مهلة إرسال أمر فتح البوابة إلى وحدة التحكم.',
       GateAckTimeout: 'انتهت مهلة انتظار تأكيد استجابة البوابة (ACK).',
       GateDeliveryUnknown: 'حالة وصول أمر فتح البوابة غير مؤكدة. يرجى التحقق من الحارة قبل إعادة المحاولة.',
+      GateOperationNotFound: 'عملية البوابة المطلوبة غير موجودة.',
+      GateFreshRequestRequired: 'يلزم إنشاء طلب جديد لإعادة تنفيذ أمر البوابة.',
+      'Gate.InvalidRequest': 'بيانات طلب البوابة غير صالحة.',
+      'Gate.NotFound': 'لم يتم العثور على البوابة المحددة.',
+      'Gate.Occupied': 'البوابة مشغولة حالياً بواسطة مستخدم آخر.',
+      'Gate.ConcurrencyConflict': 'حدث تعارض متزامن في حالة البوابة. يرجى التحديث وإعادة المحاولة.',
+      'Gate.RoleMismatch': 'نوع البوابة لا يتوافق مع صلاحيات دورك الحالي.',
+      'Gate.Forbidden': 'غير مصرح بالوصول إلى بيانات هذه البوابة.',
+      'Auth.InvalidCredentials': 'اسم المستخدم أو كلمة المرور غير صحيحة.',
+      'Auth.SupervisorLogin.Unexpected': 'حدث خطأ غير متوقع أثناء تسجيل دخول المشرف المؤقت.',
+      'Configuration.GateForbidden': 'غير مصرح بقراءة إعدادات التشغيل لهذه البوابة.',
+      'Configuration.OperationalUnavailable': 'إعدادات التشغيل غير متاحة حالياً لهذه البوابة.',
+      'Finance.Forbidden': 'ليس لديك الصلاحية المالية المطلوبة لهذا الإجراء أو النطاق.',
+      'Finance.InvalidFilter': 'معايير التصفية أو الترقيم المالي غير صالحة.',
+      'Finance.InvalidSelection': 'المعاملات المحددة للتسوية غير صالحة.',
+      'Finance.ConfirmationRequired': 'معرّف الطلب والمبلغ الإجمالي المعتمد مطلوبان للتأكيد.',
+      'Finance.Unavailable': 'بعض المعاملات المحددة لم تعد متاحة للتسوية. تم تحديث البيانات.',
+      'Finance.AlreadySettled': 'تمت تسوية بعض المعاملات المحددة بالفعل.',
+      'Finance.TotalChanged': 'تغيّر الإجمالي المالي. يرجى إعادة المعاينة قبل التأكيد.',
+      'Finance.SelectionChanged': 'تغيّرت المعاملات المتاحة. يرجى إعادة التحميل والمعاينة.',
+      'Finance.RequestConflict': 'معرّف الطلب مرتبط بعملية مالية مختلفة. تحقق من الطلب الأصلي.',
+      'Finance.NotFound': 'لم يتم العثور على إيصال التسوية المطلوب.',
+      'Dashboard.InvalidFilter': 'معايير التصفية المرسلة غير صالحة.',
+      'ActiveTickets.Invalid': 'معايير البحث أو الترقيم للتذاكر النشطة غير صالحة.',
       'Database.Unavailable': 'قاعدة البيانات غير متاحة مؤقتاً. يرجى المحاولة مرة أخرى بعد قليل.',
     },
     en: {
@@ -379,6 +408,30 @@ export class ToastServices {
       GateDispatchTimeout: 'Timed out dispatching the open command to the gate controller.',
       GateAckTimeout: 'Timed out waiting for gate controller acknowledgment (ACK).',
       GateDeliveryUnknown: 'Gate command delivery is uncertain. Verify the lane before retrying.',
+      GateOperationNotFound: 'The requested gate operation was not found.',
+      GateFreshRequestRequired: 'A fresh request is required to open the gate again.',
+      'Gate.InvalidRequest': 'The gate operation request is invalid.',
+      'Gate.NotFound': 'The selected gate was not found.',
+      'Gate.Occupied': 'This gate is currently occupied by another user.',
+      'Gate.ConcurrencyConflict': 'Gate status changed concurrently. Please refresh and try again.',
+      'Gate.RoleMismatch': 'Your role is not permitted for this gate type.',
+      'Gate.Forbidden': 'Access to this gate resource is forbidden.',
+      'Auth.InvalidCredentials': 'Invalid username or password.',
+      'Auth.SupervisorLogin.Unexpected': 'An unexpected error occurred during temporary supervisor login.',
+      'Configuration.GateForbidden': 'Access to operational configuration for this gate is forbidden.',
+      'Configuration.OperationalUnavailable': 'Operational configuration is currently unavailable for this gate.',
+      'Finance.Forbidden': 'You do not have permission for this financial action or scope.',
+      'Finance.InvalidFilter': 'Invalid financial filter or pagination parameters.',
+      'Finance.InvalidSelection': 'Invalid settlement selection.',
+      'Finance.ConfirmationRequired': 'A valid request ID and expected total amount are required.',
+      'Finance.Unavailable': 'Some selected transactions are no longer available for settlement.',
+      'Finance.AlreadySettled': 'Some selected transactions have already been settled.',
+      'Finance.TotalChanged': 'The settlement total has changed. Please request a new preview.',
+      'Finance.SelectionChanged': 'Available transactions changed. Reload and preview again.',
+      'Finance.RequestConflict': 'Request ID conflicts with a different settlement payload. Inspect the original request.',
+      'Finance.NotFound': 'The requested settlement receipt was not found.',
+      'Dashboard.InvalidFilter': 'Invalid filter parameters.',
+      'ActiveTickets.Invalid': 'Invalid active tickets search or pagination parameters.',
       'Database.Unavailable': 'Database is temporarily unavailable. Please try again shortly.',
     },
   };

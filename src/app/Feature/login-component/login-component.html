@@ -125,6 +125,7 @@
                   id="login-username"
                   class="field-input"
                   type="text"
+                  maxlength="100"
                   dir="ltr"
                   formControlName="username"
                   [placeholder]="'usernamePh' | t"
@@ -142,7 +143,11 @@
                 *ngIf="form.controls.username.touched && form.controls.username.invalid"
               >
                 <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-                <span>{{ 'usernameRequired' | t }}</span>
+                <span>{{
+                  form.controls.username.hasError('maxlength')
+                    ? ('usernameMaxLength' | t)
+                    : ('usernameRequired' | t)
+                }}</span>
               </div>
             </div>
 

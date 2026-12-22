@@ -297,21 +297,24 @@ describe('Entry workflow reliability and recovery', () => {
     }
     const file = new File(['a'], 'same.PNG');
     await component.onVehicleImagesSelected([file, new File(['b'], 'bad.pdf'), file] as unknown as FileList);
-    expect(component.uploadedVehicleImages.length).toBe(3);
+    expect(component.uploadedVehicleImages.length).toBe(4);
     expect(toastSpy.warn).toHaveBeenCalledWith(component.t('invalid_vehicle_image'));
-    component.removeVehicleImage(2);
+    component.removeVehicleImage(3);
     expect(revoke).toHaveBeenCalledTimes(1);
     ticketsSvcSpy.isMembership.and.returnValue(of({ isExist: true }));
     ticketsSvcSpy.addTicketV2.and.returnValue(throwError(() => ({ status: 0 })));
     detect('SUB101');
     const original = ticketsSvcSpy.addTicketV2.calls.first().args[0];
-    expect(original.scannerPhoto).toBe(component.uploadedVehicleImages[1].file);
-    expect(original.ticketsImages).toEqual([component.uploadedVehicleImages[0].file]);
-    component.removeVehicleImage(1);
+    expect(original.scannerPhoto).toBe(component.uploadedVehicleImages[2].file);
+    expect(original.ticketsImages).toEqual([
+      component.uploadedVehicleImages[0].file,
+      component.uploadedVehicleImages[1].file,
+    ]);
+    component.removeVehicleImage(2);
     component.retryTransportSubmit();
     expect(ticketsSvcSpy.addTicketV2.calls.mostRecent().args[0]).toEqual(original);
     component.ngOnDestroy();
-    expect(revoke).toHaveBeenCalledTimes(3);
+    expect(revoke).toHaveBeenCalledTimes(4);
   });
 
   it('rebounds from a transient 404 after refresh and restores original issued QR without reprinting', fakeAsync(() => {

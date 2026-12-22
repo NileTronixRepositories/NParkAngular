@@ -26,7 +26,11 @@ import { Router } from '@angular/router';
 import { LanguageService } from '../i18n/language-service';
 import { environment } from '../../Shared/environment/environment';
 
-export const DASHBOARD_PERMISSIONS = ['ViewMembershipFinance','GetTickets','ReadMembershipHistory'];
+export const DASHBOARD_PERMISSIONS = [
+  'ViewMembershipFinance',
+  'GetTickets',
+  'ReadMembershipHistory',
+];
 const TOKEN_KEY = 'auth_token';
 export const SESSION_KEY = 'npark_session_revision';
 const USER_KEY = 'auth_user';
@@ -119,9 +123,7 @@ export class AuthService {
    * - On duplicate tab or opener copy: the original live tab still holds ownership, so this tab discards copied
    *   credentials locally WITHOUT calling POST /api/auth/Logout (protecting the original tab's gate occupancy).
    */
-  async claimTabOwnership(options?: {
-    broadcastTimeoutMs?: number;
-  }): Promise<TabOwnershipResult> {
+  async claimTabOwnership(options?: { broadcastTimeoutMs?: number }): Promise<TabOwnershipResult> {
     if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') {
       return 'claimed';
     }
@@ -337,10 +339,7 @@ export class AuthService {
             targetInstanceId: msg.instanceId,
           };
           channel.postMessage(reply);
-        } else if (
-          msg.type === 'CLAIM_OCCUPIED' &&
-          msg.targetInstanceId === this.instanceId
-        ) {
+        } else if (msg.type === 'CLAIM_OCCUPIED' && msg.targetInstanceId === this.instanceId) {
           const hasCopied =
             sessionStorage.getItem(TOKEN_KEY) !== null || sessionStorage.getItem(USER_KEY) !== null;
           void this.handleDuplicatedTab(hasCopied, true);
@@ -376,10 +375,7 @@ export class AuthService {
   }
 
   // ================== LOGIN ==================
-  login({
-    userName,
-    password,
-  }: LoginRequest & { remember?: boolean }): Observable<AuthResponse> {
+  login({ userName, password }: LoginRequest & { remember?: boolean }): Observable<AuthResponse> {
     // Active credentials are stored strictly per tab in sessionStorage.
     // Shared localStorage persistence is disabled to prevent cross-tab session interference.
     return this.authorize({ userName, password }, userName);
@@ -516,8 +512,14 @@ export class AuthService {
 
   exitSession() {
     const claims = readJwtClaims(this.activeToken());
-    if (!claims?.gateId || !claims.userId || !claims.sessionId ||
-        this.getGateData()?.gateType !== GateType.Exit || claims.role !== this.role) return null;
+    if (
+      !claims?.gateId ||
+      !claims.userId ||
+      !claims.sessionId ||
+      this.getGateData()?.gateType !== GateType.Exit ||
+      claims.role !== this.role
+    )
+      return null;
     const supervisor = claims.role === 'Supervisor';
     if (!supervisor && (claims.role !== 'ExitCashier' || !claims.occupancyId)) return null;
     const hasClaimPermission = (permission: string) =>
@@ -526,8 +528,13 @@ export class AuthService {
     const canSettle = supervisor && hasClaimPermission('CollectTickets');
     if (!canRead && !canSettle) return null;
     return {
-      userId: claims.userId, gateId: String(claims.gateId), sessionId: claims.sessionId,
-      occupancyId: claims.occupancyId, supervisor, canRead, canSettle,
+      userId: claims.userId,
+      gateId: String(claims.gateId),
+      sessionId: claims.sessionId,
+      occupancyId: claims.occupancyId,
+      supervisor,
+      canRead,
+      canSettle,
     };
   }
 
@@ -544,7 +551,23 @@ export class AuthService {
     return this.isSupervisor && this.hasPermission('SettleMemberships');
   }
 
+  get canAccessOfficeMembershipSettlement(): boolean {
+    return this.canAccessMembershipSettlement && !this.hasGateScope();
+  }
+
+  get canAccessGateMembershipSettlement(): boolean {
+    return this.canAccessMembershipSettlement && this.hasGateScope();
+  }
+
+  get canAccessGateMonitoring(): boolean {
+    return this.isSupervisor && this.hasPermission('GetTickets');
+  }
+
   get canAccessParkingSettlement(): boolean {
+    return this.isSupervisor && this.hasPermission('CollectTickets') && this.hasGateScope();
+  }
+
+  get canAccessSupervisorReports(): boolean {
     return this.isSupervisor && this.hasPermission('CollectTickets') && this.hasGateScope();
   }
 
@@ -553,7 +576,11 @@ export class AuthService {
   }
 
   get adminHome(): string {
-    return this.canViewDashboard ? '/overview' : this.canAccessFinanceReconciliation ? '/finance/reconciliation' : '/users/by-role';
+    return this.canViewDashboard
+      ? '/overview'
+      : this.canAccessFinanceReconciliation
+        ? '/finance/reconciliation'
+        : '/users/by-role';
   }
 
   get canAccessFinanceReconciliation(): boolean {

@@ -27,8 +27,8 @@ export function isUncertainFinancialOutcome(err: any, codes: string[]): boolean 
     return true;
   }
 
-  // Network disconnect, timeout, lost response, or any 5xx server/gateway failure
-  if (status === 0 || status >= 500) {
+  // Network disconnect, timeout, lost response, rate limit, or any 5xx server/gateway failure
+  if (status === 0 || status === 408 || status === 429 || status >= 500 || err?.name === 'TimeoutError') {
     return true;
   }
 

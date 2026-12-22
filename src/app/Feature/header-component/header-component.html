@@ -19,6 +19,25 @@
       <a class="navbar-brand" [routerLink]="homeRoute" aria-label="NPark">
         <span class="brand-n">N</span><span class="brand-park">Park</span>
       </a>
+
+      <div *ngIf="isSupervisor" class="header-sup-context">
+        <span class="header-sup-chip header-sup-chip--user">
+          <i class="fa-solid fa-user-shield" aria-hidden="true"></i>
+          <span class="text-truncate">{{ supervisorName }}</span>
+        </span>
+        <span
+          class="header-sup-chip"
+          [class.header-sup-chip--office]="!hasGateScope"
+          [class.header-sup-chip--gate]="hasGateScope"
+        >
+          <i
+            class="fa-solid"
+            [ngClass]="hasGateScope ? 'fa-door-open' : 'fa-building-columns'"
+            aria-hidden="true"
+          ></i>
+          <span>{{ supervisorScopeLabel }}</span>
+        </span>
+      </div>
     </div>
 
     <div class="header-actions">

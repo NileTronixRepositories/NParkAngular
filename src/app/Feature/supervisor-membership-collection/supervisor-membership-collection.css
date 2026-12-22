@@ -48,7 +48,7 @@
 
 .header-icon-wrapper {
   background: rgba(16, 185, 129, 0.18);
-  border: 1px solid rgba(52, 211, 153, 0.36);
+  border: 0;
 }
 
 .header-icon {
@@ -79,7 +79,10 @@
   gap: 0.45rem;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
 .btn-workspace-pill:hover {
@@ -88,11 +91,48 @@
   color: #ffffff;
 }
 
-/* ===== Recovery & Error Banners ===== */
+.scope-badge-pill {
+  height: 32px;
+  padding: 0 0.78rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.scope-badge-pill--office {
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+}
+
+.scope-badge-pill--gate {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fde68a;
+}
+
+.kpi-strip--membership {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+@media (max-width: 991.98px) {
+  .kpi-strip--membership {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .kpi-strip--membership {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ===== Recovery & Error Banners (Neutral Hairlines Only) ===== */
 .sc-recovery-banner {
   background: #fffbeb;
-  border: 1px solid #fcd34d;
-  border-inline-start: 4px solid #d97706;
+  border: 1px solid #eef2f7;
   border-radius: 12px;
   padding: 0.9rem 1.05rem;
   display: flex;
@@ -152,8 +192,7 @@
 
 .sc-error-banner {
   background: #fef2f2;
-  border: 1px solid #fecaca;
-  border-inline-start: 4px solid #d20a24;
+  border: 1px solid #eef2f7;
   border-radius: 12px;
   padding: 0.75rem 1rem;
   color: #991b1b;
@@ -199,7 +238,10 @@
   gap: 0.45rem;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .seg-tab:hover:not(.is-active) {
@@ -493,7 +535,10 @@
   color: #0f172a;
   font-size: 0.8rem;
   font-weight: 600;
-  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .sc-input:focus {
@@ -525,7 +570,10 @@
   justify-content: center;
   gap: 0.42rem;
   white-space: nowrap;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease,
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
     transform 140ms ease;
 }
 
@@ -545,7 +593,7 @@
   height: 38px;
   padding: 0;
   border-radius: 10px;
-  border: 1.5px solid #fecdd3;
+  border: 1px solid #e6ecf3;
   background: #fff1f2;
   color: #e11d48;
   display: inline-flex;
@@ -553,7 +601,10 @@
   justify-content: center;
   font-size: 0.84rem;
   flex-shrink: 0;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
 .btn-sc-clear:hover:not(:disabled) {
@@ -577,7 +628,7 @@
 
 .btn-sc-soft {
   height: 34px;
-  border: 1px solid #c7d2fe;
+  border: 1px solid #e6ecf3;
   background: #eef2ff;
   color: #3730a3;
 }
@@ -621,7 +672,7 @@
 
 .btn-sc-danger-outline {
   height: 32px;
-  border: 1px solid #fca5a5;
+  border: 1px solid #e6ecf3;
   background: #ffffff;
   color: #b91c1c;
 }
@@ -792,11 +843,13 @@
   border: 1.5px solid #e2e8f0;
   border-radius: 12px;
   padding: 0.8rem 0.9rem;
-  transition: border-color 160ms ease, background-color 160ms ease;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
 .mobile-tx-card--selected {
-  border-color: #059669;
+  border-color: #cbd5e1;
   background: #f0fdf4;
 }
 
@@ -855,7 +908,10 @@
   align-items: center;
   gap: 0.35rem;
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
 }
 
 .sc-page-btn:hover:not(:disabled) {
@@ -980,11 +1036,13 @@
   font-weight: 700;
   color: #0f172a;
   cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
 .confirm-checkbox-box--checked {
-  border-color: #059669;
+  border-color: #cbd5e1;
   background: #ecfdf5;
   color: #065f46;
 }

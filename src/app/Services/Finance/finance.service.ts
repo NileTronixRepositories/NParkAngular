@@ -12,7 +12,7 @@ import { environment } from '../../Shared/environment/environment';
 import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import { LanguageService } from '../i18n/language-service';
 import { AuthResponse, GateType } from '../../Domain/Auth/auth.models';
-import { readJwtClaims } from '../../Domain/Auth/jwt-claims';
+import { mergePermissions, readJwtClaims } from '../../Domain/Auth/jwt-claims';
 import {
   DEFAULT_FINANCE_PAGE_SIZE,
   EmployeeBalance,
@@ -35,6 +35,11 @@ import {
   ParkingSettlementSelection,
   PaymentCategory,
   PaymentSourceRepresentation,
+  SettlementExplorerFilter,
+  SettlementExplorerLineRow,
+  SettlementExplorerPage,
+  SettlementExplorerReceiptRow,
+  SettlementExplorerView,
   SettlementItemSource,
   TemporarySupervisorSession,
   isPositiveMoney,
@@ -78,11 +83,27 @@ export class FinanceService {
     gateType: GateType;
     gateNumber: number;
   }): Observable<TemporarySupervisorSession> {
+    const userName = String(credentials?.userName ?? '').trim();
+    const password = String(credentials?.password ?? '');
+    const gateNumber = Number(credentials?.gateNumber);
+    const gateType = Number(credentials?.gateType) as GateType;
+
+    if (
+      !userName ||
+      userName.length > 100 ||
+      !password ||
+      !Number.isFinite(gateNumber) ||
+      gateNumber <= 0 ||
+      (gateType !== GateType.Entrance && gateType !== GateType.Exit)
+    ) {
+      return throwError(() => new Error('Invalid temporary supervisor login input.'));
+    }
+
     const body = {
-      userName: credentials.userName.trim(),
-      password: credentials.password,
-      gateType: credentials.gateType,
-      gateNumber: credentials.gateNumber,
+      userName,
+      password,
+      gateType,
+      gateNumber,
     };
 
     return this.rawHttp
@@ -104,9 +125,9 @@ export class FinanceService {
             supervisorUserId: claims.userId,
             supervisorName: claims.userName || body.userName || null,
             gateId: String(claims.gateId),
-            role: claims.role || '',
+            role: claims.role || res.roleName || '',
             expiresAt: claims.expiresAt,
-            permissions: claims.permissions,
+            permissions: mergePermissions(res.permissions, claims.permissions),
           };
         }),
       );
@@ -118,6 +139,7 @@ export class FinanceService {
     gateId: string,
     pageNumber = 1,
     employeeUserId?: string,
+    options: FinanceRequestOptions = { skipErrorToast: true },
   ): Observable<GateOutstandingBalance> {
     let params = new HttpParams()
       .set('gateId', gateId)
@@ -127,7 +149,7 @@ export class FinanceService {
     return this.requestGet<GateOutstandingBalance>(
       `${this.financeBase}/gate-outstanding-balance`,
       params,
-      { skipErrorToast: true },
+      { skipErrorToast: true, ...options },
     ).pipe(
       map((balance) => {
         if (
@@ -332,6 +354,90 @@ export class FinanceService {
       new HttpParams(),
       options,
     ).pipe(map((res) => this.normalizeReceipt(res)));
+  }
+
+  getSettlementExplorer<T = SettlementExplorerReceiptRow | SettlementExplorerLineRow>(
+    filter: SettlementExplorerFilter = {},
+    options: FinanceRequestOptions = { skipErrorToast: true },
+  ): Observable<SettlementExplorerPage<T>> {
+    const validationErr = this.validateFilterError({
+      from: filter.from,
+      to: filter.to,
+      pageNumber: filter.pageNumber,
+      pageSize: filter.pageSize,
+    });
+    if (validationErr) return throwError(() => validationErr);
+
+    const view: SettlementExplorerView = filter.view === 'Lines' ? 'Lines' : 'Receipts';
+    const pageNumber = Math.max(1, Math.trunc(filter.pageNumber ?? 1));
+    const pageSize = Math.min(
+      MAX_FINANCE_PAGE_SIZE,
+      Math.max(1, Math.trunc(filter.pageSize ?? DEFAULT_FINANCE_PAGE_SIZE)),
+    );
+
+    let params = new HttpParams()
+      .set('view', view)
+      .set('pageNumber', String(pageNumber))
+      .set('pageSize', String(pageSize));
+
+    if (typeof filter.parkingOnly === 'boolean') {
+      params = params.set('parkingOnly', String(filter.parkingOnly));
+    }
+    if (filter.cashierId?.trim()) params = params.set('cashierId', filter.cashierId.trim());
+    if (filter.paymentGateId?.trim()) {
+      params = params.set('paymentGateId', filter.paymentGateId.trim());
+    }
+    if (filter.supervisorId?.trim()) params = params.set('supervisorId', filter.supervisorId.trim());
+    if (filter.paymentCategory) params = params.set('paymentCategory', filter.paymentCategory);
+    if (filter.settlementId?.trim()) params = params.set('settlementId', filter.settlementId.trim());
+    if (filter.sourceRecordId?.trim()) {
+      params = params.set('sourceRecordId', filter.sourceRecordId.trim());
+    }
+    if (filter.ticketId?.trim()) params = params.set('ticketId', filter.ticketId.trim());
+    if (filter.from?.trim()) params = params.set('from', filter.from.trim());
+    if (filter.to?.trim()) params = params.set('to', filter.to.trim());
+
+    return this.requestGet<any>(`${this.financeBase}/settlements/explorer`, params, options).pipe(
+      map((res): SettlementExplorerPage<T> => {
+        const rows = this.arr(res, 'data', 'Data');
+        const normalizedRows =
+          view === 'Receipts'
+            ? rows.map(
+                (r): SettlementExplorerReceiptRow => ({
+                  settlementId: this.str(r, 'settlementId', 'SettlementId'),
+                  settledAtUtc: this.nullableStr(r, 'settledAtUtc', 'SettledAtUtc'),
+                  supervisorId: this.nullableStr(r, 'supervisorId', 'SupervisorId'),
+                  lineCount: this.num(r, 'lineCount', 'LineCount'),
+                  amount: this.num(r, 'amount', 'Amount'),
+                  drillDown: r?.drillDown ?? r?.DrillDown ?? null,
+                }),
+              )
+            : rows.map(
+                (r): SettlementExplorerLineRow => ({
+                  settlementId: this.nullableStr(r, 'settlementId', 'SettlementId'),
+                  settledAtUtc: this.nullableStr(r, 'settledAtUtc', 'SettledAtUtc'),
+                  supervisorId: this.nullableStr(r, 'supervisorId', 'SupervisorId'),
+                  cashierId: this.nullableStr(r, 'cashierId', 'CashierId'),
+                  paymentGateId: this.nullableStr(r, 'paymentGateId', 'PaymentGateId'),
+                  category: this.normalizeCategory(this.pick(r, 'category', 'Category')),
+                  sourceRecordId: this.str(r, 'sourceRecordId', 'SourceRecordId'),
+                  referenceId: this.nullableStr(r, 'referenceId', 'ReferenceId'),
+                  amount: this.num(r, 'amount', 'Amount'),
+                  businessDate: this.nullableStr(r, 'businessDate', 'BusinessDate'),
+                  pricingMode: this.normalizePricingMode(this.pick(r, 'pricingMode', 'PricingMode')),
+                }),
+              );
+
+        return {
+          view,
+          pagination: res?.pagination ?? { pageNumber, pageSize, totalItems: rows.length },
+          totals: res?.totals ?? {},
+          totalAmount: this.num(res, 'totalAmount', 'TotalAmount'),
+          data: normalizedRows as T[],
+          metadata: res?.metadata ?? {},
+        };
+      }),
+    );
   }
 
   // ==================== HTTP TRANSPORT HELPERS ====================

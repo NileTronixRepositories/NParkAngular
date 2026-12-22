@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { HubConnectionState } from '@microsoft/signalr';
 import { Subject } from 'rxjs';
 
 import { AuthService } from '../../Services/Auth/auth-service';
@@ -333,5 +334,287 @@ describe('TicketComponent camera entry', () => {
     http.match(r => r.url.endsWith('/Finance/gate-outstanding-balance')).forEach(req =>
       req.flush(null, { status: 503, statusText: 'Unavailable' }));
     http.verify();
+  });
+});
+
+describe('TicketComponent direct scanner attachment', () => {
+  const validJpegBase64 = btoa('fake-jpeg-bytes');
+  const validPngBase64 = btoa('fake-png-bytes');
+
+  function makeFakeHubConnection(state: HubConnectionState = HubConnectionState.Connected) {
+    return {
+      state,
+      start: jasmine.createSpy('start').and.resolveTo(),
+      stop: jasmine.createSpy('stop').and.resolveTo(),
+      on: jasmine.createSpy('on'),
+      off: jasmine.createSpy('off'),
+      onreconnecting: jasmine.createSpy('onreconnecting'),
+      onreconnected: jasmine.createSpy('onreconnected'),
+      onclose: jasmine.createSpy('onclose'),
+      invoke: jasmine.createSpy('invoke').and.resolveTo(),
+    };
+  }
+
+  async function setupEntry(options: {
+    hasScanner?: boolean;
+    isSupervisor?: boolean;
+    gateId?: string;
+    connections?: ReturnType<typeof makeFakeHubConnection>[];
+  } = {}) {
+    localStorage.clear();
+    sessionStorage.clear();
+    let activeGate = options.gateId ?? 'gate-1';
+    let loggedIn = true;
+    const sessionChanged$ = new Subject<void>();
+    const isSupervisor = options.isSupervisor ?? false;
+    const hubs = options.connections ?? [makeFakeHubConnection()];
+
+    await TestBed.configureTestingModule({
+      imports: [TicketComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {
+            role: isSupervisor ? 'Supervisor' : 'EntranceCashier',
+            isSupervisor,
+            userId: 'cashier-id',
+            userName: 'cashier-1',
+            sessionChanged$,
+            hasPermission: () => true,
+            isLoggedIn: () => loggedIn,
+            getGateId: () => activeGate,
+            getGateData: () => ({ gateNumber: 1, gateType: 1, hasScanner: options.hasScanner ?? true }),
+          },
+        },
+        {
+          provide: LprSignalRService,
+          useValue: {
+            vehicleDetected$: new Subject<LprVehicleDetectedEvent>(),
+            mqttCaptureDetected$: new Subject(),
+            start: async () => {},
+            stop: async () => {},
+          },
+        },
+      ],
+    }).compileComponents();
+
+    spyOn(TestBed.inject(DashboardHubService), 'start').and.resolveTo();
+    const scanHub = TestBed.inject(ScanHubService);
+    const buildSpy = spyOn<any>(scanHub, 'buildConnection').and.returnValues(...hubs);
+    const joinSpy = spyOn(scanHub, 'joinStation').and.callThrough();
+    const toast = TestBed.inject(ToastServices);
+    const warnSpy = spyOn(toast, 'warn');
+    const errorSpy = spyOn(toast, 'error');
+    const http = TestBed.inject(HttpTestingController);
+
+    const flushInit = (hasScanner = options.hasScanner ?? true) => {
+      http.match((r) => r.url.endsWith('/Gate/operations')).forEach((r) => r.flush([]));
+      http.match((r) => r.url.endsWith('/Finance/gate-outstanding-balance')).forEach((r) =>
+        r.flush(null, { status: 503, statusText: 'Unavailable' }),
+      );
+      http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
+      http.expectOne((r) => r.url.endsWith(`/Gate/${activeGate}/connection-info`)).flush({
+        gateId: activeGate,
+        gateType: 1,
+        lprIp: null,
+        hasScanner,
+      });
+      http.expectOne((r) => r.url.endsWith('/Operational')).flush({
+        gateId: activeGate,
+        priceType: 1,
+      });
+    };
+
+    const fixture = TestBed.createComponent(TicketComponent);
+    fixture.detectChanges();
+    flushInit();
+
+    return {
+      fixture,
+      component: fixture.componentInstance,
+      http,
+      scanHub,
+      buildSpy,
+      joinSpy,
+      warnSpy,
+      errorSpy,
+      hubs,
+      sessionChanged$,
+      flushInit,
+      setActiveGate: (nextGate: string) => {
+        activeGate = nextGate;
+      },
+      setLoggedIn: (value: boolean) => {
+        loggedIn = value;
+      },
+    };
+  }
+
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('connects directly without JoinStation, attaches valid scans regardless of StationId, and submits ScannerPhoto (SC-01..SC-08, SC-12, SC-15)', async () => {
+    const hub = makeFakeHubConnection();
+    const { fixture, component, http, joinSpy } = await setupEntry({
+      hasScanner: true,
+      connections: [hub],
+    });
+
+    expect(hub.start).toHaveBeenCalledTimes(1);
+    expect(hub.invoke).not.toHaveBeenCalled();
+    expect(joinSpy).not.toHaveBeenCalled();
+
+    const deliver = hub.on.calls.first().args[1] as (msg: unknown) => void;
+    deliver({ stationId: 'gate-1', fileName: 'match.jpg', contentType: 'image/jpeg', bytes: validJpegBase64 });
+    deliver({ stationId: 'gate-99', fileName: 'different.png', contentType: 'image/png', bytes: validPngBase64 });
+    deliver({ stationId: 'KIOSK-01', fileName: 'kiosk.jpg', contentType: 'image/jpeg', bytes: validJpegBase64 });
+    deliver({ stationId: '', fileName: 'empty.png', contentType: 'image/png', bytes: [1, 2, 3] });
+    deliver({ fileName: 'missing.jpg', contentType: 'image/jpeg', bytes: validJpegBase64 });
+
+    expect(component.uploadedVehicleImages.length).toBe(5);
+    expect(component.uploadedVehicleImages.every((img) => img.source === 'scanner')).toBeTrue();
+    expect(component.uploadedVehicleImages.every((img) => img.url.startsWith('blob:'))).toBeTrue();
+    expect(component.uploadedVehicleImages.map((img) => img.name)).toEqual([
+      'match.jpg',
+      'different.png',
+      'kiosk.jpg',
+      'empty.png',
+      'missing.jpg',
+    ]);
+
+    component.manualLprPlate = 'ABC 123';
+    await component.createTicket();
+    http.expectOne((r) => r.url.endsWith('/ParkingMemberships/IsMemberShip')).flush({ IsExist: false });
+    const addReq = http.expectOne((r) => r.url.endsWith('/Ticket/AddTicketV2'));
+    const body: FormData = addReq.request.body;
+    const scannerPhoto = body.get('ScannerPhoto') as File | null;
+    const otherImages = body.getAll('TicketsImages') as File[];
+    expect(scannerPhoto).toBeInstanceOf(File);
+    expect(scannerPhoto?.name).toBe('missing.jpg');
+    expect(otherImages.length).toBe(4);
+
+    addReq.flush({
+      entryRequestId: 'req-scan-1',
+      status: 'Completed',
+      entryStatus: 'Issued',
+      entryConfirmationStatus: 'Confirmed',
+      ticketIssued: true,
+      ticketId: 'ticket-scan-1',
+      isSubscriber: false,
+      paymentConfirmed: false,
+      paidAmount: 0,
+      price: 0,
+    });
+    http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
+    http.match((r) => r.url.endsWith('/Finance/gate-outstanding-balance')).forEach((req) =>
+      req.flush(null, { status: 503, statusText: 'Unavailable' }),
+    );
+    fixture.destroy();
+    http.verify();
+  });
+
+  it('safely rejects unsupported PDF and invalid Base64 payloads without attaching (SC-09, SC-10)', async () => {
+    const hub = makeFakeHubConnection();
+    const { fixture, component, warnSpy, errorSpy } = await setupEntry({
+      hasScanner: true,
+      connections: [hub],
+    });
+
+    const deliver = hub.on.calls.first().args[1] as (msg: unknown) => void;
+    deliver({ stationId: 'KIOSK-01', fileName: 'document.pdf', contentType: 'application/pdf', bytes: validJpegBase64 });
+    deliver({ stationId: 'KIOSK-01', fileName: 'corrupt.jpg', contentType: 'image/jpeg', bytes: '%%%not-valid-base64%%%' });
+
+    expect(component.uploadedVehicleImages.length).toBe(0);
+    expect(warnSpy).toHaveBeenCalledWith(component.t('invalid_vehicle_image'));
+    expect(errorSpy).toHaveBeenCalledWith(component.t('invalid_vehicle_image'));
+    fixture.destroy();
+  });
+
+  it('restores reception after SignalR reconnect and ignores obsolete connection events (SC-11, SC-13, SC-17)', async () => {
+    const firstHub = makeFakeHubConnection();
+    const secondHub = makeFakeHubConnection();
+    const { fixture, component, flushInit } = await setupEntry({
+      hasScanner: true,
+      connections: [firstHub, secondHub],
+    });
+
+    const deliverFirst = firstHub.on.calls.first().args[1] as (msg: unknown) => void;
+    firstHub.state = HubConnectionState.Reconnecting;
+    firstHub.onreconnecting.calls.first().args[0]();
+    firstHub.state = HubConnectionState.Connected;
+    firstHub.onreconnected.calls.first().args[0]();
+
+    deliverFirst({ stationId: 'OTHER', fileName: 'reconnected.jpg', contentType: 'image/jpeg', bytes: validJpegBase64 });
+    expect(component.uploadedVehicleImages.length).toBe(1);
+    expect(firstHub.invoke).not.toHaveBeenCalled();
+
+    // Navigate away and return to Entry page: no duplicate subscriptions and obsolete connection ignored.
+    fixture.destroy();
+    expect(firstHub.stop).toHaveBeenCalledTimes(1);
+
+    const nextFixture = TestBed.createComponent(TicketComponent);
+    nextFixture.detectChanges();
+    flushInit(true);
+    const nextComponent = nextFixture.componentInstance;
+
+    const deliverSecond = secondHub.on.calls.first().args[1] as (msg: unknown) => void;
+    deliverFirst({ stationId: 'OTHER', fileName: 'obsolete.jpg', contentType: 'image/jpeg', bytes: validJpegBase64 });
+    deliverSecond({ stationId: 'KIOSK-01', fileName: 'fresh.png', contentType: 'image/png', bytes: validPngBase64 });
+
+    expect(nextComponent.uploadedVehicleImages.length).toBe(1);
+    expect(nextComponent.uploadedVehicleImages[0].name).toBe('fresh.png');
+    nextFixture.destroy();
+  });
+
+  it('preserves scanner-disabled gate behavior and supervisor / auth context restrictions (SC-14, SC-16)', async () => {
+    const disabledHub = makeFakeHubConnection();
+    const disabledSetup = await setupEntry({
+      hasScanner: false,
+      connections: [disabledHub],
+    });
+    expect(disabledSetup.buildSpy).not.toHaveBeenCalled();
+    expect(disabledHub.start).not.toHaveBeenCalled();
+    disabledSetup.fixture.destroy();
+
+    TestBed.resetTestingModule();
+    const supervisorHub = makeFakeHubConnection();
+    const supervisorSetup = await setupEntry({
+      hasScanner: true,
+      isSupervisor: true,
+      connections: [supervisorHub],
+    });
+    expect(supervisorSetup.buildSpy).not.toHaveBeenCalled();
+    expect(supervisorHub.start).not.toHaveBeenCalled();
+    (supervisorSetup.scanHub as any).scanSubject.next({
+      stationId: 'KIOSK-01',
+      fileName: 'supervisor-ignored.jpg',
+      contentType: 'image/jpeg',
+      bytes: validJpegBase64,
+    });
+    expect(supervisorSetup.component.uploadedVehicleImages.length).toBe(0);
+    supervisorSetup.fixture.destroy();
+
+    TestBed.resetTestingModule();
+    const contextHub = makeFakeHubConnection();
+    const contextSetup = await setupEntry({
+      hasScanner: true,
+      connections: [contextHub],
+    });
+    const deliver = contextHub.on.calls.first().args[1] as (msg: unknown) => void;
+    contextSetup.setActiveGate('gate-2');
+    deliver({ stationId: 'KIOSK-01', fileName: 'wrong-context.jpg', contentType: 'image/jpeg', bytes: validJpegBase64 });
+    expect(contextSetup.component.uploadedVehicleImages.length).toBe(0);
+
+    contextSetup.setActiveGate('gate-1');
+    contextSetup.sessionChanged$.next();
+    deliver({ stationId: 'KIOSK-01', fileName: 'after-logout.jpg', contentType: 'image/jpeg', bytes: validJpegBase64 });
+    expect(contextSetup.component.uploadedVehicleImages.length).toBe(0);
+    expect(contextHub.stop).toHaveBeenCalledTimes(1);
+    contextSetup.fixture.destroy();
   });
 });

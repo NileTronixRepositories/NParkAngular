@@ -63,11 +63,25 @@ export class ReportsService {
           const summary = report?.summary ?? {};
           const confirmedBasePaidToCashier =
             summary?.confirmedBasePaidToCashier ?? summary?.ConfirmedBasePaidToCashier;
+          const pendingEntryTicketsCount =
+            summary?.pendingEntryTicketsCount ?? summary?.PendingEntryTicketsCount;
+          const acknowledgedExitPendingArchiveCount =
+            summary?.acknowledgedExitPendingArchiveCount ??
+            summary?.AcknowledgedExitPendingArchiveCount;
 
           return {
             ...report,
             summary: {
               ...summary,
+              pendingEntryTicketsCount:
+                pendingEntryTicketsCount !== undefined && pendingEntryTicketsCount !== null
+                  ? Number(pendingEntryTicketsCount)
+                  : undefined,
+              acknowledgedExitPendingArchiveCount:
+                acknowledgedExitPendingArchiveCount !== undefined &&
+                acknowledgedExitPendingArchiveCount !== null
+                  ? Number(acknowledgedExitPendingArchiveCount)
+                  : undefined,
               confirmedBasePaidToCashier:
                 confirmedBasePaidToCashier !== undefined && confirmedBasePaidToCashier !== null
                   ? Number(confirmedBasePaidToCashier)
@@ -352,19 +366,68 @@ export class ReportsService {
       });
     });
 
-    const collectionTransactions = transactions.map((transaction: any) => ({
-      transactionId: this.string(transaction, 'transactionId', 'TransactionId'),
-      transactionTypeId: this.number(transaction, 'transactionTypeId', 'TransactionTypeId'),
-      transactionType: this.string(transaction, 'transactionType', 'TransactionType'),
-      gateId: this.value<string | null>(transaction, 'gateId', 'GateId') ?? null,
-      gateName: this.value<string | number | null>(transaction, 'gateName', 'GateName') ?? null,
-      collectedBy: this.value<string | null>(transaction, 'collectedBy', 'CollectedBy') ?? null,
-      collectedByName:
-        this.value<string | null>(transaction, 'collectedByName', 'CollectedByName') ?? null,
-      collectedAt: this.string(transaction, 'collectedAt', 'CollectedAt'),
-      totalItemsCollected: this.number(transaction, 'totalItemsCollected', 'TotalItemsCollected'),
-      totalAmountCollected: this.number(transaction, 'totalAmountCollected', 'TotalAmountCollected'),
-    }));
+    const collectionTransactions = transactions.map((transaction: any) => {
+      const seenItemKeys = new Set<string>();
+      const rawTickets = this.transactionTickets(transaction);
+      const uniqueTickets = rawTickets
+        .map((ticket: any) => ({
+          itemId: this.string(ticket, 'itemId', 'ItemId'),
+          sourceRecordId: this.string(ticket, 'sourceRecordId', 'SourceRecordId'),
+          financialItemType: this.string(ticket, 'financialItemType', 'FinancialItemType'),
+          responsibleUserId:
+            this.value<string | null>(ticket, 'responsibleUserId', 'ResponsibleUserId') ?? null,
+          responsibleUserName:
+            this.value<string | null>(ticket, 'responsibleUserName', 'ResponsibleUserName') ?? null,
+          source: this.string(ticket, 'source', 'Source'),
+          ticketIdSnapshot: this.string(ticket, 'ticketIdSnapshot', 'TicketIdSnapshot'),
+          ticketUniqueCode: this.string(ticket, 'ticketUniqueCode', 'TicketUniqueCode'),
+          ticketStartDate: this.string(ticket, 'ticketStartDate', 'TicketStartDate'),
+          ticketEndDate:
+            this.value<string | null>(ticket, 'ticketEndDate', 'TicketEndDate') ?? null,
+          originalPrice: this.number(ticket, 'originalPrice', 'OriginalPrice'),
+          exceedAmount: this.number(ticket, 'exceedAmount', 'ExceedAmount'),
+          amountCollected: this.number(ticket, 'amountCollected', 'AmountCollected'),
+          vehicleNumber:
+            this.value<string | null>(ticket, 'vehicleNumber', 'VehicleNumber') ?? null,
+          cardNumber: this.value<string | null>(ticket, 'cardNumber', 'CardNumber') ?? null,
+          isSubscriber: this.boolean(ticket, 'isSubscriber', 'IsSubscriber'),
+          ticketGateId: this.value<string | null>(ticket, 'ticketGateId', 'TicketGateId') ?? null,
+          ticketExitGateId:
+            this.value<string | null>(ticket, 'ticketExitGateId', 'TicketExitGateId') ?? null,
+        }))
+        .filter((t) => {
+          if (!t.sourceRecordId) return true;
+          const key = `${t.financialItemType.toLowerCase()}:${t.sourceRecordId.toLowerCase()}`;
+          if (seenItemKeys.has(key)) return false;
+          seenItemKeys.add(key);
+          return true;
+        });
+
+      const lines = this.transactionLines(transaction).map((line: any) => ({
+        responsibleUserId:
+          this.value<string | null>(line, 'responsibleUserId', 'ResponsibleUserId') ?? null,
+        responsibleUserName:
+          this.value<string | null>(line, 'responsibleUserName', 'ResponsibleUserName') ?? null,
+        itemsCount: this.number(line, 'itemsCount', 'ItemsCount'),
+        totalAmount: this.number(line, 'totalAmount', 'TotalAmount'),
+      }));
+
+      return {
+        transactionId: this.string(transaction, 'transactionId', 'TransactionId'),
+        transactionTypeId: this.number(transaction, 'transactionTypeId', 'TransactionTypeId'),
+        transactionType: this.string(transaction, 'transactionType', 'TransactionType'),
+        gateId: this.value<string | null>(transaction, 'gateId', 'GateId') ?? null,
+        gateName: this.value<string | number | null>(transaction, 'gateName', 'GateName') ?? null,
+        collectedBy: this.value<string | null>(transaction, 'collectedBy', 'CollectedBy') ?? null,
+        collectedByName:
+          this.value<string | null>(transaction, 'collectedByName', 'CollectedByName') ?? null,
+        collectedAt: this.string(transaction, 'collectedAt', 'CollectedAt'),
+        totalItemsCollected: this.number(transaction, 'totalItemsCollected', 'TotalItemsCollected'),
+        totalAmountCollected: this.number(transaction, 'totalAmountCollected', 'TotalAmountCollected'),
+        lines,
+        tickets: uniqueTickets,
+      };
+    });
 
     const enterTicketsCount =
       this.nullableNumber(report, 'totalEnterTicketsCollected', 'TotalEnterTicketsCollected') ?? 0;

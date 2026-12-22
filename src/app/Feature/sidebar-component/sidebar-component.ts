@@ -66,8 +66,10 @@ export class SidebarComponent implements OnDestroy {
       logout: 'تسجيل الخروج',
       gateSelection: 'اختيار البوابة',
       workspaceSelection: 'اختر نوع العمل',
-      membershipCollection: 'تحصيل إيرادات الاشتراكات',
+      membershipCollection: 'تحصيل اشتراكات المكتب',
+      gateMembershipCollection: 'تحصيل اشتراكات البوابة',
       parkingSettlement: 'تسوية مدفوعات المواقف',
+      supervisorReports: 'تقارير المشرف',
       financeReconciliation: 'المراجعة والمطابقة المالية',
       expandSidebar: 'توسيع القائمة',
       collapseSidebar: 'طي القائمة',
@@ -99,8 +101,10 @@ export class SidebarComponent implements OnDestroy {
       logout: 'Logout',
       gateSelection: 'Gate Selection',
       workspaceSelection: 'Select Workspace',
-      membershipCollection: 'Membership Collection',
+      membershipCollection: 'Office Membership Collection',
+      gateMembershipCollection: 'Gate Membership Collection',
       parkingSettlement: 'Parking Settlement',
+      supervisorReports: 'Supervisor Reports',
       financeReconciliation: 'Financial Reconciliation',
       expandSidebar: 'Expand sidebar',
       collapseSidebar: 'Collapse sidebar',
@@ -153,8 +157,24 @@ export class SidebarComponent implements OnDestroy {
     return this.auth.canAccessMembershipSettlement;
   }
 
+  get canAccessOfficeMembershipSettlement(): boolean {
+    return this.auth.canAccessOfficeMembershipSettlement;
+  }
+
+  get canAccessGateMembershipSettlement(): boolean {
+    return this.auth.canAccessGateMembershipSettlement;
+  }
+
+  get canAccessGateMonitoring(): boolean {
+    return this.auth.canAccessGateMonitoring;
+  }
+
   get canAccessParkingSettlement(): boolean {
     return this.auth.canAccessParkingSettlement;
+  }
+
+  get canAccessSupervisorReports(): boolean {
+    return this.auth.canAccessSupervisorReports;
   }
 
   get canAccessFinanceReconciliation(): boolean {
@@ -205,10 +225,21 @@ export class SidebarComponent implements OnDestroy {
   }
 
   onEntryGateClick(): void {
+    if (this.isSupervisor && !this.canAccessGateMonitoring) {
+      this.toast.error(
+        this.i18n.current === 'ar'
+          ? 'ليس لديك صلاحية GetTickets لمتابعة بوابة الدخول.'
+          : 'You do not have GetTickets permission to monitor entrance gates.',
+      );
+      this.gateOpen = false;
+      return;
+    }
     const gateData = this.auth.getGateData();
-    if (!gateData) {
+    if (!gateData || gateData.gateType !== 1) {
       this.toast.warn(
-        this.i18n.current === 'ar' ? 'يرجى اختيار بوابة أولاً' : 'Please select a gate first',
+        this.i18n.current === 'ar'
+          ? 'يرجى اختيار بوابة دخول أولاً'
+          : 'Please select an entrance gate first',
       );
       this.router.navigate(['/gate-selection']);
       this.gateOpen = false;
@@ -219,10 +250,21 @@ export class SidebarComponent implements OnDestroy {
   }
 
   onExitGateClick(): void {
+    if (this.isSupervisor && !this.canAccessGateMonitoring) {
+      this.toast.error(
+        this.i18n.current === 'ar'
+          ? 'ليس لديك صلاحية GetTickets لمتابعة بوابة الخروج.'
+          : 'You do not have GetTickets permission to monitor exit gates.',
+      );
+      this.gateOpen = false;
+      return;
+    }
     const gateData = this.auth.getGateData();
-    if (!gateData) {
+    if (!gateData || gateData.gateType !== 2) {
       this.toast.warn(
-        this.i18n.current === 'ar' ? 'يرجى اختيار بوابة أولاً' : 'Please select a gate first',
+        this.i18n.current === 'ar'
+          ? 'يرجى اختيار بوابة خروج أولاً'
+          : 'Please select an exit gate first',
       );
       this.router.navigate(['/gate-selection']);
       this.gateOpen = false;

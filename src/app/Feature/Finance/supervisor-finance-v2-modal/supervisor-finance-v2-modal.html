@@ -20,6 +20,7 @@
             <div class="fin-sup-subtitle-row">
               <span class="fin-sup-subtitle" *ngIf="gateNumber != null">
                 {{ isRTL() ? 'البوابة رقم' : 'Gate #' }} {{ gateNumber }}
+                <ng-container *ngIf="gateTypeLabel"> · {{ gateTypeLabel }}</ng-container>
               </span>
               <span class="fin-sup-context-pill" *ngIf="effectiveSupervisorName">
                 <i class="fa-solid fa-user-shield"></i>
@@ -114,6 +115,7 @@
             #supUserInput
             id="finV2SupUser"
             type="text"
+            maxlength="100"
             class="form-control fin-sup-input"
             dir="ltr"
             autocomplete="off"

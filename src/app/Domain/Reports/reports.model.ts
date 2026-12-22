@@ -34,6 +34,8 @@ export interface TicketReportAttachment {
 
 export interface EntranceCashierTicketsReportSummary {
   totalEnteredTicketsCount: number;
+  pendingEntryTicketsCount?: number;
+  acknowledgedExitPendingArchiveCount?: number;
   insideParkTicketsCount: number;
   outsideParkTicketsCount: number;
   insideParkTotalBasePrice: number;
@@ -175,6 +177,34 @@ export interface SupervisorCollectionsReportSummary {
   grandTotalCollectionsAmount: number;
 }
 
+export interface SupervisorCollectionTransactionLine {
+  responsibleUserId: string | null;
+  responsibleUserName: string | null;
+  itemsCount: number;
+  totalAmount: number;
+}
+
+export interface SupervisorCollectionTransactionTicket {
+  itemId: string;
+  sourceRecordId: string;
+  financialItemType: string;
+  responsibleUserId: string | null;
+  responsibleUserName: string | null;
+  source: string;
+  ticketIdSnapshot: string;
+  ticketUniqueCode: string;
+  ticketStartDate: string;
+  ticketEndDate: string | null;
+  originalPrice: number;
+  exceedAmount: number;
+  amountCollected: number;
+  vehicleNumber: string | null;
+  cardNumber: string | null;
+  isSubscriber: boolean;
+  ticketGateId: string | null;
+  ticketExitGateId: string | null;
+}
+
 export interface SupervisorCollectionTransaction {
   transactionId: string;
   transactionTypeId: number;
@@ -186,6 +216,8 @@ export interface SupervisorCollectionTransaction {
   collectedAt: string;
   totalItemsCollected: number;
   totalAmountCollected: number;
+  lines?: SupervisorCollectionTransactionLine[];
+  tickets?: SupervisorCollectionTransactionTicket[];
 }
 
 export interface SupervisorTicketCollectorSummary {

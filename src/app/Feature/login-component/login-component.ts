@@ -45,6 +45,7 @@ import { FooterComponent } from '../footer-component/footer-component';
           usernamePh: 'أدخل اسم المستخدم',
           passwordPh: '••••••••',
           usernameRequired: 'اسم المستخدم مطلوب.',
+          usernameMaxLength: 'اسم المستخدم يجب ألا يتجاوز 100 حرف.',
           passwordRequired: 'كلمة المرور مطلوبة.',
           tabSessionNotice: 'تبقى الجلسة مستقلة ونشطة في علامة التبويب الحالية فقط.',
           forgotPassword: 'نسيت كلمة المرور؟',
@@ -87,6 +88,7 @@ import { FooterComponent } from '../footer-component/footer-component';
           usernamePh: 'Enter your username',
           passwordPh: '••••••••',
           usernameRequired: 'Username is required.',
+          usernameMaxLength: 'Username must not exceed 100 characters.',
           passwordRequired: 'Password is required.',
           tabSessionNotice: 'Sessions stay isolated and active in this browser tab only.',
           forgotPassword: 'Forgot password?',
@@ -147,7 +149,7 @@ export class LoginComponent {
 
   // ====== Forms ======
   form = this.fb.group({
-    username: ['', [Validators.required]],
+    username: ['', [Validators.required, Validators.maxLength(100)]],
     password: ['', [Validators.required]],
   });
 

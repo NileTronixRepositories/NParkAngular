@@ -28,6 +28,42 @@ export class HeaderComponent {
     return this.lang.current === 'ar' ? 'تسجيل الخروج' : 'Logout';
   }
 
+  get isSupervisor(): boolean {
+    return this.auth.isSupervisor;
+  }
+
+  get supervisorName(): string {
+    return this.auth.userName || (this.lang.isRTL() ? 'المشرف' : 'Supervisor');
+  }
+
+  get supervisorScopeLabel(): string {
+    if (!this.auth.hasGateScope()) {
+      return this.lang.isRTL() ? 'نطاق المكتب' : 'Office Scope';
+    }
+    const gateNum = this.auth.getGateData()?.gateNumber;
+    const gateType = Number(this.auth.getGateData()?.gateType ?? 0);
+    const typeLabel =
+      gateType === 1
+        ? this.lang.isRTL()
+          ? 'دخول'
+          : 'Entry'
+        : gateType === 2
+          ? this.lang.isRTL()
+            ? 'خروج'
+            : 'Exit'
+          : '';
+    if (gateNum != null) {
+      return this.lang.isRTL()
+        ? `بوابة ${gateNum}${typeLabel ? ' · ' + typeLabel : ''}`
+        : `Gate #${gateNum}${typeLabel ? ' · ' + typeLabel : ''}`;
+    }
+    return this.lang.isRTL() ? 'نطاق البوابة' : 'Gate Scope';
+  }
+
+  get hasGateScope(): boolean {
+    return this.auth.hasGateScope();
+  }
+
   get homeRoute(): string {
     if (this.auth.role === 'Supervisor') {
       return '/supervisor/workspace-selection';

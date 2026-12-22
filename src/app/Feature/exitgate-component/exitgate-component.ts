@@ -1,9 +1,12 @@
 import { ActiveTicketsBlockComponent } from './active-tickets-block';
 import { ExitGateBalanceComponent } from './exit-gate-balance';
+import { ExitTodayTicketsComponent } from './exit-today-tickets';
+import { SupervisorGateOperationsComponent } from '../Shared/supervisor-gate-operations/supervisor-gate-operations';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, Inject, OnInit, OnDestroy, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
 
 import {
   TicketDto,
@@ -108,8 +111,11 @@ interface ExitValidationOptions {
   standalone: true,
   imports: [
     CommonModule,
+    RouterModule,
     ActiveTicketsBlockComponent,
     ExitGateBalanceComponent,
+    ExitTodayTicketsComponent,
+    SupervisorGateOperationsComponent,
     FormsModule,
     ExitGateDevicesBlockComponent,
     ExitSanctionsBlockComponent,
@@ -365,6 +371,14 @@ export class ExitgateComponent implements OnInit, OnDestroy {
 
   get isSupervisor(): boolean {
     return !!this.session?.supervisor;
+  }
+
+  get canSettleMemberships(): boolean {
+    return this.isSupervisor && !!this.auth.canAccessGateMembershipSettlement;
+  }
+
+  get supervisorName(): string | null {
+    return this.auth.userName;
   }
 
   ngOnInit(): void {
@@ -2480,7 +2494,12 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: (op) => {
-          if (!this.scopedOperation(op) || op.operationId !== payload.operationId) return;
+          if (
+            !this.currentSession ||
+            !this.sameId(op.gateId, this.currentGateId) ||
+            op.operationId !== payload.operationId
+          )
+            return;
           this.reconciled.add(op.operationId);
           this.syncReconcilableGateOperation(this.gateOperationStore.upsertOperation(op));
           delete this.supervisorReconcileEvidence[payload.operationId];
@@ -2500,7 +2519,13 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   private readonly reconciled = new Set<string>();
 
   private syncReconcilableGateOperation(op: GateOperationResponse): void {
-    if (!this.scopedOperation(op) || !['TimedOut', 'Unknown'].includes(op.status)) return;
+    if (
+      !this.currentSession ||
+      !this.sameId(op.gateId, this.currentGateId) ||
+      op.completionMode !== 'Hardware' ||
+      !['TimedOut', 'Unknown'].includes(op.status)
+    )
+      return;
     if (this.reconciled.has(op.operationId)) {
       this.reconcilableGateOperations = this.reconcilableGateOperations.filter(
         (row) => row.operationId !== op.operationId,
@@ -2565,8 +2590,18 @@ export class ExitgateComponent implements OnInit, OnDestroy {
             this.gateOperationStore.upsertOperation(res.body, true);
             if (isInFlightGateOperationStatus(res.body.status)) {
               this.gateOperationStore.startPolling(res.body.operationId);
+              this.notify('info', 'manual_open_sent');
+            } else if (res.body.status === 'Completed') {
+              this.notify('success', 'gate_opened_successfully');
+            } else if (res.body.status === 'Failed') {
+              this.notify('error', 'gate_execution_failed');
+            } else if (res.body.status === 'TimedOut') {
+              this.notify('warn', 'gate_execution_timed_out');
+              if (this.session?.canSettle) this.syncReconcilableGateOperation(res.body);
+            } else {
+              this.notify('warn', 'gate_execution_unknown');
+              if (this.session?.canSettle) this.syncReconcilableGateOperation(res.body);
             }
-            this.notify('success', 'manual_open_sent');
           } else this.notify('warn', 'open_gate_failed');
         },
         error: (err) => {

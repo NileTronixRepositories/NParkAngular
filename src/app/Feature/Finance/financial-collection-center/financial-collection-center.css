@@ -18,7 +18,7 @@
 
 .fin-header-icon {
   background: rgba(16, 185, 129, 0.18);
-  border: 1px solid rgba(52, 211, 153, 0.36);
+  border: 0;
 }
 
 .fin-header-icon .header-icon {

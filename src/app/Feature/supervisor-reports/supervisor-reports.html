@@ -1,0 +1,666 @@
+<div class="sr-page container-fluid px-2 py-1" [attr.dir]="dir()" [class.page-rtl]="isRTL()" [class.sr-rtl]="isRTL()">
+  <!-- Global NPark Page Header Contract -->
+  <header class="page-header mb-2 sr-page-header">
+    <div class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-2">
+      <div class="d-flex align-items-center gap-3 min-w-0">
+        <div class="header-icon-wrapper d-flex align-items-center justify-content-center sr-header-icon-box" aria-hidden="true">
+          <i class="fa-solid fa-chart-pie header-icon"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="page-title mb-0 fw-bold">{{ 'pageTitle' | t }}</h1>
+          <p class="page-subtitle mb-0">{{ 'pageSubtitle' | t }}</p>
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="sr-scope-pill">
+          <i class="fa-solid fa-user-shield" aria-hidden="true"></i>
+          <span>{{ supervisorName }}</span>
+          @if (gateNumber !== null) {
+            <span>· #{{ gateNumber }}</span>
+          }
+        </span>
+        @if (activeGateRoute; as gateRoute) {
+          <a [routerLink]="gateRoute" class="btn-workspace-pill">
+            <i class="fa-solid fa-door-open" aria-hidden="true"></i>
+            <span>{{ 'activeGateLink' | t }}</span>
+          </a>
+        }
+        <a routerLink="/finance/settlement" class="btn-workspace-pill">
+          <i class="fa-solid fa-coins" aria-hidden="true"></i>
+          <span>{{ 'settlementCenter' | t }}</span>
+        </a>
+        @if (canAccessGateMemberships) {
+          <a routerLink="/supervisor/gate-membership-collection" class="btn-workspace-pill">
+            <i class="fa-solid fa-id-badge" aria-hidden="true"></i>
+            <span>{{ 'gateMemberships' | t }}</span>
+          </a>
+        }
+        <a routerLink="/supervisor/workspace-selection" class="btn-workspace-pill">
+          <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+          <span>{{ 'workspaces' | t }}</span>
+        </a>
+        <a routerLink="/gate-selection" class="btn-workspace-pill">
+          <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+          <span>{{ 'switchGate' | t }}</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Date Range Filter Bar -->
+  <section class="sr-surface sr-filter-bar mb-2">
+    <div class="sr-presets">
+      <button type="button" class="sr-preset-btn" (click)="applyPreset('today')">{{ 'presetToday' | t }}</button>
+      <button type="button" class="sr-preset-btn" (click)="applyPreset('yesterday')">{{ 'presetYesterday' | t }}</button>
+      <button type="button" class="sr-preset-btn" (click)="applyPreset('last7')">{{ 'presetLast7' | t }}</button>
+      <button type="button" class="sr-preset-btn" (click)="applyPreset('month')">{{ 'presetMonth' | t }}</button>
+    </div>
+
+    <div class="sr-date-controls">
+      <label class="sr-date-field">
+        <span>{{ 'fromDate' | t }}</span>
+        <input type="date" class="form-control form-control-sm sr-input" dir="ltr" [(ngModel)]="fromDate" [disabled]="loading()" />
+      </label>
+      <label class="sr-date-field">
+        <span>{{ 'toDate' | t }}</span>
+        <input type="date" class="form-control form-control-sm sr-input" dir="ltr" [(ngModel)]="toDate" [disabled]="loading()" />
+      </label>
+      <button type="button" class="sr-btn-primary" [disabled]="loading()" (click)="loadReports()">
+        @if (loading()) {
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        } @else {
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        }
+        <span>{{ 'loadReport' | t }}</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Error Banner -->
+  @if (errorMessage(); as err) {
+    <div class="sr-alert sr-alert--error mb-2" role="alert">
+      <div class="d-flex align-items-center gap-2">
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+        <span>{{ err }}</span>
+      </div>
+      <button type="button" class="sr-preset-btn" (click)="loadReports()">{{ 'retry' | t }}</button>
+    </div>
+  }
+
+  @if (loading()) {
+    <section class="sr-surface sr-skeleton-wrap mb-2" aria-busy="true">
+      <div class="sr-skeleton-grid">
+        <div class="sr-skeleton-bar"></div>
+        <div class="sr-skeleton-bar"></div>
+        <div class="sr-skeleton-bar"></div>
+        <div class="sr-skeleton-bar"></div>
+      </div>
+      <div class="sr-empty py-2">
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+        <span>{{ 'loading' | t }}</span>
+      </div>
+    </section>
+  } @else if (collectionsSummary() || collectionTransactionsReport()) {
+    <!-- NPark Segmented Tabs (All 9 Section 19 Tabs) -->
+    <nav class="segmented-tabs sr-tabs mb-2" role="tablist">
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'overview'" [attr.aria-selected]="activeTab() === 'overview'" (click)="setTab('overview')">
+        <span>{{ 'tabOverview' | t }}</span>
+      </button>
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'transactions'" [attr.aria-selected]="activeTab() === 'transactions'" (click)="setTab('transactions')">
+        <span>{{ 'tabTransactions' | t }}</span>
+        <span class="seg-count mono">{{ transactionsList().length }}</span>
+      </button>
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'cashiers'" [attr.aria-selected]="activeTab() === 'cashiers'" (click)="setTab('cashiers')">
+        <span>{{ 'tabCashiers' | t }}</span>
+        <span class="seg-count mono">{{ cashierSummaryRows().length }}</span>
+      </button>
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'activeTickets'" [attr.aria-selected]="activeTab() === 'activeTickets'" (click)="setTab('activeTickets')">
+        <span>{{ 'tabActiveTickets' | t }}</span>
+        <span class="seg-count mono">{{ collectionsSummary()?.activeTicketCollections?.length ?? 0 }}</span>
+      </button>
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'archivedTickets'" [attr.aria-selected]="activeTab() === 'archivedTickets'" (click)="setTab('archivedTickets')">
+        <span>{{ 'tabArchivedTickets' | t }}</span>
+        <span class="seg-count mono">{{ collectionsSummary()?.archivedTicketCollections?.length ?? 0 }}</span>
+      </button>
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'collectedSanctions'" [attr.aria-selected]="activeTab() === 'collectedSanctions'" (click)="setTab('collectedSanctions')">
+        <span>{{ 'tabCollectedSanctions' | t }}</span>
+        <span class="seg-count mono">{{ collectionsSummary()?.supervisorExceedCollections?.length ?? 0 }}</span>
+      </button>
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'pendingSanctions'" [attr.aria-selected]="activeTab() === 'pendingSanctions'" (click)="setTab('pendingSanctions')">
+        <span>{{ 'tabPendingSanctions' | t }}</span>
+        <span class="seg-count mono">{{ collectionsSummary()?.pendingExceedCollections?.length ?? 0 }}</span>
+      </button>
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'pendingEntryPayments'" [attr.aria-selected]="activeTab() === 'pendingEntryPayments'" (click)="setTab('pendingEntryPayments')">
+        <span>{{ 'tabPendingEntryPayments' | t }}</span>
+        <span class="seg-count mono">{{ collectionsSummary()?.pendingEntryPayments?.length ?? 0 }}</span>
+      </button>
+      <button type="button" role="tab" class="seg-tab" [class.is-active]="activeTab() === 'settledPendingEntryPayments'" [attr.aria-selected]="activeTab() === 'settledPendingEntryPayments'" (click)="setTab('settledPendingEntryPayments')">
+        <span>{{ 'tabSettledPendingEntry' | t }}</span>
+        <span class="seg-count mono">{{ collectionsSummary()?.settledPendingEntryPayments?.length ?? 0 }}</span>
+      </button>
+    </nav>
+
+    <!-- TAB 1: OVERVIEW (Strictly Separating Received vs Pending) -->
+    @if (activeTab() === 'overview' && (collectionsSummary() || collectionTransactionsReport()); as rep) {
+      <section class="sr-surface mb-2">
+        <div class="sr-section-head">
+          <i class="fa-solid fa-circle-check text-emerald" aria-hidden="true"></i>
+          <span>{{ 'receivedSectionTitle' | t }}</span>
+        </div>
+        <dl class="sr-kpi-strip sr-kpi-strip--4">
+          <div class="sr-kpi">
+            <dt>{{ 'grandTotalReceived' | t }}</dt>
+            <dd class="sr-kpi-val sr-kpi-val--emerald mono" dir="ltr">
+              {{ money(rep.summary.grandTotalCollectionsAmount) }}
+            </dd>
+          </div>
+          <div class="sr-kpi">
+            <dt>{{ 'ticketCollectionsTotal' | t }} ({{ rep.summary.ticketCollectionsCount }})</dt>
+            <dd class="sr-kpi-val mono" dir="ltr">
+              {{ money(rep.summary.ticketCollectionsAmount) }}
+            </dd>
+            <span class="sr-kpi-sub">
+              {{ 'activeTicketCollections' | t }}: {{ money(rep.summary.activeTicketCollectionsAmount) }} ({{ rep.summary.activeTicketCollectionsCount }}) ·
+              {{ 'archivedTicketCollections' | t }}: {{ money(rep.summary.archivedTicketCollectionsAmount) }} ({{ rep.summary.archivedTicketCollectionsCount }})
+            </span>
+          </div>
+          <div class="sr-kpi">
+            <dt>{{ 'collectedSanctionsTotal' | t }} ({{ rep.summary.supervisorExceedCollectionsCount }})</dt>
+            <dd class="sr-kpi-val mono" dir="ltr">
+              {{ money(rep.summary.supervisorExceedCollectionsAmount) }}
+            </dd>
+          </div>
+          <div class="sr-kpi">
+            <dt>{{ 'settledPendingEntryTotal' | t }} ({{ rep.summary.settledPendingEntryPaymentsCount ?? 0 }})</dt>
+            <dd class="sr-kpi-val mono" dir="ltr">
+              {{ money(rep.summary.settledPendingEntryPaymentsAmount ?? 0) }}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="sr-surface">
+        <div class="sr-section-head">
+          <i class="fa-solid fa-clock text-amber" aria-hidden="true"></i>
+          <span>{{ 'pendingSectionTitle' | t }}</span>
+        </div>
+        <dl class="sr-kpi-strip sr-kpi-strip--2">
+          <div class="sr-kpi">
+            <dt>{{ 'pendingSanctionsTotal' | t }} ({{ rep.summary.pendingExceedCollectionsCount }})</dt>
+            <dd class="sr-kpi-val sr-kpi-val--amber mono" dir="ltr">
+              {{ money(rep.summary.pendingExceedCollectionsAmount) }}
+            </dd>
+          </div>
+          <div class="sr-kpi">
+            <dt>{{ 'pendingEntryTotal' | t }} ({{ rep.summary.pendingEntryPaymentsCount ?? 0 }})</dt>
+            <dd class="sr-kpi-val sr-kpi-val--amber mono" dir="ltr">
+              {{ money(rep.summary.pendingEntryPaymentsAmount ?? 0) }}
+            </dd>
+          </div>
+        </dl>
+      </section>
+    }
+
+    <!-- TAB 2: COLLECTION TRANSACTIONS (API 26) -->
+    @if (activeTab() === 'transactions') {
+      <section class="sr-surface">
+        @if (transactionsList().length === 0) {
+          <div class="sr-empty">{{ 'noData' | t }}</div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 sr-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colType' | t }}</th>
+                  <th>{{ 'colGate' | t }}</th>
+                  <th>{{ 'colCollectedBy' | t }}</th>
+                  <th>{{ 'colCollectedAt' | t }}</th>
+                  <th class="text-center">{{ 'colItems' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                  <th>{{ 'colDetails' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (tx of transactionsList(); track tx.transactionId) {
+                  <tr>
+                    <td class="fw-bold">{{ labelOrDash(tx.transactionType) }}</td>
+                    <td>{{ labelOrDash(tx.gateName) }}</td>
+                    <td>{{ labelOrUnknown(tx.collectedByName) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(tx.collectedAt) }}</td>
+                    <td class="text-center mono">{{ tx.totalItemsCollected }}</td>
+                    <td class="text-end mono fw-bold" dir="ltr">{{ money(tx.totalAmountCollected) }}</td>
+                    <td>
+                      @if ((tx.tickets?.length || 0) > 0 || (tx.lines?.length || 0) > 0) {
+                        <details class="sr-inline-details">
+                          <summary>{{ 'colDetails' | t }} ({{ tx.tickets?.length || tx.lines?.length || 0 }})</summary>
+                          <div class="sr-details-body">
+                            @for (line of tx.lines ?? []; track $index) {
+                              <div class="sr-detail-row">
+                                <span>{{ labelOrUnknown(line.responsibleUserName) }}</span>
+                                <span class="mono" dir="ltr">{{ line.itemsCount }} · {{ money(line.totalAmount) }}</span>
+                              </div>
+                            }
+                            @for (tk of tx.tickets ?? []; track tk.financialItemType + ':' + tk.sourceRecordId + ':' + $index) {
+                              <div class="sr-detail-row sr-detail-row--sub">
+                                <span class="mono">{{ tk.ticketUniqueCode || tk.sourceRecordId }}</span>
+                                <span>{{ tk.financialItemType }} · {{ labelOrUnknown(tk.responsibleUserName) }}</span>
+                                <span class="mono fw-bold" dir="ltr">{{ money(tk.amountCollected) }}</span>
+                              </div>
+                            }
+                          </div>
+                        </details>
+                      } @else {
+                        —
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- TAB 3: CASHIER SUMMARY + DRILL-DOWN TO API 27 -->
+    @if (activeTab() === 'cashiers') {
+      <section class="sr-surface">
+        @if (cashierSummaryRows().length === 0) {
+          <div class="sr-empty">{{ 'noData' | t }}</div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 sr-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colCashier' | t }}</th>
+                  <th class="text-end">{{ 'colEnterTickets' | t }}</th>
+                  <th class="text-end">{{ 'colExitTickets' | t }}</th>
+                  <th class="text-end">{{ 'colExceeds' | t }}</th>
+                  <th class="text-center">{{ 'colItems' | t }}</th>
+                  <th class="text-end">{{ 'colTotal' | t }}</th>
+                  <th class="text-center">{{ 'colDetails' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of cashierSummaryRows(); track row.responsibleUserId || $index) {
+                  <tr>
+                    <td class="fw-bold">{{ labelOrUnknown(row.responsibleUserName) }}</td>
+                    <td class="text-end mono" dir="ltr">{{ money(row.enterTicketsAmount) }} ({{ row.enterTicketsCount }})</td>
+                    <td class="text-end mono" dir="ltr">{{ money(row.exitTicketsAmount ?? 0) }} ({{ row.exitTicketsCount ?? 0 }})</td>
+                    <td class="text-end mono" dir="ltr">{{ money(row.exceedAmount) }} ({{ row.exceedTransactionsCount }})</td>
+                    <td class="text-center mono">{{ row.totalItemsCount }}</td>
+                    <td class="text-end mono fw-bold" dir="ltr">{{ money(row.totalAmount) }}</td>
+                    <td class="text-center">
+                      @if (row.responsibleUserId && row.responsibleUserId !== 'unknown') {
+                        <button
+                          type="button"
+                          class="sr-preset-btn"
+                          (click)="openCashierTicketsReport(row.responsibleUserId, row.responsibleUserName)"
+                        >
+                          <i class="fa-solid fa-ticket" aria-hidden="true"></i>
+                          <span>{{ 'viewCashierReport' | t }}</span>
+                        </button>
+                      } @else {
+                        —
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- TAB 4: ACTIVE TICKET COLLECTIONS -->
+    @if (activeTab() === 'activeTickets') {
+      <section class="sr-surface">
+        @if (!(collectionsSummary()?.activeTicketCollections?.length)) {
+          <div class="sr-empty">{{ 'noData' | t }}</div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 sr-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colTicketCode' | t }}</th>
+                  <th>{{ 'colCashier' | t }}</th>
+                  <th>{{ 'colVehicle' | t }}</th>
+                  <th>{{ 'colCard' | t }}</th>
+                  <th>{{ 'colStartDate' | t }}</th>
+                  <th>{{ 'colCollectedAt' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of collectionsSummary()!.activeTicketCollections; track row.ticketId + ':' + $index) {
+                  <tr>
+                    <td class="mono fw-bold" dir="ltr">{{ row.uniqueCode }}</td>
+                    <td>{{ labelOrUnknown(row.collectorName) }}</td>
+                    <td>{{ labelOrDash(row.vehicleNumber) }}</td>
+                    <td class="mono" dir="ltr">{{ labelOrDash(row.cardNumber) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.startDate) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.collectedDate) }}</td>
+                    <td class="text-end mono fw-bold" dir="ltr">{{ money(row.collectionAmount) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- TAB 5: ARCHIVED TICKET COLLECTIONS -->
+    @if (activeTab() === 'archivedTickets') {
+      <section class="sr-surface">
+        @if (!(collectionsSummary()?.archivedTicketCollections?.length)) {
+          <div class="sr-empty">{{ 'noData' | t }}</div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 sr-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colTicketCode' | t }}</th>
+                  <th>{{ 'colCashier' | t }}</th>
+                  <th>{{ 'colVehicle' | t }}</th>
+                  <th>{{ 'colStartDate' | t }}</th>
+                  <th>{{ 'colEndDate' | t }}</th>
+                  <th>{{ 'colCollectedAt' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of collectionsSummary()!.archivedTicketCollections; track row.ticketId + ':' + $index) {
+                  <tr>
+                    <td class="mono fw-bold" dir="ltr">{{ row.uniqueCode }}</td>
+                    <td>{{ labelOrUnknown(row.collectorName) }}</td>
+                    <td>{{ labelOrDash(row.vehicleNumber) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.startDate) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.endDate) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.collectedDate) }}</td>
+                    <td class="text-end mono fw-bold" dir="ltr">{{ money(row.collectionAmount) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- TAB 6: COLLECTED SANCTIONS -->
+    @if (activeTab() === 'collectedSanctions') {
+      <section class="sr-surface">
+        @if (!(collectionsSummary()?.supervisorExceedCollections?.length)) {
+          <div class="sr-empty">{{ 'noData' | t }}</div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 sr-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colTicketCode' | t }}</th>
+                  <th>{{ 'colVehicle' | t }}</th>
+                  <th>{{ 'colCashier' | t }}</th>
+                  <th>{{ 'colCollectedBy' | t }}</th>
+                  <th>{{ 'colCollectedAt' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of collectionsSummary()!.supervisorExceedCollections; track row.transactionId + ':' + $index) {
+                  <tr>
+                    <td class="mono fw-bold" dir="ltr">{{ row.ticketUniqueCode }}</td>
+                    <td>{{ labelOrDash(row.vehicleNumber) }}</td>
+                    <td>{{ labelOrUnknown(row.exceedCreatedByName) }}</td>
+                    <td>{{ labelOrUnknown(row.supervisorCollectorName) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.supervisorCollectedAt) }}</td>
+                    <td class="text-end mono fw-bold" dir="ltr">{{ money(row.exceedAmount) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- TAB 7: PENDING SANCTIONS -->
+    @if (activeTab() === 'pendingSanctions') {
+      <section class="sr-surface">
+        @if (!(collectionsSummary()?.pendingExceedCollections?.length)) {
+          <div class="sr-empty">{{ 'noData' | t }}</div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 sr-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colTicketCode' | t }}</th>
+                  <th>{{ 'colVehicle' | t }}</th>
+                  <th>{{ 'colCashier' | t }}</th>
+                  <th>{{ 'colGate' | t }}</th>
+                  <th>{{ 'colStartDate' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of collectionsSummary()!.pendingExceedCollections; track row.transactionId + ':' + $index) {
+                  <tr>
+                    <td class="mono fw-bold" dir="ltr">{{ row.ticketUniqueCode }}</td>
+                    <td>{{ labelOrDash(row.vehicleNumber) }}</td>
+                    <td>{{ labelOrUnknown(row.exceedCreatedByName) }}</td>
+                    <td>{{ labelOrDash(row.gateNumber) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.ticketStartDate) }}</td>
+                    <td class="text-end mono fw-bold text-amber" dir="ltr">{{ money(row.exceedAmount) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- TAB 8: PENDING ENTRY PAYMENTS -->
+    @if (activeTab() === 'pendingEntryPayments') {
+      <section class="sr-surface">
+        @if (!(collectionsSummary()?.pendingEntryPayments?.length)) {
+          <div class="sr-empty">{{ 'noData' | t }}</div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 sr-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colEntryRequest' | t }}</th>
+                  <th>{{ 'colCashier' | t }}</th>
+                  <th>{{ 'colGate' | t }}</th>
+                  <th>{{ 'colConfirmedAt' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of collectionsSummary()!.pendingEntryPayments!; track row.entryRequestId + ':' + $index) {
+                  <tr>
+                    <td class="mono fw-bold" dir="ltr">{{ row.entryRequestId }}</td>
+                    <td>{{ labelOrUnknown(row.cashierName || row.cashierId) }}</td>
+                    <td>{{ labelOrDash(row.gateNumber ?? row.gateId) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.confirmedAtUtc) }}</td>
+                    <td class="text-end mono fw-bold text-amber" dir="ltr">{{ money(row.amount) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- TAB 9: SETTLED PENDING ENTRY PAYMENTS -->
+    @if (activeTab() === 'settledPendingEntryPayments') {
+      <section class="sr-surface">
+        @if (!(collectionsSummary()?.settledPendingEntryPayments?.length)) {
+          <div class="sr-empty">{{ 'noData' | t }}</div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 sr-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colEntryRequest' | t }}</th>
+                  <th>{{ 'colCashier' | t }}</th>
+                  <th>{{ 'colGate' | t }}</th>
+                  <th>{{ 'colConfirmedAt' | t }}</th>
+                  <th>{{ 'colCollectedAt' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of collectionsSummary()!.settledPendingEntryPayments!; track row.entryRequestId + ':' + $index) {
+                  <tr>
+                    <td class="mono fw-bold" dir="ltr">{{ row.entryRequestId }}</td>
+                    <td>{{ labelOrUnknown(row.cashierName || row.cashierId) }}</td>
+                    <td>{{ labelOrDash(row.gateNumber ?? row.gateId) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.confirmedAtUtc) }}</td>
+                    <td class="mono" dir="ltr">{{ formatDateTime(row.settledAt) }}</td>
+                    <td class="text-end mono fw-bold text-emerald" dir="ltr">{{ money(row.amount) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+  }
+</div>
+
+<!-- ==================== API 27: ENTRANCE CASHIER TICKETS REPORT MODAL ==================== -->
+@if (cashierReportOpen()) {
+  <div class="sr-modal-backdrop" role="dialog" aria-modal="true" [attr.dir]="dir()" (click)="closeCashierReport()">
+    <div class="sr-modal-card" (click)="$event.stopPropagation()">
+      <header class="sr-modal-header">
+        <div>
+          <h5 class="mb-0 fw-bold">{{ 'cashierReportTitle' | t }} · {{ cashierReportName() }}</h5>
+          <small class="text-muted mono" dir="ltr">{{ fromDate }} → {{ toDate }}</small>
+        </div>
+        <button type="button" class="sr-modal-close" (click)="closeCashierReport()" [attr.aria-label]="'close' | t">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </header>
+
+      <div class="sr-modal-body">
+        @if (cashierReportLoading()) {
+          <div class="sr-empty">
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+            <span>{{ 'loading' | t }}</span>
+          </div>
+        } @else if (cashierReportError(); as cErr) {
+          <div class="sr-alert sr-alert--error">{{ cErr }}</div>
+        } @else if (cashierReport(); as cr) {
+          <!-- Confirmed Paid vs Theoretical Separation (API 27 Critical Rule) -->
+          <div class="sr-surface mb-2">
+            <dl class="sr-kpi-strip sr-kpi-strip--4">
+              <div class="sr-kpi">
+                <dt>{{ 'confirmedPaidToCashier' | t }}</dt>
+                <dd class="sr-kpi-val sr-kpi-val--emerald mono" dir="ltr">
+                  {{ money(cr.summary.confirmedBasePaidToCashier ?? 0) }}
+                </dd>
+              </div>
+              <div class="sr-kpi">
+                <dt>{{ 'totalEntered' | t }}</dt>
+                <dd class="sr-kpi-val mono">{{ cr.summary.totalEnteredTicketsCount }}</dd>
+                <span class="sr-kpi-sub">
+                  {{ 'insidePark' | t }}: {{ cr.summary.insideParkTicketsCount }} · {{ 'outsidePark' | t }}: {{ cr.summary.outsideParkTicketsCount }}
+                </span>
+              </div>
+              <div class="sr-kpi">
+                <dt>{{ 'pendingEntryTickets' | t }}</dt>
+                <dd class="sr-kpi-val mono">{{ cr.summary.pendingEntryTicketsCount ?? 0 }}</dd>
+                <span class="sr-kpi-sub">{{ 'ackExitPendingArchive' | t }}: {{ cr.summary.acknowledgedExitPendingArchiveCount ?? 0 }}</span>
+              </div>
+              <div class="sr-kpi">
+                <dt>{{ 'theoreticalTotal' | t }}</dt>
+                <dd class="sr-kpi-val mono" dir="ltr">{{ money(cr.summary.totalAmount) }}</dd>
+                <span class="sr-kpi-sub">
+                  {{ 'theoreticalBase' | t }}: {{ money(cr.summary.totalBasePrice) }} · {{ 'theoreticalExceed' | t }}: {{ money(cr.summary.totalExceedPrice) }}
+                </span>
+              </div>
+            </dl>
+            <div class="sr-note-strip">{{ 'theoreticalTotalsNote' | t }}</div>
+          </div>
+
+          <div class="segmented-tabs mb-2" role="tablist">
+            <button type="button" role="tab" class="seg-tab" [class.is-active]="cashierReportTab() === 'inside'" (click)="cashierReportTab.set('inside')">
+              <span>{{ 'cashierInsideTab' | t }}</span>
+              <span class="seg-count mono">{{ cr.insideParkTickets.length }}</span>
+            </button>
+            <button type="button" role="tab" class="seg-tab" [class.is-active]="cashierReportTab() === 'outside'" (click)="cashierReportTab.set('outside')">
+              <span>{{ 'cashierOutsideTab' | t }}</span>
+              <span class="seg-count mono">{{ cr.outsideParkTickets.length }}</span>
+            </button>
+          </div>
+
+          @if (cashierReportTab() === 'inside') {
+            <div class="table-responsive sr-surface">
+              <table class="table table-sm align-middle mb-0 sr-table">
+                <thead>
+                  <tr>
+                    <th>{{ 'colTicketCode' | t }}</th>
+                    <th>{{ 'colVehicle' | t }}</th>
+                    <th>{{ 'colStartDate' | t }}</th>
+                    <th class="text-end">{{ 'colTotal' | t }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (tk of cr.insideParkTickets; track tk.ticketId) {
+                    <tr>
+                      <td class="mono fw-bold" dir="ltr">{{ tk.uniqueCode }}</td>
+                      <td>{{ labelOrDash(tk.vehicleNumber) }}</td>
+                      <td class="mono" dir="ltr">{{ formatDateTime(tk.startDate) }}</td>
+                      <td class="text-end mono fw-bold" dir="ltr">{{ money(tk.totalPrice) }}</td>
+                    </tr>
+                  }
+                  @if (cr.insideParkTickets.length === 0) {
+                    <tr><td colspan="4" class="sr-empty">{{ 'noData' | t }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="table-responsive sr-surface">
+              <table class="table table-sm align-middle mb-0 sr-table">
+                <thead>
+                  <tr>
+                    <th>{{ 'colTicketCode' | t }}</th>
+                    <th>{{ 'colVehicle' | t }}</th>
+                    <th>{{ 'colStartDate' | t }}</th>
+                    <th>{{ 'colEndDate' | t }}</th>
+                    <th class="text-end">{{ 'colTotal' | t }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (tk of cr.outsideParkTickets; track tk.ticketId) {
+                    <tr>
+                      <td class="mono fw-bold" dir="ltr">{{ tk.uniqueCode }}</td>
+                      <td>{{ labelOrDash(tk.vehicleNumber) }}</td>
+                      <td class="mono" dir="ltr">{{ formatDateTime(tk.startDate) }}</td>
+                      <td class="mono" dir="ltr">{{ formatDateTime(tk.endDate) }}</td>
+                      <td class="text-end mono fw-bold" dir="ltr">{{ money(tk.totalPrice) }}</td>
+                    </tr>
+                  }
+                  @if (cr.outsideParkTickets.length === 0) {
+                    <tr><td colspan="5" class="sr-empty">{{ 'noData' | t }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        }
+      </div>
+
+      <footer class="sr-modal-footer">
+        <button type="button" class="sr-btn-primary" (click)="closeCashierReport()">{{ 'close' | t }}</button>
+      </footer>
+    </div>
+  </div>
+}

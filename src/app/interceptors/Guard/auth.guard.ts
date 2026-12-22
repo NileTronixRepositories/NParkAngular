@@ -85,10 +85,28 @@ export const authGuard: CanActivateFn = (route, state) => {
   if (route.data?.['mode'] === 'exit') {
     const session = auth.exitSession();
     if (!session) return router.createUrlTree(['/gate-selection']);
-    if (!session.canRead) return router.createUrlTree(['/finance/settlement']);
+    if (!session.canRead) {
+      return router.createUrlTree([
+        session.canSettle ? '/finance/settlement' : '/supervisor/workspace-selection',
+      ]);
+    }
   }
-  if (route.data?.['mode'] === 'entry' && auth.hasGateScope() &&
-      auth.getGateData()?.gateType !== 1) return router.createUrlTree(['/gate-selection']);
+  if (route.data?.['mode'] === 'entry') {
+    if (auth.hasGateScope() && auth.getGateData()?.gateType !== 1) {
+      return router.createUrlTree(['/gate-selection']);
+    }
+    if (userRole === 'Supervisor' && !auth.hasPermission('GetTickets')) {
+      toast.error(
+        lang.isRTL()
+          ? 'ليس لديك صلاحية GetTickets لمتابعة بوابة الدخول.'
+          : 'You do not have the GetTickets permission to monitor entrance gates.',
+      );
+      if (auth.hasPermission('CollectTickets') && auth.hasGateScope()) {
+        return router.createUrlTree(['/finance/settlement']);
+      }
+      return router.createUrlTree(['/supervisor/workspace-selection']);
+    }
+  }
   return true;
 };
 
@@ -117,9 +135,14 @@ export function getRoleDefaultRoute(auth: AuthService, role: string | null): str
       return auth.adminHome;
     case 'Supervisor': {
       if (auth.hasGateScope()) {
-        const gateType = Number(auth.getGateData()?.gateType ?? 0);
-        if (gateType === 1) return '/tickets/entry';
-        if (gateType === 2) return '/tickets/exit';
+        if (auth.hasPermission('GetTickets')) {
+          const gateType = Number(auth.getGateData()?.gateType ?? 0);
+          if (gateType === 1) return '/tickets/entry';
+          if (gateType === 2) return '/tickets/exit';
+        }
+        if (auth.hasPermission('CollectTickets')) return '/finance/settlement';
+        if (auth.hasPermission('SettleMemberships'))
+          return '/supervisor/gate-membership-collection';
       }
       return '/supervisor/workspace-selection';
     }

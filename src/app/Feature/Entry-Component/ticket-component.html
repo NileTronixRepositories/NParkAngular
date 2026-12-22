@@ -24,7 +24,7 @@
             </span>
             <span class="supervisor-mode-pill" *ngIf="isSupervisor">
               <i class="fa-solid fa-shield-halved"></i>
-              <span>{{ t('supervisor_mode') }}</span>
+              <span>{{ t('supervisor_mode') }}<ng-container *ngIf="supervisorName"> · {{ supervisorName }}</ng-container></span>
             </span>
           </h1>
           <p class="page-subtitle mb-0 text-truncate">
@@ -45,7 +45,46 @@
         ></app-search-block-component>
       </div>
 
-      <div class="d-flex align-items-center gap-2 align-self-stretch align-self-md-auto">
+      <div class="d-flex align-items-center gap-2 flex-wrap align-self-stretch align-self-md-auto">
+        <ng-container *ngIf="isSupervisor">
+          <button
+            type="button"
+            class="btn-sup-header-pill"
+            [disabled]="loading"
+            (click)="refreshSupervisorEntryView()"
+          >
+            <i class="fa-solid fa-rotate" [class.fa-spin]="loading"></i>
+            <span>{{ i18n.isRTL() ? 'تحديث' : 'Refresh' }}</span>
+          </button>
+          <a
+            *ngIf="canFinance"
+            routerLink="/finance/settlement"
+            class="btn-sup-header-pill"
+          >
+            <i class="fa-solid fa-coins"></i>
+            <span>{{ i18n.isRTL() ? 'مركز التسوية' : 'Settlement Center' }}</span>
+          </a>
+          <a
+            *ngIf="canFinance"
+            routerLink="/supervisor/reports"
+            class="btn-sup-header-pill"
+          >
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>{{ i18n.isRTL() ? 'التقارير' : 'Reports' }}</span>
+          </a>
+          <a
+            *ngIf="canReadMemberships"
+            routerLink="/supervisor/gate-membership-collection"
+            class="btn-sup-header-pill"
+          >
+            <i class="fa-solid fa-id-badge"></i>
+            <span>{{ i18n.isRTL() ? 'اشتراكات البوابة' : 'Gate Memberships' }}</span>
+          </a>
+          <a routerLink="/gate-selection" class="btn-sup-header-pill">
+            <i class="fa-solid fa-location-dot"></i>
+            <span>{{ i18n.isRTL() ? 'تبديل البوابة' : 'Switch Gate' }}</span>
+          </a>
+        </ng-container>
         <!-- Tour Button -->
         <button
           type="button"
@@ -59,7 +98,17 @@
     </div>
   </div>
 
-  <div class="gate-flow-panel mb-2" *ngIf="!isSupervisor">
+  <!-- Supervisor Gate Operations & Manual Gate Control (API 28-32) -->
+  <app-supervisor-gate-operations
+    *ngIf="isSupervisor && activeGateIdString"
+    [gateId]="activeGateIdString"
+    [gateName]="gatePeripheral?.gateNumber ? (t('gate') + ' ' + gatePeripheral?.gateNumber) : activeGateIdString"
+    [controllerId]="gateConnectionInfo?.controlIp ?? null"
+    [canManualOpen]="canSupervisorManualOpen"
+    [canReconcile]="canFinance"
+  ></app-supervisor-gate-operations>
+
+  <div class="gate-flow-panel mb-2">
     <div class="gate-quick-strip">
       <div class="gate-strip-section gate-strip-info">
         <div class="gate-connection-line">
@@ -81,6 +130,20 @@
         </div>
 
         <div class="gate-info-grid" *ngIf="gateConnectionInfo as info">
+          <div class="gate-info-item" *ngIf="isOperationalConfigReady">
+            <i class="fa-solid fa-tags"></i>
+            <span>{{ i18n.isRTL() ? 'التسعير' : 'Pricing' }}</span>
+            <strong>{{
+              isExitCollectionMode
+                ? (i18n.isRTL() ? 'عند الخروج' : 'At Exit')
+                : (i18n.isRTL() ? 'عند الدخول' : 'At Entry')
+            }}</strong>
+          </div>
+          <div class="gate-info-item" *ngIf="info.controlIp">
+            <i class="fa-solid fa-microchip"></i>
+            <span>{{ i18n.isRTL() ? 'المتحكم' : 'Controller' }}</span>
+            <strong class="mono" dir="ltr">{{ info.controlIp }}</strong>
+          </div>
           <div class="gate-info-item">
             <i class="fa-solid fa-desktop"></i>
             <span>{{ t('pc_device') }}</span>
@@ -223,6 +286,7 @@
     </div>
 
     <app-gate-balance
+      *ngIf="canFinance"
       [defaultExpanded]="isSupervisor"
       (settle)="showFinanceV2SettlementModal = true"
     />
@@ -230,6 +294,7 @@
 
   <!-- Finance V2 Supervisor Parking Settlement Modal (WP J) -->
   <app-supervisor-finance-v2-modal
+    *ngIf="canFinance"
     [show]="showFinanceV2SettlementModal"
     [gateId]="activeGateId"
     [gateNumber]="gatePeripheral?.gateNumber ?? null"

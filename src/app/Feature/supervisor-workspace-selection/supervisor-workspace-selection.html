@@ -31,8 +31,39 @@
             [ngClass]="hasGateScope ? 'fa-door-open' : 'fa-building-columns'"
             aria-hidden="true"
           ></i>
-          <span>{{ (hasGateScope ? 'sessionGateScoped' : 'sessionGateless') | t }}</span>
+          <span>
+            {{ (hasGateScope ? 'sessionGateScoped' : 'sessionGateless') | t }}
+            @if (hasGateScope && activeGateNumber !== null) {
+              (#{{ activeGateNumber }})
+            }
+          </span>
         </span>
+        <button
+          type="button"
+          class="session-logout-pill"
+          [disabled]="reauthLoading()"
+          (click)="reauthenticateForOffice()"
+        >
+          <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+          <span>{{ 'logoutBtn' | t }}</span>
+        </button>
+      </div>
+
+      <!-- Available Permissions Strip -->
+      <div class="workspace-permissions" [attr.aria-label]="'permissionsLabel' | t">
+        @if (availablePermissionKeys.length > 0) {
+          @for (permKey of availablePermissionKeys; track permKey) {
+            <span class="perm-pill">
+              <i class="fa-solid fa-check" aria-hidden="true"></i>
+              <span>{{ permKey | t }}</span>
+            </span>
+          }
+        } @else {
+          <span class="perm-pill perm-pill--empty">
+            <i class="fa-solid fa-lock" aria-hidden="true"></i>
+            <span>{{ 'noPermissionsAssigned' | t }}</span>
+          </span>
+        }
       </div>
     </header>
 
@@ -67,15 +98,25 @@
       <!-- Workspace Cards Grid -->
       <div class="workspace-grid">
         <!-- Workspace A: Gate Operations -->
-        <article class="workspace-card workspace-card--gate">
+        <article
+          class="workspace-card workspace-card--gate"
+          [class.workspace-card--disabled]="!canEnterGateOperations"
+        >
           <div class="workspace-card__top">
             <span class="workspace-card__icon workspace-card__icon--gate" aria-hidden="true">
               <i class="fa-solid fa-road-barrier"></i>
             </span>
-            <span class="workspace-tag workspace-tag--gate">
-              <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
-              <span>{{ 'gateOpsNote' | t }}</span>
-            </span>
+            @if (!canEnterGateOperations) {
+              <span class="workspace-tag workspace-tag--denied">
+                <i class="fa-solid fa-lock" aria-hidden="true"></i>
+                <span>{{ 'noPermissionBadge' | t }}</span>
+              </span>
+            } @else {
+              <span class="workspace-tag workspace-tag--gate">
+                <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+                <span>{{ 'gateOpsNote' | t }}</span>
+              </span>
+            }
           </div>
 
           <div class="workspace-card__copy">
@@ -83,10 +124,18 @@
             <p class="workspace-card__desc">{{ 'gateOpsDesc' | t }}</p>
           </div>
 
+          @if (!canEnterGateOperations) {
+            <div class="workspace-alert workspace-alert--denied" role="status">
+              <i class="fa-solid fa-shield-halved flex-shrink-0 mt-1" aria-hidden="true"></i>
+              <span>{{ 'gateOpsNoPermMsg' | t }}</span>
+            </div>
+          }
+
           <div class="workspace-card__footer">
             <button
               type="button"
               class="workspace-btn workspace-btn--gate"
+              [disabled]="!canEnterGateOperations"
               (click)="selectGateOperations()"
             >
               <span>{{ 'gateOpsCta' | t }}</span>
@@ -103,7 +152,7 @@
         <!-- Workspace B: Membership Revenue Collection -->
         <article
           class="workspace-card workspace-card--membership"
-          [class.workspace-card--disabled]="!canEnterMembershipCollection"
+          [class.workspace-card--disabled]="!hasSettlePermission"
         >
           <div class="workspace-card__top">
             <span
@@ -121,7 +170,7 @@
             } @else {
               <span class="workspace-tag workspace-tag--membership">
                 <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
-                <span>{{ 'membershipColNote' | t }}</span>
+                <span>{{ (hasGateScope ? 'membershipGateNote' : 'membershipColNote') | t }}</span>
               </span>
             }
           </div>
@@ -138,8 +187,16 @@
             </div>
           }
 
-          <div class="workspace-card__footer">
+          <div class="workspace-card__footer workspace-card__footer--stack">
             @if (hasSettlePermission && hasGateScope) {
+              <button
+                type="button"
+                class="workspace-btn workspace-btn--membership"
+                (click)="selectGateMembershipCollection()"
+              >
+                <i class="fa-solid fa-door-open" aria-hidden="true"></i>
+                <span>{{ 'gateMembershipColCta' | t }}</span>
+              </button>
               <button
                 type="button"
                 class="workspace-btn workspace-btn--reauth"

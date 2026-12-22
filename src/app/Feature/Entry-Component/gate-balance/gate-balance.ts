@@ -67,7 +67,12 @@ export class GateBalance implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.subscriptions.add(this.auth.sessionChanged$?.subscribe(() => this.ngOnDestroy()));
     this.subscriptions.add(
-      merge(this.hub.ticketExited$ ?? EMPTY, this.hub.reconnected$, this.hub.ticketAdded$)
+      merge(
+        this.hub.gateBalanceChanged$ ?? EMPTY,
+        this.hub.ticketExited$ ?? EMPTY,
+        this.hub.reconnected$,
+        this.hub.ticketAdded$,
+      )
         .pipe(auditTime(200))
         .subscribe(() => this.refresh()),
     );

@@ -8,7 +8,7 @@ import { AuthService } from '../../Services/Auth/auth-service';
 import { GateType, GateDto } from '../../Domain/Auth/auth.models';
 
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { ToastServices } from '../../Services/Toster/toast-services';
 
 import { LanguageService } from '../../Services/i18n/language-service';
@@ -18,7 +18,7 @@ import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
 @Component({
   selector: 'app-gate-component',
   standalone: true,
-  imports: [CommonModule, TranslatePipePipe],
+  imports: [CommonModule, RouterModule, TranslatePipePipe],
   templateUrl: './gate-component.html',
   styleUrls: ['./gate-component.css'],
   providers: [
@@ -34,6 +34,7 @@ import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
           exit: 'خروج',
           noGates: 'لا توجد بوابات متاحة حالياً',
           gateSelected: 'تم اختيار البوابة بنجاح',
+          backToWorkspaces: 'العودة إلى مساحات العمل',
         },
         en: {
           gateSelection: 'Gate Selection',
@@ -44,6 +45,7 @@ import { I18N_DICT, I18nDict } from '../../Services/i18n/i18n.tokens';
           exit: 'Exit',
           noGates: 'No gates available',
           gateSelected: 'Gate selected successfully',
+          backToWorkspaces: 'Back to Workspaces',
         },
       },
     },
@@ -55,6 +57,7 @@ export class GateComponent {
   private readonly errors = inject(ErrorExtractorService);
   private readonly destroy = inject(DestroyRef);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly toast = inject(ToastServices);
   readonly lang = inject(LanguageService);
   groups: { key: 'entry' | 'exit'; gates: GateDto[] }[] = [];
@@ -62,6 +65,10 @@ export class GateComponent {
   loading = false;
   message = '';
   existingGate?: GateDto;
+
+  get isSupervisor(): boolean {
+    return this.auth.isSupervisor;
+  }
 
   ngOnInit(): void {
     this.getGates();
@@ -114,6 +121,27 @@ export class GateComponent {
           this.toast.success(
             this.lang.isRTL() ? 'تم اختيار البوابة بنجاح' : 'Gate selected successfully',
           );
+          const returnUrl = this.safeGateReturnUrl(
+            this.route.snapshot.queryParamMap.get('returnUrl'),
+          );
+          if (returnUrl) {
+            void this.router.navigateByUrl(returnUrl);
+            return;
+          }
+          if (this.auth.isSupervisor) {
+            if (this.auth.hasPermission('GetTickets')) {
+              void this.router.navigate([
+                gate.gateType === GateType.Entrance ? '/tickets/entry' : '/tickets/exit',
+              ]);
+            } else if (this.auth.hasPermission('CollectTickets')) {
+              void this.router.navigate(['/finance/settlement']);
+            } else if (this.auth.hasPermission('SettleMemberships')) {
+              void this.router.navigate(['/supervisor/gate-membership-collection']);
+            } else {
+              void this.router.navigate(['/supervisor/workspace-selection']);
+            }
+            return;
+          }
           void this.router.navigate([
             gate.gateType === GateType.Entrance ? '/tickets/entry' : '/tickets/exit',
           ]);
@@ -144,6 +172,11 @@ export class GateComponent {
               ? 'تغيرت حالة البوابة. اختر مجدداً.'
               : 'Gate status changed. Select again.';
             this.getGates();
+          } else if (code === 'Gate.NotFound' || err.status === 404) {
+            this.message = ar
+              ? 'لم يتم العثور على البوابة المحددة. يرجى تحديث القائمة.'
+              : 'The selected gate was not found. Refreshing gate list.';
+            this.getGates();
           } else if (code === 'Gate.Assigned') {
             this.message = ar ? 'البوابة مخصصة لمستخدم آخر' : 'Gate assigned to another user.';
           } else if (code === 'Gate.RoleMismatch') {
@@ -155,5 +188,19 @@ export class GateComponent {
           }
         },
       });
+  }
+
+  private safeGateReturnUrl(raw: string | null): string | null {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+    if (
+      trimmed.startsWith('/finance/settlement') ||
+      trimmed.startsWith('/supervisor/reports') ||
+      trimmed.startsWith('/supervisor/gate-membership-collection')
+    ) {
+      return trimmed;
+    }
+    return null;
   }
 }

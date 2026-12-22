@@ -472,3 +472,60 @@ export interface GatePayment {
   ambiguous: boolean;
   settlementEligible: boolean;
 }
+
+export interface GatePaymentMetadata {
+  ticketNumber: string | null;
+  vehicleNumber: string | null;
+  cardNumber: string | null;
+  employeeName: string | null;
+}
+
+export type SettlementExplorerView = 'Lines' | 'Receipts';
+
+export interface SettlementExplorerFilter {
+  view?: SettlementExplorerView;
+  parkingOnly?: boolean;
+  cashierId?: FinanceUUID;
+  paymentGateId?: FinanceUUID;
+  supervisorId?: FinanceUUID;
+  paymentCategory?: PaymentCategory;
+  settlementId?: FinanceUUID;
+  sourceRecordId?: FinanceUUID;
+  ticketId?: FinanceUUID;
+  from?: FinanceDateOnly;
+  to?: FinanceDateOnly;
+  pageNumber?: number;
+  pageSize?: number;
+}
+
+export interface SettlementExplorerReceiptRow {
+  settlementId: FinanceUUID;
+  settledAtUtc: FinanceUtcIso | null;
+  supervisorId: FinanceUUID | null;
+  lineCount: number;
+  amount: FinanceMoney;
+  drillDown?: unknown;
+}
+
+export interface SettlementExplorerLineRow {
+  settlementId: FinanceUUID | null;
+  settledAtUtc: FinanceUtcIso | null;
+  supervisorId: FinanceUUID | null;
+  cashierId: FinanceUUID | null;
+  paymentGateId: FinanceUUID | null;
+  category: PaymentCategory;
+  sourceRecordId: FinanceUUID;
+  referenceId: FinanceUUID | null;
+  amount: FinanceMoney;
+  businessDate: FinanceDateOnly | null;
+  pricingMode: FinancePricingMode;
+}
+
+export interface SettlementExplorerPage<T> {
+  view: SettlementExplorerView;
+  pagination: Pagination;
+  totals: FinancialTotals;
+  totalAmount: FinanceMoney;
+  data: T[];
+  metadata: DashboardMetadata;
+}

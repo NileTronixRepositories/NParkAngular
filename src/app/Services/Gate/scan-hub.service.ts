@@ -4,21 +4,17 @@ import { Subject, Observable } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
 
 export type ScanFileMessage = {
-  stationId: string;
+  stationId?: string | null;
   fileName: string;
   contentType: string;
-  bytes: ArrayBuffer | number[];
-  scannedAtUtc: string;
+  bytes: ArrayBuffer | number[] | string;
+  scannedAtUtc?: string | null;
 };
 
 @Injectable({ providedIn: 'root' })
 export class ScanHubService {
   private conn?: signalR.HubConnection;
   private starting?: Promise<void>;
-  private joining?: Promise<void>;
-  private desired = '';
-  private joined = '';
-  readonly joinFailed$ = new Subject<void>();
   private readonly scanSubject = new Subject<ScanFileMessage>();
   readonly scan$: Observable<ScanFileMessage> = this.scanSubject.asObservable();
 
@@ -35,82 +31,94 @@ export class ScanHubService {
   async start(): Promise<void> {
     if (this.starting) return this.starting;
     if (this.conn && this.conn.state !== signalR.HubConnectionState.Disconnected) return;
+
+    this.conn?.off('ScanFileReceived');
     const conn = (this.conn = this.buildConnection());
+
     conn.on('ScanFileReceived', (message: ScanFileMessage) => {
       if (
-        conn === this.conn &&
-        this.desired &&
-        this.desired === this.joined &&
-        message?.stationId?.trim().toLowerCase() === this.joined.toLowerCase()
+        conn !== this.conn ||
+        conn.state === signalR.HubConnectionState.Disconnected ||
+        !this.isValidScanMessage(message)
       ) {
-        this.scanSubject.next(message);
+        return;
       }
+      this.scanSubject.next(message);
     });
+
     conn.onreconnecting(() => {
-      if (this.conn === conn) this.resetJoin();
+      // Automatic reconnect preserves the active connection and registered ScanFileReceived handler.
     });
+
     conn.onreconnected(() => {
-      if (this.conn !== conn) return;
-      this.resetJoin();
-      return this.joinCurrent(conn);
+      // No station re-registration or duplicate handler attachment required after reconnect.
     });
+
     conn.onclose(() => {
-      if (this.conn === conn && this.desired) {
-        this.resetJoin();
-        this.joinFailed$.next();
+      if (this.conn === conn) {
+        this.conn = undefined;
+        this.starting = undefined;
+        conn.off('ScanFileReceived');
       }
     });
-    this.starting = conn.start().finally(() => {
-      if (conn === this.conn) this.starting = undefined;
-    });
-    return this.starting;
+
+    const pending = conn
+      .start()
+      .then(() => {
+        if (conn !== this.conn) {
+          conn.off('ScanFileReceived');
+          void conn.stop().catch(() => undefined);
+        }
+      })
+      .catch((error) => {
+        if (conn === this.conn) {
+          this.conn = undefined;
+          conn.off('ScanFileReceived');
+        }
+        throw error;
+      })
+      .finally(() => {
+        if (this.starting === pending) {
+          this.starting = undefined;
+        }
+      });
+
+    this.starting = pending;
+    return pending;
   }
 
-  async joinStation(stationId: string): Promise<void> {
-    const station = stationId.trim();
-    if (!station) return this.stop();
-    if (this.desired && this.desired !== station) void this.stop().catch(() => undefined);
-    this.desired = station;
-    const ready = this.start();
-    const conn = this.conn;
-    try {
-      await ready;
-      if (conn && conn === this.conn) await this.joinCurrent(conn);
-    } catch {
-      if (conn === this.conn) this.joinFailed$.next();
-    }
-  }
-
-  private async joinCurrent(conn: signalR.HubConnection): Promise<void> {
-    const station = this.desired;
-    if (!station || this.joined === station || conn.state !== signalR.HubConnectionState.Connected)
-      return;
-    if (this.joining) return this.joining;
-    const join = conn.invoke<void>('JoinStation', station);
-    this.joining = join.catch(() => undefined);
-    const pending = this.joining;
-    try {
-      await join;
-      if (this.joining === pending) this.joined = station;
-    } catch {
-      if (this.joining === pending) this.joinFailed$.next();
-    } finally {
-      if (this.joining === pending) this.joining = undefined;
-    }
-  }
-
-  private resetJoin(): void {
-    this.joined = '';
-    this.joining = undefined;
+  /** @deprecated Station registration is no longer required; delegates directly to start(). */
+  async joinStation(_stationId?: string): Promise<void> {
+    return this.start();
   }
 
   async stop(): Promise<void> {
     const conn = this.conn;
     this.conn = undefined;
     this.starting = undefined;
-    this.desired = '';
-    this.resetJoin();
     conn?.off('ScanFileReceived');
     await conn?.stop();
+  }
+
+  private isValidScanMessage(message: unknown): message is ScanFileMessage {
+    if (!message || typeof message !== 'object') return false;
+    const candidate = message as Partial<ScanFileMessage>;
+    if (typeof candidate.fileName !== 'string' || !candidate.fileName.trim()) return false;
+    if (
+      candidate.contentType !== undefined &&
+      candidate.contentType !== null &&
+      typeof candidate.contentType !== 'string'
+    ) {
+      return false;
+    }
+    return this.hasPayloadBytes(candidate.bytes);
+  }
+
+  private hasPayloadBytes(bytes: unknown): boolean {
+    if (typeof bytes === 'string') return bytes.trim().length > 0;
+    if (bytes instanceof ArrayBuffer) return bytes.byteLength > 0;
+    if (ArrayBuffer.isView(bytes)) return bytes.byteLength > 0;
+    if (Array.isArray(bytes)) return bytes.length > 0;
+    return false;
   }
 }

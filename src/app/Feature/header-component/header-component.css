@@ -75,6 +75,48 @@
   color: #10243b;
 }
 
+.header-sup-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding-inline-start: 0.55rem;
+  border-inline-start: 1px solid #e6ecf3;
+}
+
+.header-sup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.22rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 190px;
+}
+
+.header-sup-chip--user {
+  background: #f1f5f9;
+  color: #10243b;
+}
+
+.header-sup-chip--office {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.header-sup-chip--gate {
+  background: #eef2f7;
+  color: #1e3a5f;
+}
+
+@media (max-width: 640px) {
+  .header-sup-chip--user {
+    display: none;
+  }
+}
+
 .header-actions {
   display: inline-flex;
   align-items: center;

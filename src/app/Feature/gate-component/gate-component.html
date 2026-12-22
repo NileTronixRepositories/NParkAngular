@@ -9,6 +9,12 @@
         <h1 class="gate-panel__title">{{ 'gateSelection' | t }}</h1>
         <p class="gate-panel__subtitle">{{ 'selectGate' | t }}</p>
       </div>
+      @if (isSupervisor) {
+        <a routerLink="/supervisor/workspace-selection" class="gate-back-pill">
+          <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+          <span>{{ 'backToWorkspaces' | t }}</span>
+        </a>
+      }
     </header>
 
     <div class="gate-panel__body">

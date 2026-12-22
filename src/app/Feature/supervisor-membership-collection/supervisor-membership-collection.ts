@@ -2,7 +2,13 @@ import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
-import { Subject, Subscription } from 'rxjs';
+import { EMPTY, Subject, Subscription, expand, of, switchMap, takeUntil } from 'rxjs';
+import { AuthService } from '../../Services/Auth/auth-service';
+import {
+  isPositiveMoney,
+  moneyEquals,
+  validateFinanceDateRange,
+} from '../../Domain/finance/finance.models';
 import {
   ConfirmMembershipSettlementRequest,
   FinancialOperationState,
@@ -50,16 +56,27 @@ interface EmployeeOption {
         ar: {
           pageTitle: 'تحصيل إيرادات الاشتراكات',
           pageSubtitle: 'مراجعة وتحصيل دفعات الاشتراكات المؤكدة من موظفي الاشتراكات',
+          scopeOfficeBadge: 'نطاق المكتب (بدون بوابة)',
+          scopeGateBadge: 'نطاق البوابة',
           backToWorkspaces: 'تبديل مساحة العمل',
           tabUnsettled: 'إيرادات اشتراكات غير مسلمة',
           tabHistory: 'سجل التحصيلات',
           terminologyNote:
             'الإيرادات غير المسلمة تعني دفعات مؤكدة من العميل استلمها الموظف ولم يتم تسليمها للمشرف بعد.',
-          totalUnsettledRevenue: 'إجمالي إيرادات الاشتراكات غير المسلمة',
+          newMembershipRevenue: 'إيرادات إنشاء الاشتراكات',
+          renewalRevenue: 'إيرادات تجديد الاشتراكات',
+          totalMembershipRevenue: 'إجمالي إيرادات الاشتراكات',
+          settledMembershipRevenue: 'إيرادات الاشتراكات المسوّاة',
+          totalUnsettledRevenue: 'إيرادات الاشتراكات غير المسوّاة',
           visibleUnsettledRevenue: 'مجموع الصفحة الحالية فقط',
           totalUnsettledCount: 'إجمالي الدفعات غير المسلمة',
           selectedBatchTitle: 'الدفعة المحددة (معاينة محلية)',
           selectedBatchCount: 'المعاملات المحددة',
+          membershipIdFilter: 'معرّف الاشتراك',
+          membershipIdPlaceholder: 'GUID الاشتراك (اختياري)',
+          mySettlementsOnly: 'تسوياتي فقط',
+          invalidDateRange: 'تاريخ النهاية يجب أن يكون أكبر من أو يساوي تاريخ البداية.',
+          colRequestId: 'معرّف الطلب',
           loadUnsettledError: 'تعذر تحميل الإيرادات غير المسلمة. يرجى المحاولة مرة أخرى.',
           loadHistoryError: 'تعذر تحميل سجل التحصيلات. يرجى المحاولة مرة أخرى.',
           retry: 'إعادة المحاولة',
@@ -135,17 +152,29 @@ interface EmployeeOption {
         },
         en: {
           pageTitle: 'Membership Revenue Collection',
-          pageSubtitle: 'Review and settle confirmed customer membership payments received by employees',
+          pageSubtitle:
+            'Review and settle confirmed customer membership payments received by employees',
+          scopeOfficeBadge: 'Office Scope (No Gate)',
+          scopeGateBadge: 'Gate Scope',
           backToWorkspaces: 'Switch Workspace',
           tabUnsettled: 'Unsettled Membership Revenue',
           tabHistory: 'Settlement History',
           terminologyNote:
             'Unsettled revenue represents confirmed customer payments received by employees that have not yet been handed over to a Supervisor.',
-          totalUnsettledRevenue: 'Total Unsettled Revenue',
+          newMembershipRevenue: 'New Membership Revenue',
+          renewalRevenue: 'Renewal Revenue',
+          totalMembershipRevenue: 'Total Membership Revenue',
+          settledMembershipRevenue: 'Settled Revenue',
+          totalUnsettledRevenue: 'Unsettled Revenue',
           visibleUnsettledRevenue: 'Visible Page Subtotal',
           totalUnsettledCount: 'Total Unsettled Transactions',
           selectedBatchTitle: 'Selected Batch (Client Preview)',
           selectedBatchCount: 'Selected Transactions',
+          membershipIdFilter: 'Membership ID',
+          membershipIdPlaceholder: 'Membership GUID (optional)',
+          mySettlementsOnly: 'My Settlements Only',
+          invalidDateRange: 'To date must be greater than or equal to From date.',
+          colRequestId: 'Request ID',
           loadUnsettledError: 'Failed to load unsettled membership revenue. Please retry.',
           loadHistoryError: 'Failed to load settlement history. Please retry.',
           retry: 'Retry',
@@ -190,7 +219,8 @@ interface EmployeeOption {
           colActions: 'Details',
           viewDetails: 'Details',
           previewTitle: 'Membership Settlement Preview',
-          previewSubtitle: 'Server-calculated authoritative total — preview does not reserve transactions',
+          previewSubtitle:
+            'Server-calculated authoritative total — preview does not reserve transactions',
           serverCalculatedTotal: 'Server-Calculated Total',
           eligibleYes: 'Eligible for Settlement',
           eligibleNo: 'Ineligible for Settlement',
@@ -226,12 +256,37 @@ interface EmployeeOption {
 })
 export class SupervisorMembershipCollectionComponent implements OnInit, OnDestroy {
   public readonly lang = inject(LanguageService);
+  private readonly auth = inject(AuthService);
   private readonly financeSvc = inject(MembershipFinanceService);
   private readonly recoverySvc = inject(MembershipRecoveryService);
   private readonly errorExtractor = inject(ErrorExtractorService);
   private readonly toast = inject(ToastServices);
 
   readonly maxBatchSize = MAX_SETTLEMENT_BATCH_SIZE;
+
+  get hasGateScope(): boolean {
+    return this.auth.hasGateScope();
+  }
+
+  get activeGateNumber(): number | null {
+    return this.auth.getGateData()?.gateNumber ?? null;
+  }
+
+  get activeGateRoute(): string | null {
+    if (!this.hasGateScope || !this.auth.canAccessGateMonitoring) return null;
+    const type = Number(this.auth.getGateData()?.gateType ?? 0);
+    if (type === 1) return '/tickets/entry';
+    if (type === 2) return '/tickets/exit';
+    return null;
+  }
+
+  get canAccessParkingSettlement(): boolean {
+    return this.hasGateScope && !!this.auth.canAccessParkingSettlement;
+  }
+
+  get canAccessSupervisorReports(): boolean {
+    return this.hasGateScope && !!this.auth.canAccessSupervisorReports;
+  }
 
   // ===== Active Tab =====
   activeTab = signal<'unsettled' | 'history'>('unsettled');
@@ -255,6 +310,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   filterFrom = '';
   filterTo = '';
   filterEmployeeId = '';
+  filterMembershipId = '';
   filterTransactionType: '' | 1 | 2 = '';
 
   // Known receiving employees discovered dynamically from backend payment lines
@@ -292,9 +348,23 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
 
   isSubmittingSettlement = computed(() => this.settlementOpState() === 'Submitting');
   isSettlementUnknown = computed(() => this.settlementOpState() === 'OutcomeUnknown');
-  canConfirmSettlement = computed(() => {
+  isPreviewEffectivelyEligible = computed(() => {
     const preview = this.activePreview();
     if (!preview || !preview.eligible) return false;
+    if (preview.unavailableIds.length > 0 || preview.alreadySettledIds.length > 0) return false;
+    if (preview.transactionCount <= 0 || !isPositiveMoney(preview.totalAmount)) return false;
+    if (
+      preview.transactions.length > 0 &&
+      preview.transactions.some((tx) => tx.settlementStatus === 'Settled')
+    ) {
+      return false;
+    }
+    const selEmp = this.selectedEmployeeId();
+    if (selEmp && preview.employeeUserId.toLowerCase() !== selEmp.toLowerCase()) return false;
+    return true;
+  });
+  canConfirmSettlement = computed(() => {
+    if (!this.isPreviewEffectivelyEligible()) return false;
     if (this.isSubmittingSettlement() || this.isSettlementUnknown()) return false;
     return this.supervisorConfirmed();
   });
@@ -314,6 +384,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   historyFrom = '';
   historyTo = '';
   historyEmployeeId = '';
+  historyOnlyMine = false;
 
   // Settlement Details Modal
   detailsLoading = signal(false);
@@ -357,6 +428,16 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   // ==================== UNSETTLED TRANSACTIONS ====================
 
   loadUnsettled(): void {
+    const range = validateFinanceDateRange(this.filterFrom, this.filterTo);
+    if (!range.valid) {
+      this.toast.warn(
+        this.lang.isRTL()
+          ? 'تاريخ النهاية يجب أن يكون أكبر من أو يساوي تاريخ البداية.'
+          : 'To date must be greater than or equal to From date.',
+      );
+      return;
+    }
+
     this.unsettledSub?.unsubscribe();
     this.unsettledLoading.set(true);
     this.unsettledLoadError.set(null);
@@ -366,6 +447,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
         from: this.filterFrom || undefined,
         to: this.filterTo || undefined,
         employeeUserId: this.filterEmployeeId || undefined,
+        membershipId: this.filterMembershipId.trim() || undefined,
         transactionType: this.filterTransactionType || undefined,
         pageNumber: this.unsettledPage(),
         pageSize: this.unsettledPageSize(),
@@ -407,6 +489,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
     this.filterFrom = '';
     this.filterTo = '';
     this.filterEmployeeId = '';
+    this.filterMembershipId = '';
     this.filterTransactionType = '';
     this.unsettledPage.set(1);
     this.loadUnsettled();
@@ -588,30 +671,37 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
     this.settlementError.set(null);
     this.supervisorConfirmed.set(false);
 
-    this.financeSvc.previewSettlement({ employeeUserId, transactionIds }, true).subscribe({
-      next: (preview) => {
-        this.previewLoading.set(false);
-        this.activePreview.set(preview);
-        this.settlementOpState.set(preview.eligible ? 'AwaitingConfirmation' : 'DefinitivelyRejected');
+    this.financeSvc
+      .previewSettlement({ employeeUserId, transactionIds }, true)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: (preview) => {
+          this.previewLoading.set(false);
+          this.activePreview.set(preview);
+          const eligible =
+            preview.eligible &&
+            preview.unavailableIds.length === 0 &&
+            preview.alreadySettledIds.length === 0;
+          this.settlementOpState.set(eligible ? 'AwaitingConfirmation' : 'DefinitivelyRejected');
 
-        if (!preview.eligible) {
-          // Refresh outstanding list when preview reports unavailable or already-settled IDs
-          this.loadUnsettled();
-        }
-      },
-      error: (err) => {
-        this.previewLoading.set(false);
-        const codes = this.errorExtractor.extractErrorCodes(err);
-        if (
-          codes.includes('Membership.TransactionAlreadySettled') ||
-          codes.includes('Membership.SettlementConflict') ||
-          codes.includes('Membership.EmployeeNotFound')
-        ) {
-          this.loadUnsettled();
-        }
-        this.toast.fromProblem(err);
-      },
-    });
+          if (!eligible) {
+            // Refresh outstanding list when preview reports unavailable or already-settled IDs
+            this.loadUnsettled();
+          }
+        },
+        error: (err) => {
+          this.previewLoading.set(false);
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          if (
+            codes.includes('Membership.TransactionAlreadySettled') ||
+            codes.includes('Membership.SettlementConflict') ||
+            codes.includes('Membership.EmployeeNotFound')
+          ) {
+            this.loadUnsettled();
+          }
+          this.toast.fromProblem(err);
+        },
+      });
   }
 
   closePreview(): void {
@@ -659,8 +749,10 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   }
 
   /**
-   * Authoritatively searches Supervisor settlement history for the exact unresolved requestId.
-   * Only clears recovery state when that exact requestId is confirmed in settlement history.
+   * Authoritatively searches Supervisor settlement history across ALL pages for the exact
+   * unresolved requestId (never assuming absence on page 1 means failure).
+   * Verifies requestId, employeeUserId, totalAmount, transactionCount, and transactionIds
+   * before clearing recovery state.
    */
   verifyPendingSettlementInHistory(): void {
     const request = this.pendingSettlementRequest();
@@ -669,18 +761,69 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
     this.verifyingSettlementHistory.set(true);
     this.settlementVerificationNote.set(null);
 
-    this.financeSvc
-      .getSettlements({
+    const pageSize = 100;
+    const supervisorUserId = this.auth.userId || undefined;
+    let foundCandidate: MembershipSettlementResult | null = null;
+
+    const fetchPage = (pageNumber: number) =>
+      this.financeSvc.getSettlements({
         employeeUserId: request.employeeUserId,
-        pageNumber: 1,
-        pageSize: 100,
-      })
+        supervisorUserId,
+        pageNumber,
+        pageSize,
+      });
+
+    fetchPage(1)
+      .pipe(
+        expand((report) => {
+          const matched = report.data.find((item) => item.requestId === request.requestId) ?? null;
+          if (matched) {
+            foundCandidate = matched;
+            return EMPTY;
+          }
+          const loadedSoFar = report.pageNumber * report.pageSize;
+          const hasMore =
+            report.data.length > 0 &&
+            (loadedSoFar < report.totalItems ||
+              (report.totalItems === 0 && report.data.length === pageSize));
+          if (!hasMore || report.pageNumber >= 50) {
+            return EMPTY;
+          }
+          return fetchPage(report.pageNumber + 1);
+        }),
+        takeUntil(this.destroy$),
+      )
       .subscribe({
         next: (report) => {
-          this.verifyingSettlementHistory.set(false);
-          const matched = report.data.find((item) => item.requestId === request.requestId);
+          if (!foundCandidate) {
+            foundCandidate =
+              report.data.find((item) => item.requestId === request.requestId) ?? null;
+          }
+        },
+        complete: () => {
+          if (!foundCandidate) {
+            this.verifyingSettlementHistory.set(false);
+            // Absence does NOT prove failure — preserve recovery lock!
+            this.settlementVerificationNote.set(
+              this.lang.isRTL()
+                ? 'لم يتم العثور على معرّف طلب التحصيل في سجل التحصيلات بعد. عدم وجوده لا يثبت فشله؛ يرجى استخدام استرجاع التحصيل الأصلي.'
+                : 'Settlement Request ID was not matched in settlement history. Absence does not prove failure; replay the original settlement request to confirm.',
+            );
+            return;
+          }
 
-          if (matched) {
+          const candidate = foundCandidate;
+          const verifyAndAccept = (full: MembershipSettlementResult) => {
+            this.verifyingSettlementHistory.set(false);
+            if (!this.matchesPendingSettlement(full, request)) {
+              this.settlementVerificationNote.set(
+                this.lang.isRTL()
+                  ? 'تم العثور على معرّف الطلب لكن بيانات الإيصال لا تطابق الطلب الأصلي. يرجى مراجعة السجل.'
+                  : 'Request ID was found, but receipt details do not match the original request. Please inspect settlement history.',
+              );
+              return;
+            }
+
             this.recoverySvc.clearPending(request.requestId);
             this.pendingSettlementRequest.set(null);
             this.activePreview.set(null);
@@ -689,18 +832,29 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
             this.settlementError.set(null);
             this.settlementVerificationNote.set(null);
             this.selectedMap.set(new Map());
-            this.settlementReceipt.set(matched);
+            this.settlementReceipt.set(full);
             this.loadUnsettled();
             this.loadHistory();
+          };
+
+          if (candidate.transactions && candidate.transactions.length > 0) {
+            verifyAndAccept(candidate);
             return;
           }
 
-          // Absence does NOT prove failure — preserve recovery lock!
-          this.settlementVerificationNote.set(
-            this.lang.isRTL()
-              ? 'لم يتم العثور على معرّف طلب التحصيل في سجل التحصيلات بعد. عدم وجوده لا يثبت فشله؛ يرجى استخدام استرجاع التحصيل الأصلي.'
-              : 'Settlement Request ID was not matched in settlement history. Absence does not prove failure; replay the original settlement request to confirm.',
-          );
+          this.financeSvc
+            .getSettlementById(candidate.settlementId)
+            .pipe(
+              switchMap((detail) => of(detail)),
+              takeUntil(this.destroy$),
+            )
+            .subscribe({
+              next: (detail) => verifyAndAccept(detail),
+              error: () => {
+                // Fall back to summary verification if details endpoint fails
+                verifyAndAccept(candidate);
+              },
+            });
         },
         error: () => {
           this.verifyingSettlementHistory.set(false);
@@ -713,74 +867,93 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
       });
   }
 
-  private dispatchSettlement(
+  private matchesPendingSettlement(
+    receipt: MembershipSettlementResult,
     request: ConfirmMembershipSettlementRequest,
-    isReplay: boolean,
-  ): void {
+  ): boolean {
+    if (receipt.requestId !== request.requestId) return false;
+    if (receipt.employeeUserId.toLowerCase() !== request.employeeUserId.toLowerCase()) return false;
+    if (!moneyEquals(receipt.totalAmount, request.expectedTotalAmount)) return false;
+    if (receipt.transactionCount !== request.transactionIds.length) return false;
+
+    if (receipt.transactions && receipt.transactions.length > 0) {
+      const expected = new Set(request.transactionIds.map((id) => id.toLowerCase()));
+      if (receipt.transactions.length !== expected.size) return false;
+      for (const tx of receipt.transactions) {
+        if (!expected.has(tx.transactionId.toLowerCase())) return false;
+      }
+    }
+    return true;
+  }
+
+  private dispatchSettlement(request: ConfirmMembershipSettlementRequest, isReplay: boolean): void {
     this.settlementOpState.set('Submitting');
     this.settlementError.set(null);
     this.settlementVerificationNote.set(null);
 
-    this.financeSvc.confirmSettlement(request, true).subscribe({
-      next: (result) => {
-        this.recoverySvc.clearPending(request.requestId);
-        this.pendingSettlementRequest.set(null);
-        this.activePreview.set(null);
-        this.supervisorConfirmed.set(false);
-        this.settlementOpState.set('Succeeded');
-        this.selectedMap.set(new Map());
-        this.settlementReceipt.set(result);
-
-        if (!isReplay) {
-          this.toast.success(
-            this.lang.isRTL()
-              ? 'تم تأكيد تحصيل إيرادات الاشتراكات بنجاح'
-              : 'Membership revenue settlement confirmed successfully',
-          );
-        }
-
-        this.loadUnsettled();
-        this.loadHistory();
-      },
-      error: (err) => {
-        const codes = this.errorExtractor.extractErrorCodes(err);
-
-        if (isUncertainFinancialOutcome(err, codes)) {
-          this.settlementOpState.set('OutcomeUnknown');
-          const mapped = codes.length ? this.toast.getReasonMessage(codes[0], '') : '';
-          this.settlementError.set(mapped || this.unknownOutcomeMessage());
-          this.toast.warn(this.unknownOutcomeMessage());
-          return;
-        }
-
-        // Definitive rejection -> clear pending UUID, do NOT mark locally settled, refresh & require new preview
-        this.recoverySvc.clearPending(request.requestId);
-        this.pendingSettlementRequest.set(null);
-        this.settlementOpState.set('DefinitivelyRejected');
-        this.supervisorConfirmed.set(false);
-
-        const staleConflict =
-          codes.includes('Membership.TransactionAlreadySettled') ||
-          codes.includes('Membership.SettlementConflict') ||
-          codes.includes('Membership.SettlementAmountMismatch') ||
-          codes.includes('Membership.InvalidSelection');
-
-        if (staleConflict) {
+    this.financeSvc
+      .confirmSettlement(request, true)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: (result) => {
+          this.recoverySvc.clearPending(request.requestId);
+          this.pendingSettlementRequest.set(null);
           this.activePreview.set(null);
+          this.supervisorConfirmed.set(false);
+          this.settlementOpState.set('Succeeded');
+          this.selectedMap.set(new Map());
+          this.settlementReceipt.set(result);
+
+          if (!isReplay) {
+            this.toast.success(
+              this.lang.isRTL()
+                ? 'تم تأكيد تحصيل إيرادات الاشتراكات بنجاح'
+                : 'Membership revenue settlement confirmed successfully',
+            );
+          }
+
           this.loadUnsettled();
-        }
+          this.loadHistory();
+        },
+        error: (err) => {
+          const codes = this.errorExtractor.extractErrorCodes(err);
 
-        const localized =
-          (codes.length ? this.toast.getReasonMessage(codes[0], '') : '') ||
-          this.errorExtractor.extractErrorMessage(
-            err,
-            this.lang.isRTL() ? 'تعذر تأكيد التحصيل.' : 'Failed to confirm settlement.',
-          );
+          if (isUncertainFinancialOutcome(err, codes)) {
+            this.settlementOpState.set('OutcomeUnknown');
+            const mapped = codes.length ? this.toast.getReasonMessage(codes[0], '') : '';
+            this.settlementError.set(mapped || this.unknownOutcomeMessage());
+            this.toast.warn(this.unknownOutcomeMessage());
+            return;
+          }
 
-        this.settlementError.set(localized);
-        this.toast.error(localized);
-      },
-    });
+          // Definitive rejection -> clear pending UUID, do NOT mark locally settled, refresh & require new preview
+          this.recoverySvc.clearPending(request.requestId);
+          this.pendingSettlementRequest.set(null);
+          this.settlementOpState.set('DefinitivelyRejected');
+          this.supervisorConfirmed.set(false);
+
+          const staleConflict =
+            codes.includes('Membership.TransactionAlreadySettled') ||
+            codes.includes('Membership.SettlementConflict') ||
+            codes.includes('Membership.SettlementAmountMismatch') ||
+            codes.includes('Membership.InvalidSelection');
+
+          if (staleConflict) {
+            this.activePreview.set(null);
+            this.loadUnsettled();
+          }
+
+          const localized =
+            (codes.length ? this.toast.getReasonMessage(codes[0], '') : '') ||
+            this.errorExtractor.extractErrorMessage(
+              err,
+              this.lang.isRTL() ? 'تعذر تأكيد التحصيل.' : 'Failed to confirm settlement.',
+            );
+
+          this.settlementError.set(localized);
+          this.toast.error(localized);
+        },
+      });
   }
 
   closeReceipt(): void {
@@ -791,6 +964,16 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   // ==================== SETTLEMENT HISTORY ====================
 
   loadHistory(): void {
+    const range = validateFinanceDateRange(this.historyFrom, this.historyTo);
+    if (!range.valid) {
+      this.toast.warn(
+        this.lang.isRTL()
+          ? 'تاريخ النهاية يجب أن يكون أكبر من أو يساوي تاريخ البداية.'
+          : 'To date must be greater than or equal to From date.',
+      );
+      return;
+    }
+
     this.historySub?.unsubscribe();
     this.historyLoading.set(true);
     this.historyLoadError.set(null);
@@ -800,6 +983,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
         from: this.historyFrom || undefined,
         to: this.historyTo || undefined,
         employeeUserId: this.historyEmployeeId || undefined,
+        supervisorUserId: this.historyOnlyMine ? this.auth.userId || undefined : undefined,
         pageNumber: this.historyPage(),
         pageSize: this.historyPageSize(),
       })
@@ -839,6 +1023,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
     this.historyFrom = '';
     this.historyTo = '';
     this.historyEmployeeId = '';
+    this.historyOnlyMine = false;
     this.historyPage.set(1);
     this.loadHistory();
   }

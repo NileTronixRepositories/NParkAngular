@@ -22,12 +22,17 @@ import {
   FinanceOperationState,
   FinancePaymentKey,
   FinancePaymentLine,
+  GateOutstandingBalance,
+  GatePaymentMetadata,
   MAX_PARKING_SETTLEMENT_ITEMS,
   ParkingSettlementConfirmation,
   ParkingSettlementPreview,
   ParkingSettlementReceipt,
   PaymentCategory,
   PendingSettlementRecoveryRecord,
+  SettlementExplorerLineRow,
+  SettlementExplorerReceiptRow,
+  SettlementExplorerView,
   deriveReceiptBreakdown,
   formatMoney,
   isPaymentSelectableForParkingSettlement,
@@ -92,6 +97,8 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   @Input() canReadMemberships = false;
   @Input() userDirectory: ReadonlyMap<string, string> = new Map();
   @Input() gateDirectory: ReadonlyMap<string, string> = new Map();
+  @Input() paymentMetaDirectory: ReadonlyMap<string, GatePaymentMetadata> = new Map();
+  @Input() gateOverview: GateOutstandingBalance | null = null;
   @Input() receiptPrinterName: string | null = null;
   @Input() printReceiptEnabled = true;
   @Input() autoPrintReceipt = false;
@@ -184,6 +191,17 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   historyFrom = signal<string>('');
   historyTo = signal<string>('');
   historyEmployeeUserId = signal<string>('');
+  historyMode = signal<'batches' | 'explorerReceipts' | 'explorerLines'>('batches');
+  explorerLoading = signal(false);
+  explorerError = signal<string | null>(null);
+  explorerReceiptRows = signal<SettlementExplorerReceiptRow[]>([]);
+  explorerLineRows = signal<SettlementExplorerLineRow[]>([]);
+  explorerTotalAmount = signal<number | null>(null);
+  explorerTotalItems = signal<number | null>(null);
+  explorerPage = signal(1);
+  explorerTotalPages = computed(() =>
+    Math.max(1, Math.ceil((this.explorerTotalItems() ?? 0) / this.historyPageSize())),
+  );
   detailReceipt = signal<ParkingSettlementReceipt | null>(null);
   detailLoading = signal(false);
 
@@ -228,6 +246,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   private unsettledSub?: Subscription;
   private previewSub?: Subscription;
   private historySub?: Subscription;
+  private explorerSub?: Subscription;
   private detailSub?: Subscription;
   private printSub?: Subscription;
   private autoPrintedSettlementIds = new Set<string>();
@@ -387,6 +406,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     this.unsettledSub?.unsubscribe();
     this.previewSub?.unsubscribe();
     this.historySub?.unsubscribe();
+    this.explorerSub?.unsubscribe();
     this.detailSub?.unsubscribe();
   }
 
@@ -1465,6 +1485,147 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     if (nextPage < 1 || nextPage > this.historyTotalPages()) return;
     this.historyPage.set(nextPage);
     this.loadHistory();
+  }
+
+  switchHistoryMode(mode: 'batches' | 'explorerReceipts' | 'explorerLines'): void {
+    this.historyMode.set(mode);
+    if (mode === 'batches') {
+      this.loadHistory();
+      return;
+    }
+    this.explorerPage.set(1);
+    this.loadSettlementExplorer();
+  }
+
+  applyHistoryFilters(): void {
+    if (this.historyMode() === 'batches') {
+      this.historyPage.set(1);
+      this.loadHistory();
+    } else {
+      this.explorerPage.set(1);
+      this.loadSettlementExplorer();
+    }
+  }
+
+  clearHistoryFilters(): void {
+    this.historyFrom.set('');
+    this.historyTo.set('');
+    this.applyHistoryFilters();
+  }
+
+  loadSettlementExplorer(): void {
+    if (!this.canSubmitParkingSettlement) return;
+    const range = validateFinanceDateRange(this.historyFrom(), this.historyTo());
+    if (!range.valid) {
+      this.toast.warn(this.t('invalidDateRange'));
+      return;
+    }
+    const mode = this.historyMode();
+    if (mode === 'batches') {
+      this.loadHistory();
+      return;
+    }
+
+    const view: SettlementExplorerView = mode === 'explorerLines' ? 'Lines' : 'Receipts';
+    this.explorerSub?.unsubscribe();
+    const ctxVer = this.activeContextVersion;
+    this.explorerLoading.set(true);
+    this.explorerError.set(null);
+
+    this.explorerSub = this.financeSvc
+      .getSettlementExplorer(
+        {
+          view,
+          parkingOnly: true,
+          paymentGateId: this.effectiveGateId() || undefined,
+          cashierId: this.historyEmployeeUserId().trim() || undefined,
+          from: this.historyFrom().trim() || undefined,
+          to: this.historyTo().trim() || undefined,
+          pageNumber: this.explorerPage(),
+          pageSize: this.historyPageSize(),
+        },
+        this.activeScopeOptions,
+      )
+      .pipe(
+        finalize(() => {
+          if (ctxVer === this.activeContextVersion) {
+            this.explorerLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (page) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          if (view === 'Lines') {
+            this.explorerLineRows.set(page.data as SettlementExplorerLineRow[]);
+            this.explorerReceiptRows.set([]);
+          } else {
+            this.explorerReceiptRows.set(page.data as SettlementExplorerReceiptRow[]);
+            this.explorerLineRows.set([]);
+          }
+          this.explorerTotalAmount.set(page.totalAmount);
+          this.explorerTotalItems.set(page.pagination?.totalItems ?? page.data.length);
+        },
+        error: (err) => {
+          if (ctxVer !== this.activeContextVersion) return;
+          this.explorerReceiptRows.set([]);
+          this.explorerLineRows.set([]);
+          this.explorerTotalAmount.set(null);
+          this.explorerTotalItems.set(null);
+          this.explorerError.set(this.extractReadableError(err));
+          this.checkReauthNeeded(err);
+        },
+      });
+  }
+
+  onExplorerPageChange(nextPage: number): void {
+    if (nextPage < 1 || nextPage > this.explorerTotalPages()) return;
+    this.explorerPage.set(nextPage);
+    this.loadSettlementExplorer();
+  }
+
+  printHistoryReceipt(settlementId: string): void {
+    if (!settlementId || !this.canSubmitParkingSettlement) return;
+    const cached = this.historyRows().find((r) => r.settlementId === settlementId);
+    if (cached && cached.items?.length) {
+      this.printSettlementReceipt(cached);
+      return;
+    }
+    this.financeSvc.getSettlementById(settlementId, this.activeScopeOptions).subscribe({
+      next: (receipt) => this.printSettlementReceipt(receipt),
+      error: (err) => this.toast.error(this.extractReadableError(err)),
+    });
+  }
+
+  paymentMeta(sourceRecordId: string | null | undefined): GatePaymentMetadata | null {
+    const key = String(sourceRecordId ?? '').trim().toLowerCase();
+    if (!key) return null;
+    return this.paymentMetaDirectory.get(key) ?? null;
+  }
+
+  get membershipCollectionRoute(): string {
+    return this.effectiveGateId()
+      ? '/supervisor/gate-membership-collection'
+      : '/supervisor/membership-collection';
+  }
+
+  previewBreakdown(preview: ParkingSettlementPreview | null): {
+    baseCount: number;
+    baseAmount: number;
+    sanctionCount: number;
+    sanctionAmount: number;
+  } {
+    if (!preview?.items?.length) {
+      return { baseCount: 0, baseAmount: 0, sanctionCount: 0, sanctionAmount: 0 };
+    }
+    const baseItems = preview.items.filter((i) => i.category === 'Base');
+    const sanctionItems = preview.items.filter((i) => i.category === 'Sanction');
+    return {
+      baseCount: baseItems.length,
+      baseAmount: sumMoneyAmounts(baseItems.map((i) => i.amount)),
+      sanctionCount: sanctionItems.length,
+      sanctionAmount: sumMoneyAmounts(sanctionItems.map((i) => i.amount)),
+    };
   }
 
   // ==================== DISPLAY FORMATTERS ====================
