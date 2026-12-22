@@ -17,9 +17,12 @@ export class PricingTree {
   readonly disabled = input(false);
   readonly addLabel = input('');
   readonly matches = input<ReadonlySet<string> | null>(null);
+  readonly colorized = input(false);
   readonly selected = output<string>();
   readonly added = output<string>();
   private readonly language = inject(LanguageService);
+
+  private static readonly TONE_COUNT = 10;
 
   readonly selectedParent = computed(() => this.catalog().parentById.get(this.selectedId() ?? ''));
   readonly collapsed = linkedSignal({
@@ -31,16 +34,33 @@ export class PricingTree {
     },
   });
 
+  private readonly toneById = computed(() => {
+    const { categories, standaloneSchemes } = this.catalog();
+    const tones = new Map<string, number>();
+    let idx = 0;
+    for (const group of categories) {
+      for (const leaf of group.children) {
+        tones.set(leaf.id, idx++ % PricingTree.TONE_COUNT);
+      }
+    }
+    for (const leaf of standaloneSchemes) {
+      tones.set(leaf.id, idx++ % PricingTree.TONE_COUNT);
+    }
+    return tones;
+  });
+
   readonly view = computed(() => {
     const { categories, standaloneSchemes } = this.catalog();
     const matches = this.matches();
     const lang = this.language.current;
+    const tones = this.toneById();
     const rows = (leaves: PricingLeaf[], parent?: string) => leaves
       .filter(leaf => !matches || matches.has(leaf.id))
       .map(leaf => ({
         id: leaf.id,
         name: leaf.name,
         label: pricingLabel(leaf.name, parent),
+        tone: tones.get(leaf.id) ?? 0,
         amount: formatEgp('salary' in leaf ? leaf.salary : leaf.price, lang),
         duration: 'durationValue' in leaf ? formatSubscriptionDuration(leaf.durationType, leaf.durationValue, lang)
           : 'totalHours' in leaf ? formatSubscriptionDuration(2, leaf.totalHours, lang) : '',

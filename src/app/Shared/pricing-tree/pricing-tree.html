@@ -44,6 +44,7 @@
           [disabled]="disabled()"
           [class.active]="isSelected"
           [attr.aria-pressed]="isSelected"
+          [attr.data-tone]="colorized() ? row.tone : null"
           (click)="selected.emit(row.id)"
         >
           <span class="pricing-tile__main">

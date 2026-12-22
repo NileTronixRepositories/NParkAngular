@@ -207,13 +207,14 @@
 }
 
 .pricing-section-panel app-pricing-tree {
-  --pt-section-gap: 0.6rem;
-  --pt-gap: 0.45rem;
+  --pt-section-gap: 0.75rem;
+  --pt-gap: 0.58rem;
   --pt-grid-min: 12.25rem;
-  --pt-tile-min-height: 44px;
-  --pt-tile-padding: 0.48rem 0.7rem;
-  --pt-tile-radius: 9px;
-  --pt-tile-gap: 0.5rem;
+  --pt-tile-min-height: 60px;
+  --pt-tile-padding: 0.72rem 0.92rem;
+  --pt-tile-radius: 11px;
+  --pt-tile-gap: 0.62rem;
+  --pt-main-gap: 0.55rem;
   --pt-tile-border: #e6ecf3;
   --pt-tile-bg: #f7f9fc;
   --pt-tile-hover-border: #d3dde9;
@@ -225,12 +226,12 @@
   --pt-tile-active-hover-border: #172d46;
   --pt-tile-active-hover-bg: #172d46;
   --pt-tile-active-hover-shadow: 0 3px 10px rgba(16, 36, 59, 0.22);
-  --pt-tile-name-size: 0.82rem;
-  --pt-tile-amount-size: 0.78rem;
-  --pt-amount-padding: 0.14rem 0.5rem;
+  --pt-tile-name-size: 0.94rem;
+  --pt-tile-amount-size: 0.86rem;
+  --pt-amount-padding: 0.24rem 0.62rem;
   --pt-check-color: #94a3b8;
   --pt-check-hover-color: #10243b;
-  --pt-check-size: 0.88rem;
+  --pt-check-size: 1.05rem;
 }
 
 .pricing-section-header {

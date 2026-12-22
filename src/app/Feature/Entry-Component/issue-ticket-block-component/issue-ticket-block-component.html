@@ -141,6 +141,7 @@
         [catalog]="catalog"
         [selectedId]="selectedPricingSchemaId"
         [disabled]="pricingSchemasLoading || adding || lprMembershipStatus === 'checking'"
+        [colorized]="true"
         (selected)="onPricingSchemaChange($event)"
       />
 

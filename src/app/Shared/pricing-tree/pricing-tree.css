@@ -179,7 +179,7 @@
 .pricing-tile__main {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: var(--pt-main-gap, 0.45rem);
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -276,4 +276,168 @@
 .pricing-add-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* ===== Optional Per-Tariff Distinct Color Tones (Borderless Soft Surfaces) ===== */
+.pricing-tile[data-tone] {
+  border: 0;
+  background: var(--tone-bg);
+  color: var(--tone-text);
+}
+
+.pricing-tile[data-tone] .pricing-tile__name {
+  color: var(--tone-text);
+}
+
+.pricing-tile[data-tone] .pricing-tile__duration {
+  color: var(--tone-text);
+  opacity: 0.78;
+}
+
+.pricing-tile[data-tone] .pricing-tile__check {
+  color: var(--tone-check);
+}
+
+.pricing-tile[data-tone] .pricing-tile__amount {
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--tone-amount);
+}
+
+.pricing-tile[data-tone]:hover:not(:disabled):not(.active) {
+  border: 0;
+  background: var(--tone-hover-bg);
+  box-shadow: 0 2px 8px rgba(16, 36, 59, 0.08);
+}
+
+.pricing-tile[data-tone]:hover:not(:disabled):not(.active) .pricing-tile__check {
+  color: var(--tone-active-bg);
+}
+
+.pricing-tile[data-tone].active {
+  border: 0;
+  background: var(--tone-active-bg);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(16, 36, 59, 0.18);
+}
+
+.pricing-tile[data-tone].active:hover:not(:disabled) {
+  border: 0;
+  background: var(--tone-active-hover-bg);
+  color: #ffffff;
+  box-shadow: 0 5px 14px rgba(16, 36, 59, 0.24);
+}
+
+.pricing-tile[data-tone].active .pricing-tile__name,
+.pricing-tile[data-tone].active .pricing-tile__check {
+  color: #ffffff;
+}
+
+.pricing-tile[data-tone].active .pricing-tile__duration {
+  color: rgba(255, 255, 255, 0.84);
+  opacity: 1;
+}
+
+.pricing-tile[data-tone].active .pricing-tile__amount {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.pricing-tile[data-tone='0'] {
+  --tone-bg: #e8f1ff;
+  --tone-hover-bg: #d7e7ff;
+  --tone-text: #163a70;
+  --tone-check: #2563eb;
+  --tone-amount: #1d4ed8;
+  --tone-active-bg: #1d4ed8;
+  --tone-active-hover-bg: #1e40af;
+}
+
+.pricing-tile[data-tone='1'] {
+  --tone-bg: #e3f7ee;
+  --tone-hover-bg: #cdeee0;
+  --tone-text: #0b4a36;
+  --tone-check: #059669;
+  --tone-amount: #047857;
+  --tone-active-bg: #047857;
+  --tone-active-hover-bg: #065f46;
+}
+
+.pricing-tile[data-tone='2'] {
+  --tone-bg: #fef3d6;
+  --tone-hover-bg: #fde6b0;
+  --tone-text: #6b3b07;
+  --tone-check: #d97706;
+  --tone-amount: #b45309;
+  --tone-active-bg: #b45309;
+  --tone-active-hover-bg: #92400e;
+}
+
+.pricing-tile[data-tone='3'] {
+  --tone-bg: #efe9ff;
+  --tone-hover-bg: #e0d5ff;
+  --tone-text: #3f1f7a;
+  --tone-check: #7c3aed;
+  --tone-amount: #6d28d9;
+  --tone-active-bg: #6d28d9;
+  --tone-active-hover-bg: #5b21b6;
+}
+
+.pricing-tile[data-tone='4'] {
+  --tone-bg: #ffe8ec;
+  --tone-hover-bg: #ffd4dc;
+  --tone-text: #7a152e;
+  --tone-check: #e11d48;
+  --tone-amount: #be123c;
+  --tone-active-bg: #be123c;
+  --tone-active-hover-bg: #9f1239;
+}
+
+.pricing-tile[data-tone='5'] {
+  --tone-bg: #e0f5fa;
+  --tone-hover-bg: #c7ecf5;
+  --tone-text: #0d4a5c;
+  --tone-check: #0891b2;
+  --tone-amount: #0e7490;
+  --tone-active-bg: #0e7490;
+  --tone-active-hover-bg: #155e75;
+}
+
+.pricing-tile[data-tone='6'] {
+  --tone-bg: #ffedd8;
+  --tone-hover-bg: #fedcb8;
+  --tone-text: #732d0b;
+  --tone-check: #ea580c;
+  --tone-amount: #c2410c;
+  --tone-active-bg: #c2410c;
+  --tone-active-hover-bg: #9a3412;
+}
+
+.pricing-tile[data-tone='7'] {
+  --tone-bg: #e7eaff;
+  --tone-hover-bg: #d3d9ff;
+  --tone-text: #262c75;
+  --tone-check: #4f46e5;
+  --tone-amount: #4338ca;
+  --tone-active-bg: #4338ca;
+  --tone-active-hover-bg: #3730a3;
+}
+
+.pricing-tile[data-tone='8'] {
+  --tone-bg: #fae8ff;
+  --tone-hover-bg: #f3d1fe;
+  --tone-text: #661878;
+  --tone-check: #c026d3;
+  --tone-amount: #a21caf;
+  --tone-active-bg: #a21caf;
+  --tone-active-hover-bg: #86198f;
+}
+
+.pricing-tile[data-tone='9'] {
+  --tone-bg: #e7f4e4;
+  --tone-hover-bg: #d4ebd0;
+  --tone-text: #234d1d;
+  --tone-check: #3f7d20;
+  --tone-amount: #2f6b18;
+  --tone-active-bg: #2f6b18;
+  --tone-active-hover-bg: #245412;
 }
