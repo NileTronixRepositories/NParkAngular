@@ -157,6 +157,10 @@
       <i class="fa-solid fa-calendar-check"></i>
       <span>{{ 'allDatesDefaultHint' | t }}</span>
     </div>
+    <div class="terminology-hint" *ngIf="undatedExcludedWarning()" role="status">
+      <i class="fa-solid fa-circle-info"></i>
+      <span>{{ 'undatedPaymentsExcludedWarning' | t }}</span>
+    </div>
     <div class="terminology-hint" *ngIf="canReadMemberships">
       <i class="fa-solid fa-id-badge"></i>
       <span>{{ 'membershipSeparateNote' | t }}</span>

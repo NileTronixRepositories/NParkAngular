@@ -23,6 +23,7 @@ import {
   FinancePaymentKey,
   FinancePaymentLine,
   FinancePricingMode,
+  MAX_FINANCE_EXPLORER_SPAN_DAYS,
   MAX_FINANCE_PAGE_SIZE,
   MAX_INT32,
   MAX_PARKING_SETTLEMENT_ITEMS,
@@ -207,6 +208,8 @@ export class FinanceService {
       ...row,
       employeeUserId: row.cashierId,
       gateId: row.paymentGateId,
+      cashierName: row.cashierName ?? null,
+      gateNumber: row.gateNumber ?? null,
     }));
   }
 
@@ -216,7 +219,7 @@ export class FinanceService {
     options: FinanceRequestOptions,
     adapt: (row: T) => R,
   ): Observable<FinancePage<R>> {
-    const error = this.validateFilterError(filter);
+    const error = this.validateFilterError(filter, MAX_FINANCE_EXPLORER_SPAN_DAYS);
     if (error) return throwError(() => error);
     if (filter.category === 'Membership')
       return throwError(() => new Error('Use membership collection'));
@@ -360,12 +363,15 @@ export class FinanceService {
     filter: SettlementExplorerFilter = {},
     options: FinanceRequestOptions = { skipErrorToast: true },
   ): Observable<SettlementExplorerPage<T>> {
-    const validationErr = this.validateFilterError({
-      from: filter.from,
-      to: filter.to,
-      pageNumber: filter.pageNumber,
-      pageSize: filter.pageSize,
-    });
+    const validationErr = this.validateFilterError(
+      {
+        from: filter.from,
+        to: filter.to,
+        pageNumber: filter.pageNumber,
+        pageSize: filter.pageSize,
+      },
+      MAX_FINANCE_EXPLORER_SPAN_DAYS,
+    );
     if (validationErr) return throwError(() => validationErr);
 
     const view: SettlementExplorerView = filter.view === 'Lines' ? 'Lines' : 'Receipts';
@@ -489,8 +495,8 @@ export class FinanceService {
 
   // ==================== QUERY VALIDATION & PARAM BUILDERS ====================
 
-  private validateFilterError(filter: FinanceFilter): Error | null {
-    const range = validateFinanceDateRange(filter.from, filter.to);
+  private validateFilterError(filter: FinanceFilter, maxSpanDays?: number): Error | null {
+    const range = validateFinanceDateRange(filter.from, filter.to, maxSpanDays);
     if (!range.valid) {
       return new Error(`Invalid finance date filter (${range.reason}).`);
     }

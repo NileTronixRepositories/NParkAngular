@@ -217,4 +217,5 @@ export interface PendingFinancialOperationRecord {
    */
   replayPayload?: RenewMembershipRequest | ConfirmMembershipSettlementRequest;
   canReplayFromStorage: boolean;
+  conflictDetected?: boolean;
 }

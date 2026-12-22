@@ -142,6 +142,9 @@ export const FINANCE_V2_I18N: I18nDict = {
     batchRejectedAtomicNote:
       'تم رفض الدفعة بالكامل كوحدة واحدة دون تسوية جزئية. تم تحديث الأرصدة — يرجى المراجعة وإعادة المعاينة.',
     invalidDateRange: 'نطاق التاريخ غير صالح (تأكد من أن تاريخ البداية أصغر من أو يساوي تاريخ النهاية وأن النهاية قبل 9999-12-31).',
+    dateRangeMaxSpan: 'الحد الأقصى لمدى البحث في المستكشف هو 366 يوماً.',
+    undatedPaymentsExcludedWarning:
+      'تم استبعاد مدفوعات قديمة بدون وقت تأكيد من نتائج هذا النطاق الزمني. امسح فلتر التاريخ لعرض جميع المدفوعات المستحقة.',
     loadError: 'تعذر تحميل البيانات المالية من الخادم. لن يتم عرض أصفار مضللة.',
     storageFailedError:
       'تعذر حفظ بيانات الاسترجاع الآمنة قبل إرسال التسوية. تم إيقاف الإرسال لحماية العملية.',
@@ -322,6 +325,9 @@ export const FINANCE_V2_I18N: I18nDict = {
     batchRejectedAtomicNote:
       'The parking batch failed atomically with no partial settlement. Balances have been refreshed; review and preview again.',
     invalidDateRange: 'Invalid date range (ensure From <= To and To precedes 9999-12-31).',
+    dateRangeMaxSpan: 'Maximum explorer date range is 366 inclusive days.',
+    undatedPaymentsExcludedWarning:
+      'Older payments without a confirmation timestamp were excluded by this date filter. Clear the date filter to view all outstanding payments.',
     loadError: 'Failed to load financial data from the server. No zero totals will be fabricated.',
     storageFailedError:
       'Could not safely persist recovery data before submitting settlement. Submission prevented.',

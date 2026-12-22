@@ -121,6 +121,17 @@ export interface FinancialCollectionItem {
   amountCollected: number;
 }
 
+export interface SupervisorApiCollectorSummary {
+  collectorId: string;
+  collectorName: string;
+  activeTicketsCount: number;
+  archivedTicketsCount: number;
+  totalTicketsCount: number;
+  activeTicketsAmount: number;
+  archivedTicketsAmount: number;
+  totalAmount: number;
+}
+
 export interface SupervisorCollectionsReportResponse {
   supervisor: SupervisorCollectionsReportSupervisor;
   period: SupervisorCollectionsReportPeriod;
@@ -130,6 +141,8 @@ export interface SupervisorCollectionsReportResponse {
   outstandingGateId?: string | null;
   collectionTransactions: SupervisorCollectionTransaction[];
   ticketCollectorsSummary: SupervisorTicketCollectorSummary[];
+  /** Supervisor-grouped collector totals returned by API 25 (/collections). */
+  supervisorCollectorTotals?: SupervisorApiCollectorSummary[];
   activeTicketCollections: SupervisorActiveTicketCollection[];
   archivedTicketCollections: SupervisorArchivedTicketCollection[];
   supervisorExceedCollections: SupervisorExceedCollection[];

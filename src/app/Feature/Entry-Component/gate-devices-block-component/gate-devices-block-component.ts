@@ -49,6 +49,10 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   @Input() cameraSnapshotLoading = false;
   @Input() cameraSnapshotDisabled = false;
   @Input() cameraSnapshotTitle = '';
+  @Input() showAmbirScan = false;
+  @Input() ambirScanLoading = false;
+  @Input() ambirScanDisabled = false;
+  @Input() ambirScanTitle = '';
   @Input() focusRequest = 0;
 
   @Output() manualLprPlateChange = new EventEmitter<string>();
@@ -57,6 +61,7 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   @Output() plateAction = new EventEmitter<void>();
   @Output() vehicleImagesSelected = new EventEmitter<FileList | null>();
   @Output() cameraSnapshotClick = new EventEmitter<void>();
+  @Output() ambirScanClick = new EventEmitter<void>();
   @Output() removeVehicleImage = new EventEmitter<number>();
 
   @ViewChild('manualLprPlateArea') manualLprPlateArea?: ElementRef<HTMLTextAreaElement>;
@@ -146,6 +151,11 @@ export class GateDevicesBlockComponent implements OnChanges, AfterViewInit, OnDe
   onCameraSnapshotClick(): void {
     if (this.cameraSnapshotLoading || this.cameraSnapshotDisabled) return;
     this.cameraSnapshotClick.emit();
+  }
+
+  onAmbirScanClick(): void {
+    if (!this.showAmbirScan || this.ambirScanLoading || this.ambirScanDisabled) return;
+    this.ambirScanClick.emit();
   }
 
   openScannedPreview(file = this.scannedFile): void {

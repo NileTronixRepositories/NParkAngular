@@ -357,19 +357,18 @@ describe('Exit V2 operational integration', () => {
     req.flush({ ...operation(req.request.body.requestId), operationType: 'Manual' });
   });
 
-  it('supports optional supervisor reconciliation without retrying the command or enabling cashier actions', () => {
+  it('disables cashier actions and blocks ExitTicket retry in supervisor mode', () => {
     fixture.destroy();
     supervisor = true;
     fixture = TestBed.createComponent(ExitgateComponent);
     page = fixture.componentInstance;
     const op = operation(crypto.randomUUID(), 'Unknown');
     ready('Backend', true, [op]);
+    expect(page.isSupervisor).toBeTrue();
     expect(page.cashierReady).toBeFalse();
-    expect(page.reconcilableGateOperations.length).toBe(1);
+    expect(page.activeExitGateOperation?.operationId).toBe(op.operationId);
     page.onRetryExitGateOperation(op.operationId);
-    page.onReconcileNonExecution({ operationId: op.operationId, evidence: 'Observed on site' });
-    request(op.operationId + '/reconcile-non-execution').flush(op);
-    expect(page.reconcilableGateOperations.length).toBe(0);
+    http.expectNone((r) => r.url.endsWith('/ExitTicket'));
   });
 
   it('observes a backend operation during payment without issuing ExitTicket', () => {

@@ -72,7 +72,7 @@
     </div>
   </header>
 
-  <!-- Unknown Settlement Recovery Banner (NO unsafe dismissal) -->
+  <!-- Unknown Settlement Recovery Banner (dismissal strictly limited to RequestIdConflict) -->
   @if (isSettlementUnknown() && pendingSettlementRequest(); as pending) {
     <div class="sc-recovery-banner mb-3" role="alert">
       <div class="sc-recovery-banner__content">
@@ -80,9 +80,15 @@
           <i class="fa-solid fa-triangle-exclamation"></i>
         </span>
         <div class="min-w-0">
-          <div class="sc-recovery-banner__title">{{ 'unknownOutcomeTitle' | t }}</div>
+          <div class="sc-recovery-banner__title">
+            {{ (settlementRequestConflict() ? 'conflictOutcomeTitle' : 'unknownOutcomeTitle') | t }}
+          </div>
           <p class="sc-recovery-banner__msg mb-1">
-            {{ settlementError() || ('unknownOutcomeMessage' | t) }}
+            {{
+              settlementError() ||
+                ((settlementRequestConflict() ? 'conflictOutcomeMessage' : 'unknownOutcomeMessage')
+                  | t)
+            }}
           </p>
           <div class="sc-recovery-banner__meta mono" dir="ltr">
             Request ID: {{ pending.requestId }} · {{ pending.transactionIds.length }} tx ·
@@ -97,15 +103,17 @@
       </div>
 
       <div class="sc-recovery-banner__actions">
-        <button
-          type="button"
-          class="btn btn-sc-warning"
-          [disabled]="isSubmittingSettlement()"
-          (click)="replayPendingSettlement()"
-        >
-          <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
-          <span>{{ 'replaySettlementBtn' | t }}</span>
-        </button>
+        @if (!settlementRequestConflict()) {
+          <button
+            type="button"
+            class="btn btn-sc-warning"
+            [disabled]="isSubmittingSettlement()"
+            (click)="replayPendingSettlement()"
+          >
+            <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+            <span>{{ 'replaySettlementBtn' | t }}</span>
+          </button>
+        }
         <button
           type="button"
           class="btn btn-sc-outline"
@@ -120,6 +128,17 @@
             <span>{{ 'verifySettlementHistoryBtn' | t }}</span>
           }
         </button>
+        @if (settlementRequestConflict()) {
+          <button
+            type="button"
+            class="btn btn-sc-outline"
+            [disabled]="isSubmittingSettlement() || verifyingSettlementHistory()"
+            (click)="dismissConflictAfterInvestigation()"
+          >
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            <span>{{ 'dismissConflictBtn' | t }}</span>
+          </button>
+        }
       </div>
     </div>
   }

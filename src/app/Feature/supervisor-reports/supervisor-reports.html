@@ -292,7 +292,7 @@
                     <td class="text-center mono">{{ row.totalItemsCount }}</td>
                     <td class="text-end mono fw-bold" dir="ltr">{{ money(row.totalAmount) }}</td>
                     <td class="text-center">
-                      @if (row.responsibleUserId && row.responsibleUserId !== 'unknown') {
+                      @if (canOpenEntranceCashierReport(row)) {
                         <button
                           type="button"
                           class="sr-preset-btn"
@@ -326,6 +326,7 @@
                 <tr>
                   <th>{{ 'colTicketCode' | t }}</th>
                   <th>{{ 'colCashier' | t }}</th>
+                  <th>{{ 'colCollectedBy' | t }}</th>
                   <th>{{ 'colVehicle' | t }}</th>
                   <th>{{ 'colCard' | t }}</th>
                   <th>{{ 'colStartDate' | t }}</th>
@@ -337,6 +338,7 @@
                 @for (row of collectionsSummary()!.activeTicketCollections; track row.ticketId + ':' + $index) {
                   <tr>
                     <td class="mono fw-bold" dir="ltr">{{ row.uniqueCode }}</td>
+                    <td>{{ resolveCashierName(row.responsibleCashierId) }}</td>
                     <td>{{ labelOrUnknown(row.collectorName) }}</td>
                     <td>{{ labelOrDash(row.vehicleNumber) }}</td>
                     <td class="mono" dir="ltr">{{ labelOrDash(row.cardNumber) }}</td>
@@ -364,6 +366,7 @@
                 <tr>
                   <th>{{ 'colTicketCode' | t }}</th>
                   <th>{{ 'colCashier' | t }}</th>
+                  <th>{{ 'colCollectedBy' | t }}</th>
                   <th>{{ 'colVehicle' | t }}</th>
                   <th>{{ 'colStartDate' | t }}</th>
                   <th>{{ 'colEndDate' | t }}</th>
@@ -375,6 +378,7 @@
                 @for (row of collectionsSummary()!.archivedTicketCollections; track row.ticketId + ':' + $index) {
                   <tr>
                     <td class="mono fw-bold" dir="ltr">{{ row.uniqueCode }}</td>
+                    <td>{{ resolveCashierName(row.responsibleCashierId) }}</td>
                     <td>{{ labelOrUnknown(row.collectorName) }}</td>
                     <td>{{ labelOrDash(row.vehicleNumber) }}</td>
                     <td class="mono" dir="ltr">{{ formatDateTime(row.startDate) }}</td>

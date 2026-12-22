@@ -7,11 +7,13 @@ import {
   EntryPaymentSummary,
   ReportTicketsResponse,
   SupervisorActiveTicketCollection,
+  SupervisorApiCollectorSummary,
   SupervisorArchivedTicketCollection,
   SupervisorCollectionsReportResponse,
   SupervisorExceedCollection,
   SupervisorTicketCollectorSummary,
 } from '../../Domain/Reports/reports.model';
+import { fromMinorUnits, toMinorUnits } from '../../Domain/finance/finance.models';
 import { normalizeEntryPaymentSummary } from '../../Domain/tickets/tickets.model';
 
 @Injectable({
@@ -145,6 +147,60 @@ export class ReportsService {
             : [];
           const summary = report?.summary ?? {};
 
+          const rawCollectors = Array.isArray(report?.ticketCollectorsSummary)
+            ? report.ticketCollectorsSummary
+            : [];
+          const supervisorCollectorTotals: SupervisorApiCollectorSummary[] = [];
+          const perCashierCollectors: SupervisorTicketCollectorSummary[] = [];
+          for (const item of rawCollectors) {
+            if (!item || typeof item !== 'object') continue;
+            const hasCashierId =
+              item.responsibleUserId !== undefined || item.ResponsibleUserId !== undefined;
+            if (hasCashierId) {
+              perCashierCollectors.push({
+                responsibleUserId: this.string(item, 'responsibleUserId', 'ResponsibleUserId'),
+                responsibleUserName:
+                  this.value<string | null>(item, 'responsibleUserName', 'ResponsibleUserName') ??
+                  null,
+                enterTicketsCount: this.number(item, 'enterTicketsCount', 'EnterTicketsCount'),
+                exitTicketsCount: this.number(item, 'exitTicketsCount', 'ExitTicketsCount'),
+                exceedTransactionsCount: this.number(
+                  item,
+                  'exceedTransactionsCount',
+                  'ExceedTransactionsCount',
+                ),
+                totalItemsCount: this.number(item, 'totalItemsCount', 'TotalItemsCount'),
+                enterTicketsAmount: this.number(item, 'enterTicketsAmount', 'EnterTicketsAmount'),
+                exitTicketsAmount: this.number(item, 'exitTicketsAmount', 'ExitTicketsAmount'),
+                exceedAmount: this.number(item, 'exceedAmount', 'ExceedAmount'),
+                totalAmount: this.number(item, 'totalAmount', 'TotalAmount'),
+              });
+            } else {
+              supervisorCollectorTotals.push({
+                collectorId: this.string(item, 'collectorId', 'CollectorId'),
+                collectorName: this.string(item, 'collectorName', 'CollectorName'),
+                activeTicketsCount: this.number(item, 'activeTicketsCount', 'ActiveTicketsCount'),
+                archivedTicketsCount: this.number(
+                  item,
+                  'archivedTicketsCount',
+                  'ArchivedTicketsCount',
+                ),
+                totalTicketsCount: this.number(item, 'totalTicketsCount', 'TotalTicketsCount'),
+                activeTicketsAmount: this.number(
+                  item,
+                  'activeTicketsAmount',
+                  'ActiveTicketsAmount',
+                ),
+                archivedTicketsAmount: this.number(
+                  item,
+                  'archivedTicketsAmount',
+                  'ArchivedTicketsAmount',
+                ),
+                totalAmount: this.number(item, 'totalAmount', 'TotalAmount'),
+              });
+            }
+          }
+
           return {
             ...report,
             summary: {
@@ -181,7 +237,8 @@ export class ReportsService {
             outstandingGateId:
               report?.outstandingGateId ?? report?.OutstandingGateId ?? null,
             collectionTransactions: report?.collectionTransactions ?? [],
-            ticketCollectorsSummary: report?.ticketCollectorsSummary ?? [],
+            ticketCollectorsSummary: perCashierCollectors,
+            supervisorCollectorTotals,
             activeTicketCollections: report?.activeTicketCollections ?? [],
             archivedTicketCollections: report?.archivedTicketCollections ?? [],
             supervisorExceedCollections: report?.supervisorExceedCollections ?? [],
@@ -513,7 +570,11 @@ export class ReportsService {
         grandTotalCollectionsAmount: totalAmountCollected,
       },
       collectionTransactions,
-      ticketCollectorsSummary: this.buildSupervisorCollectorsSummary(transactions),
+      ticketCollectorsSummary: this.buildSupervisorCollectorsSummary(
+        transactions,
+        enterTicketsCount,
+        exitTicketsCount,
+      ),
       activeTicketCollections,
       archivedTicketCollections,
       supervisorExceedCollections,
@@ -523,55 +584,148 @@ export class ReportsService {
     };
   }
 
-  private buildSupervisorCollectorsSummary(transactions: any[]): SupervisorTicketCollectorSummary[] {
+  private buildSupervisorCollectorsSummary(
+    transactions: any[],
+    reportEnterCount = 0,
+    reportExitCount = 0,
+  ): SupervisorTicketCollectorSummary[] {
     const mapByUser = new Map<string, SupervisorTicketCollectorSummary>();
+    const reportHasOnlyExitBase = reportEnterCount === 0 && reportExitCount > 0;
+
+    const getOrCreateRow = (
+      responsibleUserId: string,
+      responsibleUserName: string | null,
+    ): SupervisorTicketCollectorSummary => {
+      const key = responsibleUserId || responsibleUserName || 'unknown';
+      const existing = mapByUser.get(key);
+      if (existing) {
+        if (!existing.responsibleUserName && responsibleUserName) {
+          existing.responsibleUserName = responsibleUserName;
+        }
+        return existing;
+      }
+      const created: SupervisorTicketCollectorSummary = {
+        responsibleUserId: key,
+        responsibleUserName,
+        enterTicketsCount: 0,
+        exitTicketsCount: 0,
+        exceedTransactionsCount: 0,
+        totalItemsCount: 0,
+        enterTicketsAmount: 0,
+        exitTicketsAmount: 0,
+        exceedAmount: 0,
+        totalAmount: 0,
+      };
+      mapByUser.set(key, created);
+      return created;
+    };
+
+    const addMoney = (current: number, delta: number): number =>
+      fromMinorUnits(toMinorUnits(current) + toMinorUnits(delta));
 
     transactions.forEach((transaction) => {
       const isEnter = this.isTransactionType(transaction, 1, 'EnterTickets');
       const isExceed = this.isTransactionType(transaction, 2, 'ExceedTransactions');
       const isExit = this.isTransactionType(transaction, 3, 'ExitTickets');
-      const lines = this.transactionLines(transaction);
+      const isParkingBatch = this.isTransactionType(transaction, 4, 'ParkingBatch');
 
+      if (isParkingBatch) {
+        const rawTickets = this.transactionTickets(transaction);
+        if (rawTickets.length > 0) {
+          const seenItemKeys = new Set<string>();
+          const txGateId = this.string(transaction, 'gateId', 'GateId').trim().toLowerCase();
+
+          rawTickets.forEach((ticket) => {
+            const itemType = this.string(
+              ticket,
+              'financialItemType',
+              'FinancialItemType',
+            ).toLowerCase();
+            const sourceRecordId = this.string(ticket, 'sourceRecordId', 'SourceRecordId')
+              .trim()
+              .toLowerCase();
+            if (sourceRecordId) {
+              const dedupKey = `${itemType}:${sourceRecordId}`;
+              if (seenItemKeys.has(dedupKey)) return;
+              seenItemKeys.add(dedupKey);
+            }
+
+            const responsibleUserId = this.string(
+              ticket,
+              'responsibleUserId',
+              'ResponsibleUserId',
+            ).trim();
+            const responsibleUserName =
+              this.value<string | null>(ticket, 'responsibleUserName', 'ResponsibleUserName') ??
+              null;
+            const amount = this.number(ticket, 'amountCollected', 'AmountCollected');
+            const row = getOrCreateRow(responsibleUserId, responsibleUserName);
+
+            if (itemType === 'exceedpayment' || itemType === 'sanction') {
+              row.exceedTransactionsCount += 1;
+              row.exceedAmount = addMoney(row.exceedAmount, amount);
+            } else {
+              const source = this.string(ticket, 'source', 'Source').toLowerCase();
+              const entryGateId = this.string(ticket, 'ticketGateId', 'TicketGateId')
+                .trim()
+                .toLowerCase();
+              const exitGateId = this.string(ticket, 'ticketExitGateId', 'TicketExitGateId')
+                .trim()
+                .toLowerCase();
+
+              let isExitBase = false;
+              if (source === 'pendingentrypayment') {
+                isExitBase = false;
+              } else if (txGateId && entryGateId) {
+                isExitBase = txGateId !== entryGateId;
+              } else if (txGateId && exitGateId) {
+                isExitBase = txGateId === exitGateId;
+              } else {
+                isExitBase = reportHasOnlyExitBase;
+              }
+
+              if (isExitBase) {
+                row.exitTicketsCount = (row.exitTicketsCount ?? 0) + 1;
+                row.exitTicketsAmount = addMoney(row.exitTicketsAmount ?? 0, amount);
+              } else {
+                row.enterTicketsCount += 1;
+                row.enterTicketsAmount = addMoney(row.enterTicketsAmount, amount);
+              }
+            }
+
+            row.totalItemsCount += 1;
+            row.totalAmount = addMoney(row.totalAmount, amount);
+          });
+          return;
+        }
+      }
+
+      const lines = this.transactionLines(transaction);
       lines.forEach((line) => {
-        const responsibleUserId = this.string(line, 'responsibleUserId', 'ResponsibleUserId');
+        const responsibleUserId = this.string(line, 'responsibleUserId', 'ResponsibleUserId').trim();
         const responsibleUserName =
           this.value<string | null>(line, 'responsibleUserName', 'ResponsibleUserName') ?? null;
-        const key = responsibleUserId || responsibleUserName || 'unknown';
         const itemsCount = this.number(line, 'itemsCount', 'ItemsCount');
         const totalAmount = this.number(line, 'totalAmount', 'TotalAmount');
-        const row =
-          mapByUser.get(key) ??
-          ({
-            responsibleUserId: key,
-            responsibleUserName,
-            enterTicketsCount: 0,
-            exitTicketsCount: 0,
-            exceedTransactionsCount: 0,
-            totalItemsCount: 0,
-            enterTicketsAmount: 0,
-            exitTicketsAmount: 0,
-            exceedAmount: 0,
-            totalAmount: 0,
-          } satisfies SupervisorTicketCollectorSummary);
+        const row = getOrCreateRow(responsibleUserId, responsibleUserName);
 
         if (isEnter) {
           row.enterTicketsCount += itemsCount;
-          row.enterTicketsAmount += totalAmount;
+          row.enterTicketsAmount = addMoney(row.enterTicketsAmount, totalAmount);
         }
 
         if (isExit) {
           row.exitTicketsCount = (row.exitTicketsCount ?? 0) + itemsCount;
-          row.exitTicketsAmount = (row.exitTicketsAmount ?? 0) + totalAmount;
+          row.exitTicketsAmount = addMoney(row.exitTicketsAmount ?? 0, totalAmount);
         }
 
         if (isExceed) {
           row.exceedTransactionsCount += itemsCount;
-          row.exceedAmount += totalAmount;
+          row.exceedAmount = addMoney(row.exceedAmount, totalAmount);
         }
 
         row.totalItemsCount += itemsCount;
-        row.totalAmount += totalAmount;
-        mapByUser.set(key, row);
+        row.totalAmount = addMoney(row.totalAmount, totalAmount);
       });
     });
 

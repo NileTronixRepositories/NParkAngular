@@ -34,11 +34,6 @@ import {
 } from './ticket-core.service';
 import { TicketSalaryService } from './ticket-salary.service';
 import { MembershipCardService } from './membership-card.service';
-import {
-  SupervisorEntryCollectSession,
-  TicketSupervisorService,
-} from './ticket-supervisor.service';
-import { GateType } from '../../Domain/Auth/auth.models';
 import { BasePaymentReceipt, isValidNonNegativeMoney } from '../../Domain/finance/finance.models';
 
 @Injectable({
@@ -48,7 +43,6 @@ export class TicketsServices {
   private readonly core = inject(TicketCoreService);
   private readonly salary = inject(TicketSalaryService);
   private readonly membership = inject(MembershipCardService);
-  private readonly supervisor = inject(TicketSupervisorService);
 
   // ========= helpers (for logging unified under facade) =========
 
@@ -239,43 +233,6 @@ export class TicketsServices {
 
   collectEnterTickets(): Observable<CollectDailyTicketsResponse> {
     return this.core.collectEnterTickets();
-  }
-
-  collectEnterTicketsAsSupervisor(credentials: {
-    userName: string;
-    password: string;
-    gateId: string | number | null;
-    gateType: GateType | null;
-    gateNumber: number | null;
-  }): Observable<CollectDailyTicketsResponse> {
-    return this.supervisor.collectEnterTicketsAsSupervisor(credentials);
-  }
-
-  startEntryCollectAsSupervisor(credentials: {
-    userName: string;
-    password: string;
-    gateId: string | number | null;
-    gateType: GateType | null;
-    gateNumber: number | null;
-  }): Observable<SupervisorEntryCollectSession> {
-    return this.supervisor.startEntryCollectAsSupervisor(credentials);
-  }
-
-  collectEnterTicketsWithSupervisorToken(token: string): Observable<CollectDailyTicketsResponse> {
-    return this.supervisor.collectEnterTicketsWithSupervisorToken(token);
-  }
-
-  collectDailyTicketsWithToken(token: string): Observable<CollectDailyTicketsResponse> {
-    return this.supervisor.collectDailyTicketsWithToken(token);
-  }
-
-  collectDailyTicketsAsSupervisor(credentials: {
-    userName: string;
-    password: string;
-    gateType: GateType | null;
-    gateNumber: number | null;
-  }): Observable<CollectDailyTicketsResponse> {
-    return this.supervisor.collectDailyTicketsAsSupervisor(credentials);
   }
 
   searchTickets(query: string): Observable<TicketDto[]> {

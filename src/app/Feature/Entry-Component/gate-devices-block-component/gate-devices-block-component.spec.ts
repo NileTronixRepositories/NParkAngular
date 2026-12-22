@@ -59,4 +59,44 @@ describe('GateDevicesBlockComponent', () => {
 
     expect(component.manualLprPlateArea!.nativeElement.value).toBe('S-U B\u200C12\u0663');
   });
+
+  it('hides the Start Scan button by default while preserving Take Snapshot', () => {
+    const snapshotBtn: HTMLButtonElement | null =
+      fixture.nativeElement.querySelector('.camera-snapshot-btn');
+    const scanBtn: HTMLButtonElement | null =
+      fixture.nativeElement.querySelector('.ambir-scan-btn');
+
+    expect(snapshotBtn).not.toBeNull();
+    expect(scanBtn).toBeNull();
+  });
+
+  it('shows Start Scan directly beside Take Snapshot when enabled and guards repeated clicks while scanning', () => {
+    const scanSpy = jasmine.createSpy('ambirScanClick');
+    const snapshotSpy = jasmine.createSpy('cameraSnapshotClick');
+    component.ambirScanClick.subscribe(scanSpy);
+    component.cameraSnapshotClick.subscribe(snapshotSpy);
+
+    fixture.componentRef.setInput('showAmbirScan', true);
+    fixture.detectChanges();
+
+    const actions = fixture.nativeElement.querySelector('.device-section-actions') as HTMLElement;
+    const buttons = Array.from(actions.querySelectorAll('button')) as HTMLButtonElement[];
+    expect(buttons.length).toBe(2);
+    expect(buttons[0].classList.contains('camera-snapshot-btn')).toBeTrue();
+    expect(buttons[1].classList.contains('ambir-scan-btn')).toBeTrue();
+    expect(buttons[1].textContent?.trim()).toBe('start_scan');
+
+    buttons[0].click();
+    buttons[1].click();
+    expect(snapshotSpy).toHaveBeenCalledTimes(1);
+    expect(scanSpy).toHaveBeenCalledTimes(1);
+
+    fixture.componentRef.setInput('ambirScanLoading', true);
+    fixture.detectChanges();
+    expect(buttons[1].disabled).toBeTrue();
+    expect(buttons[1].textContent?.trim()).toBe('scanning_document');
+    buttons[1].click();
+    component.onAmbirScanClick();
+    expect(scanSpy).toHaveBeenCalledTimes(1);
+  });
 });

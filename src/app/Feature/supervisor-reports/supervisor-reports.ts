@@ -6,6 +6,7 @@ import { Subscription, catchError, finalize, forkJoin, of } from 'rxjs';
 import {
   EntranceCashierTicketsReportResponse,
   SupervisorCollectionsReportResponse,
+  SupervisorTicketCollectorSummary,
 } from '../../Domain/Reports/reports.model';
 import {
   formatMoney,
@@ -114,6 +115,7 @@ const SUPERVISOR_REPORTS_I18N: I18nDict = {
     colCategory: 'نوع البند المالي',
     colSource: 'المصدر',
     viewCashierReport: 'تقرير تذاكر الكاشير',
+    entranceCashierOnlyError: 'تقرير تذاكر الكاشير متاح لكاشير الدخول فقط.',
     noData: 'لا توجد سجلات مطابقة للفترة المحددة.',
     // Cashier Tickets Report Drawer (API 27)
     cashierReportTitle: 'تقرير تذاكر كاشير الدخول',
@@ -202,6 +204,7 @@ const SUPERVISOR_REPORTS_I18N: I18nDict = {
     colCategory: 'Financial Item Type',
     colSource: 'Source',
     viewCashierReport: 'Cashier Tickets Report',
+    entranceCashierOnlyError: 'Cashier tickets report is only available for Entrance Cashiers.',
     noData: 'No records found for the selected date range.',
     cashierReportTitle: 'Entrance Cashier Tickets Report',
     confirmedPaidToCashier: 'Confirmed Base Paid to Cashier (Actual)',
@@ -276,9 +279,14 @@ export class SupervisorReportsPageComponent implements OnInit, OnDestroy {
     return this.auth.getGateData()?.gateNumber ?? null;
   }
 
+  get gateType(): number | null {
+    const type = this.auth.getGateData()?.gateType;
+    return type !== undefined && type !== null ? Number(type) : null;
+  }
+
   get activeGateRoute(): string | null {
     if (!this.auth.canAccessGateMonitoring) return null;
-    const type = Number(this.auth.getGateData()?.gateType ?? 0);
+    const type = this.gateType ?? 0;
     if (type === 1) return '/tickets/entry';
     if (type === 2) return '/tickets/exit';
     return null;
@@ -288,16 +296,58 @@ export class SupervisorReportsPageComponent implements OnInit, OnDestroy {
     return !!this.auth.canAccessGateMembershipSettlement;
   }
 
-  /** Merged cashier summary preferring API 25 collectors summary, falling back to API 26 */
+  /** Authoritative per-cashier summary from API 26 (/collection-report); API 25 is supervisor-grouped. */
   readonly cashierSummaryRows = computed(() => {
-    const fromCollections = this.collectionsSummary()?.ticketCollectorsSummary ?? [];
-    if (fromCollections.length > 0) return fromCollections;
-    return this.collectionTransactionsReport()?.ticketCollectorsSummary ?? [];
+    const fromTxReport = this.collectionTransactionsReport()?.ticketCollectorsSummary ?? [];
+    if (fromTxReport.length > 0) return fromTxReport;
+    return this.collectionsSummary()?.ticketCollectorsSummary ?? [];
+  });
+
+  /** Lookup map from responsibleCashierId -> display name built from API 26 and pending entry summaries. */
+  readonly cashierNamesMap = computed<ReadonlyMap<string, string>>(() => {
+    const map = new Map<string, string>();
+    const add = (id: string | null | undefined, name: string | null | undefined) => {
+      const k = String(id ?? '').trim().toLowerCase();
+      const v = String(name ?? '').trim();
+      if (k && v && k !== 'unknown') map.set(k, v);
+    };
+
+    for (const row of this.cashierSummaryRows()) {
+      add(row.responsibleUserId, row.responsibleUserName);
+    }
+    for (const tx of this.collectionTransactionsReport()?.collectionTransactions ?? []) {
+      for (const line of tx.lines ?? []) {
+        add(line.responsibleUserId, line.responsibleUserName);
+      }
+      for (const tk of tx.tickets ?? []) {
+        add(tk.responsibleUserId, tk.responsibleUserName);
+      }
+    }
+    for (const p of this.collectionsSummary()?.pendingEntryPayments ?? []) {
+      add(p.cashierId, p.cashierName);
+    }
+    for (const p of this.collectionsSummary()?.settledPendingEntryPayments ?? []) {
+      add(p.cashierId, p.cashierName);
+    }
+    return map;
   });
 
   readonly transactionsList = computed(
     () => this.collectionTransactionsReport()?.collectionTransactions ?? [],
   );
+
+  resolveCashierName(cashierId: string | null | undefined): string {
+    const key = String(cashierId ?? '').trim().toLowerCase();
+    if (!key) return this.t('unknown');
+    return this.cashierNamesMap().get(key) ?? this.t('unknown');
+  }
+
+  /** API 27 strictly accepts EntranceCashier users and rejects ExitCashier accounts. */
+  canOpenEntranceCashierReport(row: SupervisorTicketCollectorSummary): boolean {
+    const id = String(row?.responsibleUserId ?? '').trim();
+    if (!id || id.toLowerCase() === 'unknown') return false;
+    return this.gateType === 1 || (row.enterTicketsCount ?? 0) > 0;
+  }
 
   t(key: string): string {
     return this.lang.translate(SUPERVISOR_REPORTS_I18N, key);
@@ -443,8 +493,14 @@ export class SupervisorReportsPageComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           if (seq !== this.reqSeq) return;
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          const fallback = codes.includes('EntranceCashierReport.UserMustBeEntranceCashier')
+            ? this.t('entranceCashierOnlyError')
+            : this.t('failedLoad');
           this.cashierReportError.set(
-            this.errorExtractor.extractErrorMessage(err, this.t('failedLoad')),
+            codes.includes('EntranceCashierReport.UserMustBeEntranceCashier')
+              ? fallback
+              : this.errorExtractor.extractErrorMessage(err, fallback),
           );
         },
       });

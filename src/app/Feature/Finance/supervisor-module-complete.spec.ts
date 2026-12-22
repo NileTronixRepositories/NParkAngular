@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, provideRouter } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { environment } from '../../Shared/environment/environment';
 import { authGuard } from '../../interceptors/Guard/auth.guard';
 import { AuthService } from '../../Services/Auth/auth-service';
@@ -17,7 +17,12 @@ import { SupervisorGateOperationsComponent } from '../Shared/supervisor-gate-ope
 import { SupervisorReportsPageComponent } from '../supervisor-reports/supervisor-reports';
 import { SupervisorMembershipCollectionComponent } from '../supervisor-membership-collection/supervisor-membership-collection';
 import { SupervisorFinanceV2ModalComponent } from './supervisor-finance-v2-modal/supervisor-finance-v2-modal';
+import { ParkingSettlementPanelComponent } from './parking-settlement-panel/parking-settlement-panel';
 import { GateType } from '../../Domain/Auth/auth.models';
+import {
+  MAX_FINANCE_EXPLORER_SPAN_DAYS,
+  validateFinanceDateRange,
+} from '../../Domain/finance/finance.models';
 import { normalizeGateOperationResponse } from '../../Domain/Gate/gate-operation.models';
 import {
   MembershipPaymentLine,
@@ -332,6 +337,86 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       expect(linesCount).toBe(1);
       http.verify();
     });
+
+    it('enforces 366-day max explorer span, resolves cashierName from balances, and surfaces UndatedPaymentsExcluded warning', () => {
+      expect(
+        validateFinanceDateRange('2025-01-01', '2026-01-01', MAX_FINANCE_EXPLORER_SPAN_DAYS).valid,
+      ).toBeTrue();
+      expect(
+        validateFinanceDateRange('2025-01-01', '2026-01-02', MAX_FINANCE_EXPLORER_SPAN_DAYS),
+      ).toEqual({ valid: false, reason: 'rangeTooWide' });
+
+      sessionStorage.setItem(
+        'auth_token',
+        fakeJwt({
+          sub: 'sup-1',
+          userId: 'sup-1',
+          role: 'Supervisor',
+          gateId: 'gate-1',
+          permission: ['CollectTickets'],
+        }),
+      );
+      sessionStorage.setItem(
+        'auth_user',
+        JSON.stringify({
+          role: 'Supervisor',
+          userName: 'sup.one',
+          permissions: ['CollectTickets'],
+          gateId: 'gate-1',
+          gateDevicePeripheral: { gateNumber: 1, gateType: 1 },
+        }),
+      );
+
+      TestBed.configureTestingModule({
+        imports: [ParkingSettlementPanelComponent],
+        providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      });
+
+      const http = TestBed.inject(HttpTestingController);
+      const fixture = TestBed.createComponent(ParkingSettlementPanelComponent);
+      const cmp = fixture.componentInstance;
+      cmp.gateId = 'gate-1';
+      cmp.supervisorUserId = 'sup-1';
+      fixture.detectChanges();
+
+      const balReq = http.expectOne((r) => r.url.endsWith('/Finance/balances'));
+      balReq.flush({
+        data: [
+          {
+            cashierId: 'cashier-from-balance',
+            cashierName: 'Mona Cashier',
+            paymentGateId: 'gate-1',
+            gateNumber: 1,
+            baseCount: 2,
+            baseAmount: 60,
+            sanctionCount: 0,
+            sanctionAmount: 0,
+            membershipCount: 0,
+            membershipAmount: 0,
+            totalAmount: 60,
+            transactionCount: 2,
+          },
+        ],
+        pagination: { pageNumber: 1, pageSize: 25, totalItems: 1 },
+        totals: { unsettledAmount: 60, baseAmount: 60, baseCount: 2, sanctionAmount: 0, sanctionCount: 0, transactionCount: 2 },
+        metadata: {
+          accessScope: 'Gate',
+          scopeGateId: 'gate-1',
+          dataStatus: 'Partial',
+          warnings: ['UndatedPaymentsExcluded'],
+        },
+      });
+
+      expect(cmp.employeeLabel('cashier-from-balance')).toBe('Mona Cashier');
+      expect(cmp.undatedExcludedWarning()).toBeTrue();
+
+      // > 366 days blocked without HTTP request
+      cmp.filterFrom.set('2025-01-01');
+      cmp.filterTo.set('2026-01-02');
+      cmp.loadEmployees();
+      http.expectNone((r) => r.url.endsWith('/Finance/balances'));
+      http.verify();
+    });
   });
 
   describe('Membership Multi-Page Recovery & Preview Exclusion Guard (TC-26, AC-48, AC-50)', () => {
@@ -514,6 +599,132 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       cmp.supervisorConfirmed.set(true);
       expect(cmp.canConfirmSettlement()).toBeFalse();
     });
+
+    it('isolates Membership.RequestIdConflict with dismissible recovery while keeping generic OutcomeUnknown non-dismissible', () => {
+      const tx1: MembershipPaymentLine = {
+        transactionId: 'tx-m-2',
+        membershipId: 'mem-2',
+        historyId: 'hist-2',
+        requestId: 'orig-tx-req-2',
+        memberName: 'Salma',
+        transactionType: 1,
+        pricingSchemeId: 'plan-1',
+        pricingSchemeName: 'Annual',
+        durationType: 3,
+        durationValue: 1,
+        amount: 1500,
+        receivedByUserId: 'emp-2',
+        receivedByName: 'Emp Two',
+        gateId: null,
+        paymentConfirmedAtUtc: '2026-12-10T10:00:00Z',
+        businessDate: '2026-12-10',
+        settlementId: null,
+        settledAtUtc: null,
+        settlementStatus: 'Unsettled',
+      };
+
+      const emptyReport: MembershipPaymentReport = {
+        from: null,
+        to: null,
+        pageNumber: 1,
+        pageSize: 25,
+        totalItems: 1,
+        employeeUserId: null,
+        employeeName: null,
+        data: [tx1],
+        totals: {
+          totalMembershipRevenue: 1500,
+          newMembershipRevenue: 1500,
+          membershipRenewalRevenue: 0,
+          settledMembershipRevenue: 0,
+          unsettledMembershipRevenue: 1500,
+          newMembershipTransactionsCount: 1,
+          renewalTransactionsCount: 0,
+          settledMembershipTransactionsCount: 0,
+          unsettledMembershipTransactionsCount: 1,
+          transactionCount: 1,
+        },
+      };
+
+      const finSpy = jasmine.createSpyObj<MembershipFinanceService>('MembershipFinanceService', [
+        'getUnsettledTransactions',
+        'previewSettlement',
+        'confirmSettlement',
+        'getSettlements',
+        'getSettlementById',
+      ]);
+      finSpy.getUnsettledTransactions.and.returnValue(of(emptyReport));
+      finSpy.getSettlements.and.returnValue(
+        of({
+          from: null,
+          to: null,
+          pageNumber: 1,
+          pageSize: 25,
+          totalItems: 0,
+          totalAmount: 0,
+          transactionCount: 0,
+          data: [],
+        }),
+      );
+
+      sessionStorage.setItem(
+        'auth_token',
+        fakeJwt({ sub: 'sup-2', userId: 'sup-2', role: 'Supervisor', permission: ['SettleMemberships'] }),
+      );
+      sessionStorage.setItem(
+        'auth_user',
+        JSON.stringify({ role: 'Supervisor', permissions: ['SettleMemberships'], gateId: null }),
+      );
+
+      TestBed.configureTestingModule({
+        imports: [SupervisorMembershipCollectionComponent],
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          provideRouter([]),
+          { provide: MembershipFinanceService, useValue: finSpy },
+        ],
+      });
+
+      const fixture = TestBed.createComponent(SupervisorMembershipCollectionComponent);
+      const cmp = fixture.componentInstance;
+      fixture.detectChanges();
+
+      // 1. Generic 500 error -> OutcomeUnknown, NOT conflict, dismissal blocked
+      finSpy.confirmSettlement.and.returnValue(throwError(() => ({ status: 500, error: {} })));
+      cmp.toggleRowSelection(tx1);
+      cmp.activePreview.set({
+        employeeUserId: 'emp-2',
+        employeeName: 'Emp Two',
+        transactions: [tx1],
+        totalAmount: 1500,
+        transactionCount: 1,
+        eligible: true,
+        unavailableIds: [],
+        alreadySettledIds: [],
+      });
+      cmp.supervisorConfirmed.set(true);
+      cmp.confirmSettlement();
+      expect(cmp.isSettlementUnknown()).toBeTrue();
+      expect(cmp.settlementRequestConflict()).toBeFalse();
+      cmp.dismissConflictAfterInvestigation();
+      expect(cmp.pendingSettlementRequest()).not.toBeNull();
+
+      // 2. Replay hits 409 Membership.RequestIdConflict -> conflict flag set and dismissal allowed
+      finSpy.confirmSettlement.and.returnValue(
+        throwError(() => ({
+          status: 409,
+          error: { errors: [{ code: 'Membership.RequestIdConflict', message: 'Conflict' }] },
+        })),
+      );
+      cmp.replayPendingSettlement();
+      expect(cmp.isSettlementUnknown()).toBeTrue();
+      expect(cmp.settlementRequestConflict()).toBeTrue();
+      cmp.dismissConflictAfterInvestigation();
+      expect(cmp.pendingSettlementRequest()).toBeNull();
+      expect(cmp.settlementRequestConflict()).toBeFalse();
+      expect(cmp.isSettlementUnknown()).toBeFalse();
+    });
   });
 
   describe('Supervisor Financial Reports (TC-28, TC-29, API 25-27)', () => {
@@ -586,19 +797,34 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
           settledPendingEntryPaymentsAmount: 20,
           grandTotalCollectionsAmount: 105,
         },
+        // Real backend API 25 TicketCollectorSummaryResponse shape (grouped by supervisor CollectedBy)
         ticketCollectorsSummary: [
           {
-            responsibleUserId: 'cashier-guid-1',
-            responsibleUserName: 'Cashier Ali',
-            enterTicketsCount: 2,
-            exceedTransactionsCount: 1,
-            totalItemsCount: 3,
-            enterTicketsAmount: 60,
-            exceedAmount: 25,
-            totalAmount: 85,
+            collectorId: 'sup-self-guid',
+            collectorName: 'Sup',
+            activeTicketsCount: 1,
+            archivedTicketsCount: 1,
+            totalTicketsCount: 2,
+            activeTicketsAmount: 30,
+            archivedTicketsAmount: 30,
+            totalAmount: 60,
           },
         ],
-        activeTicketCollections: [],
+        activeTicketCollections: [
+          {
+            ticketId: 'tk-1',
+            uniqueCode: 'T-001',
+            startDate: '2026-12-01T08:00:00Z',
+            collectedDate: '2026-12-01T10:00:00Z',
+            collectorName: 'Sup',
+            responsibleCashierId: 'cashier-guid-1',
+            collectionAmount: 30,
+            vehicleNumber: 'ABC-123',
+            isSubscriber: false,
+            cardNumber: null,
+            gateNumber: 1,
+          },
+        ],
         archivedTicketCollections: [],
         supervisorExceedCollections: [],
         pendingExceedCollections: [],
@@ -606,16 +832,132 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
         settledPendingEntryPayments: [],
       });
 
+      // Real backend API 26 response including Finance V2 ParkingBatch (type 4)
       req26.flush({
         supervisorId: 'sup-self-guid',
         supervisorName: 'Sup',
         fromDate: '2026-12-01',
         toDate: '2026-12-07',
-        transactions: [],
+        totalEnterTicketsCollected: 1,
+        totalEnterTicketsAmount: 30,
+        totalExitTicketsCollected: 1,
+        totalExitTicketsAmount: 40,
+        totalExceedTransactionsCollected: 1,
+        totalExceedAmount: 25,
+        transactions: [
+          {
+            transactionId: 'batch-v2-1',
+            transactionTypeId: 4,
+            transactionType: 'ParkingBatch',
+            gateId: 'gate-1',
+            gateName: '1',
+            collectedBy: 'sup-self-guid',
+            collectedByName: 'Sup',
+            collectedAt: '2026-12-01T10:00:00Z',
+            totalItemsCollected: 2,
+            totalAmountCollected: 55,
+            lines: [
+              {
+                responsibleUserId: 'cashier-guid-1',
+                responsibleUserName: 'Cashier Ali',
+                itemsCount: 2,
+                totalAmount: 55,
+              },
+            ],
+            tickets: [
+              {
+                itemId: 'item-1',
+                sourceRecordId: 'tk-1',
+                financialItemType: 'BaseTicketPayment',
+                responsibleUserId: 'cashier-guid-1',
+                responsibleUserName: 'Cashier Ali',
+                source: 'Ticket',
+                ticketIdSnapshot: 'tk-1',
+                ticketUniqueCode: 'T-001',
+                ticketStartDate: '2026-12-01T08:00:00Z',
+                amountCollected: 30,
+                ticketGateId: 'gate-1',
+                ticketExitGateId: null,
+              },
+              {
+                itemId: 'item-2',
+                sourceRecordId: 'exc-1',
+                financialItemType: 'ExceedPayment',
+                responsibleUserId: 'cashier-guid-1',
+                responsibleUserName: 'Cashier Ali',
+                source: 'TicketExceedTransaction',
+                ticketIdSnapshot: 'tk-1',
+                ticketUniqueCode: 'T-001',
+                ticketStartDate: '2026-12-01T08:00:00Z',
+                amountCollected: 25,
+                ticketGateId: 'gate-1',
+                ticketExitGateId: null,
+              },
+            ],
+          },
+          {
+            transactionId: 'batch-v2-exit',
+            transactionTypeId: 4,
+            transactionType: 'ParkingBatch',
+            gateId: 'gate-exit-2',
+            gateName: '2',
+            collectedBy: 'sup-self-guid',
+            collectedByName: 'Sup',
+            collectedAt: '2026-12-01T11:00:00Z',
+            totalItemsCollected: 1,
+            totalAmountCollected: 40,
+            lines: [
+              {
+                responsibleUserId: 'exit-cashier-2',
+                responsibleUserName: 'Cashier Mona',
+                itemsCount: 1,
+                totalAmount: 40,
+              },
+            ],
+            tickets: [
+              {
+                itemId: 'item-3',
+                sourceRecordId: 'tk-2',
+                financialItemType: 'BaseTicketPayment',
+                responsibleUserId: 'exit-cashier-2',
+                responsibleUserName: 'Cashier Mona',
+                source: 'TicketArchive',
+                ticketIdSnapshot: 'tk-2',
+                ticketUniqueCode: 'T-002',
+                ticketStartDate: '2026-12-01T07:00:00Z',
+                ticketEndDate: '2026-12-01T10:30:00Z',
+                amountCollected: 40,
+                ticketGateId: 'gate-1',
+                ticketExitGateId: 'gate-exit-2',
+              },
+            ],
+          },
+        ],
       });
 
       expect(cmp.collectionsSummary()?.summary.grandTotalCollectionsAmount).toBe(105);
       expect(cmp.collectionsSummary()?.summary.pendingExceedCollectionsAmount).toBe(40);
+      expect(cmp.collectionsSummary()?.supervisorCollectorTotals?.length).toBe(1);
+      expect(cmp.collectionsSummary()?.ticketCollectorsSummary?.length).toBe(0);
+
+      // Cashier summary comes from API 26 and splits ParkingBatch (4) accurately
+      const rows = cmp.cashierSummaryRows();
+      expect(rows.length).toBe(2);
+      const ali = rows.find((r) => r.responsibleUserId === 'cashier-guid-1')!;
+      expect(ali.responsibleUserName).toBe('Cashier Ali');
+      expect(ali.enterTicketsCount).toBe(1);
+      expect(ali.enterTicketsAmount).toBe(30);
+      expect(ali.exceedTransactionsCount).toBe(1);
+      expect(ali.exceedAmount).toBe(25);
+      expect(ali.totalItemsCount).toBe(2);
+      expect(ali.totalAmount).toBe(55);
+
+      const mona = rows.find((r) => r.responsibleUserId === 'exit-cashier-2')!;
+      expect(mona.exitTicketsCount).toBe(1);
+      expect(mona.exitTicketsAmount).toBe(40);
+      expect(mona.enterTicketsCount).toBe(0);
+      expect(cmp.resolveCashierName('cashier-guid-1')).toBe('Cashier Ali');
+      expect(cmp.canOpenEntranceCashierReport(ali)).toBeTrue();
 
       // TC-28: Invalid date range (to < from) blocked without HTTP call
       cmp.fromDate = '2026-12-10';
@@ -904,6 +1246,18 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
 
       expect(cmp.isReconciled('op-unk-1')).toBeTrue();
       expect(cmp.canReconcileOperation(unknownHwOp)).toBeFalse();
+
+      // Persists reconciled state across component recreation (simulated page reload)
+      const reloadedFixture = TestBed.createComponent(SupervisorGateOperationsComponent);
+      const reloadedCmp = reloadedFixture.componentInstance;
+      reloadedCmp.gateId = gateId;
+      reloadedCmp.controllerId = '12';
+      reloadedCmp.canManualOpen = true;
+      reloadedCmp.canReconcile = true;
+      reloadedFixture.detectChanges();
+      http.expectOne((r) => r.url.endsWith('/Gate/operations')).flush([unknownHwOp]);
+      expect(reloadedCmp.isReconciled('op-unk-1')).toBeTrue();
+      expect(reloadedCmp.canReconcileOperation(unknownHwOp)).toBeFalse();
       http.verify();
     });
 

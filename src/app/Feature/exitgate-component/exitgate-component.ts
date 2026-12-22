@@ -229,9 +229,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   operationalPriceType: PriceType | null = null;
   manualOpenLoading = false;
   confirmingManualOpen = false;
-  reconcilingOperation = false;
-  reconcilableGateOperations: GateOperationResponse[] = [];
-  supervisorReconcileEvidence: Record<string, string> = {};
   private selectedTicketValidExitDate: { ticketId: string; validExitDate: string } | null = null;
 
   // ====== Dashboard KPI ======
@@ -2311,7 +2308,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       return;
     if (op.status === 'Acknowledged') this.invalidations.next('tickets');
     if (isCompletedExitOperation(op)) this.invalidations.next('both');
-    if (this.session?.canSettle) this.syncReconcilableGateOperation(op);
     if (isInFlightGateOperationStatus(op.status))
       this.gateOperationStore.startPolling(op.operationId);
     if (pending && this.matchesRequest(op, pending)) {
@@ -2387,7 +2383,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       this.gateOperationStore.recoverForGate(gateId).subscribe((rows) => {
         // The store emits changes as it merges. Restore unchanged rows only when reopening the page.
         for (const op of rows) {
-          if (this.session?.canSettle) this.syncReconcilableGateOperation(op);
           if (
             !this.activeExitGateOperation ||
             this.pendingExitRequest?.requestId === op.operationId
@@ -2469,72 +2464,6 @@ export class ExitgateComponent implements OnInit, OnDestroy {
       });
   }
 
-  onReconcileNonExecution(payload: { operationId: string; evidence: string }): void {
-    if (
-      !this.currentSession ||
-      !this.session?.canSettle ||
-      this.reconcilingOperation ||
-      !this.reconcilableGateOperations.some((op) => op.operationId === payload.operationId)
-    )
-      return;
-    const evidence = String(payload?.evidence ?? '').trim();
-    if (!payload?.operationId || !evidence || evidence.length > 500) {
-      this.notify('warn', 'reconcile_evidence_required');
-      return;
-    }
-
-    this.reconcilingOperation = true;
-    this.gateOperationSvc
-      .reconcileNonExecution(payload.operationId, evidence)
-      .pipe(
-        finalize(() => {
-          this.reconcilingOperation = false;
-          this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: (op) => {
-          if (
-            !this.currentSession ||
-            !this.sameId(op.gateId, this.currentGateId) ||
-            op.operationId !== payload.operationId
-          )
-            return;
-          this.reconciled.add(op.operationId);
-          this.syncReconcilableGateOperation(this.gateOperationStore.upsertOperation(op));
-          delete this.supervisorReconcileEvidence[payload.operationId];
-          this.notify('success', 'reconcile_submitted');
-        },
-        error: (err) => {
-          if (this.currentSession) this.toast.fromProblem(err);
-        },
-      });
-  }
-
-  onSupervisorReconcileOperation(operationId: string): void {
-    const evidence = this.supervisorReconcileEvidence[operationId] ?? '';
-    this.onReconcileNonExecution({ operationId, evidence });
-  }
-
-  private readonly reconciled = new Set<string>();
-
-  private syncReconcilableGateOperation(op: GateOperationResponse): void {
-    if (
-      !this.currentSession ||
-      !this.sameId(op.gateId, this.currentGateId) ||
-      op.completionMode !== 'Hardware' ||
-      !['TimedOut', 'Unknown'].includes(op.status)
-    )
-      return;
-    if (this.reconciled.has(op.operationId)) {
-      this.reconcilableGateOperations = this.reconcilableGateOperations.filter(
-        (row) => row.operationId !== op.operationId,
-      );
-    } else if (!this.reconcilableGateOperations.some((row) => row.operationId === op.operationId)) {
-      this.reconcilableGateOperations = [...this.reconcilableGateOperations, op];
-    }
-  }
-
   get manualOpenReady(): boolean {
     return (
       this.isExitGateConnectionReady &&
@@ -2597,10 +2526,8 @@ export class ExitgateComponent implements OnInit, OnDestroy {
               this.notify('error', 'gate_execution_failed');
             } else if (res.body.status === 'TimedOut') {
               this.notify('warn', 'gate_execution_timed_out');
-              if (this.session?.canSettle) this.syncReconcilableGateOperation(res.body);
             } else {
               this.notify('warn', 'gate_execution_unknown');
-              if (this.session?.canSettle) this.syncReconcilableGateOperation(res.body);
             }
           } else this.notify('warn', 'open_gate_failed');
         },

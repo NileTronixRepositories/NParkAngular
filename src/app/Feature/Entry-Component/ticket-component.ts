@@ -74,6 +74,7 @@ import {
 import { TicketsTableBlockComponent } from './tickets-table-block-component/tickets-table-block-component';
 import { SearchBlockComponent } from '../Shared/search-block-component/search-block-component';
 import { ScanHubService, ScanFileMessage } from '../../Services/Gate/scan-hub.service';
+import { AmbirScannerError, AmbirScannerService } from '../../Services/Gate/ambir-scanner.service';
 import { supportsVehicleImage } from '../../Services/Gate/vehicle-images';
 import { ScannerAttachmentService } from '../../Services/Gate/scanner-attachment.service';
 import {
@@ -160,6 +161,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   private readonly toast = inject(ToastServices);
   private readonly entryTour = inject(EntryTourService);
   private readonly scanHub = inject(ScanHubService);
+  private readonly ambirScanner = inject(AmbirScannerService);
   private readonly scannerAttachment = inject(ScannerAttachmentService);
   private readonly lprSignalR = inject(LprSignalRService);
   private readonly sanitizer = inject(DomSanitizer);
@@ -186,6 +188,9 @@ export class TicketComponent implements OnInit, OnDestroy {
   gateConnectionError: string | null = null;
   snapshotLoading = false;
   snapshotError: string | null = null;
+  ambirScanLoading = false;
+  ambirScanError: string | null = null;
+  private ambirScanSub?: Subscription;
   openGateLoading = false;
   openGateError: string | null = null;
   lastIssuedValidExitDate: string | null = null;
@@ -436,6 +441,20 @@ export class TicketComponent implements OnInit, OnDestroy {
     return !!this.scannedFile || this.uploadedVehicleImages.length > 0;
   }
 
+  get canUseAmbirScanner(): boolean {
+    if (
+      !this.ambirScanner.isEnabled() ||
+      this.isSupervisor ||
+      !this.auth.isLoggedIn() ||
+      !this.auth.getGateId() ||
+      !this.gatePeripheral
+    ) {
+      return false;
+    }
+    const gateHasScanner = this.gateConnectionInfo?.hasScanner ?? this.gatePeripheral.hasScanner;
+    return gateHasScanner !== false;
+  }
+
   get isSupervisor(): boolean {
     return this.auth.isSupervisor;
   }
@@ -617,6 +636,21 @@ export class TicketComponent implements OnInit, OnDestroy {
       camera_snapshot: 'لقطة الكاميرا',
       take_snapshot: 'التقاط صورة',
       retry_snapshot: 'إعادة التقاط الصورة',
+      start_scan: 'بدء المسح',
+      scanning_document: 'جاري المسح…',
+      ambir_scan_unavailable:
+        'خدمة الماسح الضوئي غير متاحة. تأكد من تشغيل Ambir Web Connect واعتماد شهادة HTTPS وسماح المتصفح بالوصول المحلي.',
+      ambir_scan_busy: 'الماسح الضوئي مشغول حالياً أو قيد المسح. يرجى الانتظار والمحاولة مرة أخرى.',
+      ambir_scan_disconnected:
+        'الماسح الضوئي غير متصل أو غير متعرف عليه. تحقق من توصيل الجهاز.',
+      ambir_scan_no_paper: 'لا يوجد مستند في الماسح الضوئي. ضع المستند وحاول مرة أخرى.',
+      ambir_scan_paper_jam: 'يوجد انحشار ورق في الماسح الضوئي. أزل الورق العالق وحاول مرة أخرى.',
+      ambir_scan_cancelled: 'تم إلغاء عملية المسح الضوئي.',
+      ambir_scan_timeout: 'انتهت مهلة المسح الضوئي. تحقق من الماسح وحاول مرة أخرى.',
+      ambir_scan_empty: 'لم يرجع الماسح الضوئي أي صور.',
+      ambir_scan_invalid_image: 'أرجع الماسح الضوئي بيانات صورة غير صالحة أو غير مدعومة.',
+      ambir_scan_partial_invalid: 'تعذر معالجة بعض الصفحات الممسوحة وتم تخطيها.',
+      ambir_scan_failed: 'فشل مسح المستند ضوئياً. يرجى المحاولة مرة أخرى.',
       continue_without_image: 'المتابعة بدون صورة',
       gate_connection_failed: 'تعذر تحميل بيانات اتصال البوابة.',
       gate_connection_loading: 'جاري تحميل بيانات اتصال البوابة.',
@@ -856,6 +890,22 @@ export class TicketComponent implements OnInit, OnDestroy {
       camera_snapshot: 'Camera snapshot',
       take_snapshot: 'Take snapshot',
       retry_snapshot: 'Retry snapshot',
+      start_scan: 'Start Scan',
+      scanning_document: 'Scanning...',
+      ambir_scan_unavailable:
+        'Document scanner service is unavailable. Make sure Ambir Web Connect is running, the local HTTPS certificate is trusted, and browser local access is allowed.',
+      ambir_scan_busy: 'Document scanner is busy or already scanning. Please wait and try again.',
+      ambir_scan_disconnected:
+        'Document scanner is disconnected or not detected. Check the scanner connection.',
+      ambir_scan_no_paper:
+        'No document detected in the scanner feeder. Insert a document and try again.',
+      ambir_scan_paper_jam: 'Paper jam detected in the scanner. Clear the scanner and try again.',
+      ambir_scan_cancelled: 'Document scan was cancelled.',
+      ambir_scan_timeout: 'Document scan timed out. Please check the scanner and try again.',
+      ambir_scan_empty: 'No scanned images were returned by the scanner.',
+      ambir_scan_invalid_image: 'The scanner returned invalid or unsupported image data.',
+      ambir_scan_partial_invalid: 'Some scanned pages could not be processed and were skipped.',
+      ambir_scan_failed: 'Failed to scan document. Please try again.',
       continue_without_image: 'Continue without image',
       gate_connection_failed: 'Cannot load gate connection information.',
       gate_connection_loading: 'Loading gate connection information.',
@@ -1016,7 +1066,7 @@ export class TicketComponent implements OnInit, OnDestroy {
           this.refreshAutomaticEntryRequest();
         }
         const gateId = this.auth.getGateId();
-        if (gateId) {
+        if (gateId && !this.isSupervisor) {
           for (const ref of this.gateOperationStore.getPersistedRefsForGate(String(gateId))) {
             if (ref.operationType === 'Entry' && ref.entryRequestId) {
               this.inspectAutomaticEntryRequest(ref.entryRequestId);
@@ -1055,50 +1105,174 @@ export class TicketComponent implements OnInit, OnDestroy {
       }),
     );
 
-    this.hubSubscriptions.add(
-      timer(0, 5000)
-        .pipe(switchMap(() => this.localHealth.checkPcHealth()))
-        .subscribe((isHealthy) => {
-          if (this.gatePeripheral) {
-            this.gatePeripheral.hasPc = isHealthy;
-            this.cdr.markForCheck();
-          }
-        }),
-    );
+    if (!this.isSupervisor) {
+      this.hubSubscriptions.add(
+        timer(0, 5000)
+          .pipe(switchMap(() => this.localHealth.checkPcHealth()))
+          .subscribe((isHealthy) => {
+            if (this.gatePeripheral) {
+              this.gatePeripheral.hasPc = isHealthy;
+              this.cdr.markForCheck();
+            }
+          }),
+      );
+    }
   }
 
   private handleScannedFile(msg: ScanFileMessage): void {
+    this.attachScannedMessage(msg, true);
+  }
+
+  private attachScannedMessage(msg: ScanFileMessage, showToastOnError: boolean): boolean {
     if (
       this.isSupervisor ||
       !this.auth.isLoggedIn() ||
       !this.auth.getGateId() ||
       !this.isSameAuthContext(this.activeAuthContextKey)
     ) {
-      return;
+      return false;
     }
     if (!msg?.fileName || !supportsVehicleImage(msg.fileName, msg.contentType ?? '')) {
-      this.toast.warn(this.t('invalid_vehicle_image'));
-      return;
+      if (showToastOnError) this.toast.warn(this.t('invalid_vehicle_image'));
+      return false;
     }
     if (!this.hasScanPayloadBytes(msg.bytes)) {
-      this.toast.error(this.t('invalid_vehicle_image'));
-      return;
+      if (showToastOnError) this.toast.error(this.t('invalid_vehicle_image'));
+      return false;
     }
     try {
       const { name, url, safeUrl, type, file, size } = this.scannerAttachment.fromScanMessage(msg);
       if (!size) {
         this.scannerAttachment.revokeUrl(url);
-        this.toast.error(this.t('invalid_vehicle_image'));
-        return;
+        if (showToastOnError) this.toast.error(this.t('invalid_vehicle_image'));
+        return false;
       }
       this.uploadedVehicleImages = [
         ...this.uploadedVehicleImages,
         { name, url, safeUrl, type, file, source: 'scanner' },
       ];
       this.cdr.markForCheck();
+      return true;
     } catch {
-      this.toast.error(this.t('invalid_vehicle_image'));
+      if (showToastOnError) this.toast.error(this.t('invalid_vehicle_image'));
+      return false;
     }
+  }
+
+  startAmbirScan(): void {
+    if (
+      this.ambirScanLoading ||
+      this.entrySubmissionBlocked ||
+      this.hubSubscriptions.closed ||
+      !this.canUseAmbirScanner
+    ) {
+      return;
+    }
+
+    const contextKey = this.currentAuthContextKey();
+    this.ambirScanLoading = true;
+    this.ambirScanError = null;
+    this.cdr.markForCheck();
+
+    this.ambirScanSub?.unsubscribe();
+    this.ambirScanSub = this.ambirScanner
+      .scan()
+      .pipe(
+        finalize(() => {
+          this.ambirScanLoading = false;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (result) => {
+          if (
+            this.hubSubscriptions.closed ||
+            this.isSupervisor ||
+            !this.auth.isLoggedIn() ||
+            !this.auth.getGateId() ||
+            !this.isSameAuthContext(contextKey)
+          ) {
+            return;
+          }
+
+          let attachedCount = 0;
+          let invalidCount = result.skippedInvalidCount;
+
+          for (const page of result.pages) {
+            const attached = this.attachScannedMessage(
+              {
+                fileName: page.fileName,
+                contentType: page.contentType,
+                bytes: page.base64Data,
+              },
+              false,
+            );
+            if (attached) {
+              attachedCount += 1;
+            } else {
+              invalidCount += 1;
+            }
+          }
+
+          if (attachedCount === 0) {
+            const message = this.t('ambir_scan_invalid_image');
+            this.ambirScanError = message;
+            this.toast.error(message);
+            this.cdr.markForCheck();
+            return;
+          }
+
+          this.ambirScanError = null;
+          if (invalidCount > 0) {
+            this.toast.warn(this.t('ambir_scan_partial_invalid'));
+          }
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          if (
+            this.hubSubscriptions.closed ||
+            !this.auth.isLoggedIn() ||
+            !this.auth.getGateId() ||
+            !this.isSameAuthContext(contextKey)
+          ) {
+            return;
+          }
+          const message = this.mapAmbirScannerError(err);
+          this.ambirScanError = message;
+          this.toast.error(message);
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  private mapAmbirScannerError(err: unknown): string {
+    if (err instanceof AmbirScannerError) {
+      switch (err.code) {
+        case 'service_unavailable':
+        case 'invalid_config':
+          return this.t('ambir_scan_unavailable');
+        case 'busy':
+        case 'scan_in_progress':
+          return this.t('ambir_scan_busy');
+        case 'disconnected':
+          return this.t('ambir_scan_disconnected');
+        case 'no_paper':
+          return this.t('ambir_scan_no_paper');
+        case 'paper_jam':
+          return this.t('ambir_scan_paper_jam');
+        case 'cancelled':
+          return this.t('ambir_scan_cancelled');
+        case 'timeout':
+          return this.t('ambir_scan_timeout');
+        case 'empty_response':
+          return this.t('ambir_scan_empty');
+        case 'invalid_image':
+          return this.t('ambir_scan_invalid_image');
+        default:
+          return this.t('ambir_scan_failed');
+      }
+    }
+    return this.t('ambir_scan_failed');
   }
 
   private hasScanPayloadBytes(bytes: unknown): boolean {
@@ -1117,6 +1291,10 @@ export class TicketComponent implements OnInit, OnDestroy {
     if (this.hubSubscriptions.closed) return;
     this.operationalConfigSub?.unsubscribe();
     this.pricingSchemasSub?.unsubscribe();
+    this.ambirScanSub?.unsubscribe();
+    this.ambirScanSub = undefined;
+    this.ambirScanLoading = false;
+    this.ambirScanError = null;
     this.stopAllEntryMonitoring();
     this.recovery?.unsubscribe();
     this.ticketList?.unsubscribe();
@@ -2670,7 +2848,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   // Bug #5: Independent Automatic Visitor Entry Monitoring
   // =======================
   private inspectAutomaticEntryRequest(entryRequestId: string): void {
-    if (!entryRequestId) return;
+    if (this.isSupervisor || !entryRequestId) return;
     if (
       this.activeEntryRequest?.entryRequestId &&
       String(this.activeEntryRequest.entryRequestId).toLowerCase() ===
@@ -3181,6 +3359,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private handleEntryGateOperationUpdate(op: GateOperationResponse): void {
+    if (this.isSupervisor) return;
     // Do not interpret Manual / Exit / B2 Button Lock operations as ticket issuance
     if (op.operationType !== 'Entry') return;
 

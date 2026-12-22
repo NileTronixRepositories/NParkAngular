@@ -198,6 +198,10 @@
         [cameraSnapshotLoading]="snapshotLoading"
         [cameraSnapshotDisabled]="!gateConnectionInfo?.onvifCameraSetting?.url"
         [cameraSnapshotTitle]="snapshotError || t('take_snapshot')"
+        [showAmbirScan]="canUseAmbirScanner"
+        [ambirScanLoading]="ambirScanLoading"
+        [ambirScanDisabled]="entrySubmissionBlocked"
+        [ambirScanTitle]="ambirScanError || t('start_scan')"
         [focusRequest]="lprFocusRequest"
         (manualLprPlateChange)="onManualLprPlateChange($event)"
         (manualLprPlateBlur)="onManualLprPlateBlur()"
@@ -205,6 +209,7 @@
         (plateAction)="onPlateAction()"
         (vehicleImagesSelected)="onVehicleImagesSelected($event)"
         (cameraSnapshotClick)="retrySnapshot()"
+        (ambirScanClick)="startAmbirScan()"
         (removeVehicleImage)="removeVehicleImage($event)"
       ></app-gate-devices-block-component>
     </div>

@@ -24,6 +24,7 @@ import {
   FinancePaymentLine,
   GateOutstandingBalance,
   GatePaymentMetadata,
+  MAX_FINANCE_EXPLORER_SPAN_DAYS,
   MAX_PARKING_SETTLEMENT_ITEMS,
   ParkingSettlementConfirmation,
   ParkingSettlementPreview,
@@ -145,6 +146,8 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   filterCategory = signal<PaymentCategory | ''>('');
   filterFrom = signal<string>('');
   filterTo = signal<string>('');
+  undatedExcludedWarning = signal(false);
+  private readonly discoveredEmployeeNames = signal<Map<string, string>>(new Map());
 
   // ==================== CROSS-PAGE SELECTION (WP H) ====================
   selectedEmployeeId = signal<string | null>(null);
@@ -350,7 +353,11 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (['supervisorToken','supervisorUserId','gateId'].some(key => changes[key] && !changes[key].firstChange)) {
+    if (
+      ['supervisorToken', 'supervisorUserId', 'gateId'].some(
+        (key) => changes[key] && !changes[key].firstChange,
+      )
+    ) {
       this.onScopeChanged();
     }
   }
@@ -393,6 +400,8 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     this.quickShowFilters.set(false);
     this.quickShowTechRefs.set(false);
     this.filterEmployeeUserId.set('');
+    this.undatedExcludedWarning.set(false);
+    this.discoveredEmployeeNames.set(new Map());
     if (this.gateQuickMode) {
       this.unsettledPageSize.set(this.maxSelectionItems);
       this.stepChanged.emit('review');
@@ -455,9 +464,15 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   // ==================== EMPLOYEES TAB ====================
 
   loadEmployees(): void {
-    const range = validateFinanceDateRange(this.filterFrom(), this.filterTo());
+    const range = validateFinanceDateRange(
+      this.filterFrom(),
+      this.filterTo(),
+      MAX_FINANCE_EXPLORER_SPAN_DAYS,
+    );
     if (!range.valid) {
-      this.toast.warn(this.t('invalidDateRange'));
+      this.toast.warn(
+        range.reason === 'rangeTooWide' ? this.t('dateRangeMaxSpan') : this.t('invalidDateRange'),
+      );
       return;
     }
 
@@ -492,6 +507,23 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           this.employees.set(page.data);
           this.employeesTotals.set(page.totals);
           this.employeesTotalItems.set(page.pagination.totalItems);
+          this.undatedExcludedWarning.set(
+            Array.isArray(page.metadata?.warnings) &&
+              page.metadata.warnings.includes('UndatedPaymentsExcluded'),
+          );
+          const nextNames = new Map(this.discoveredEmployeeNames());
+          let namesUpdated = false;
+          for (const emp of page.data) {
+            if (emp.employeeUserId && emp.cashierName?.trim()) {
+              const key = emp.employeeUserId.trim().toLowerCase();
+              const val = emp.cashierName.trim();
+              if (nextNames.get(key) !== val) {
+                nextNames.set(key, val);
+                namesUpdated = true;
+              }
+            }
+          }
+          if (namesUpdated) this.discoveredEmployeeNames.set(nextNames);
           if (this.gateQuickMode) {
             this.syncQuickModeEmployeeSelection(page.data);
           }
@@ -542,9 +574,15 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   // ==================== UNSETTLED PAYMENTS TAB ====================
 
   loadUnsettled(): void {
-    const range = validateFinanceDateRange(this.filterFrom(), this.filterTo());
+    const range = validateFinanceDateRange(
+      this.filterFrom(),
+      this.filterTo(),
+      MAX_FINANCE_EXPLORER_SPAN_DAYS,
+    );
     if (!range.valid) {
-      this.toast.warn(this.t('invalidDateRange'));
+      this.toast.warn(
+        range.reason === 'rangeTooWide' ? this.t('dateRangeMaxSpan') : this.t('invalidDateRange'),
+      );
       return;
     }
 
@@ -579,6 +617,10 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
           this.unsettledRows.set(page.data);
           this.unsettledTotals.set(page.totals);
           this.unsettledTotalItems.set(page.pagination.totalItems);
+          this.undatedExcludedWarning.set(
+            Array.isArray(page.metadata?.warnings) &&
+              page.metadata.warnings.includes('UndatedPaymentsExcluded'),
+          );
           if (this.gateQuickMode && this.quickAutoSelectPending) {
             this.quickAutoSelectPending = false;
             if (!this.isSelectionFrozen && !this.pendingRecovery() && page.data.length > 0) {
@@ -1367,7 +1409,8 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   ): string {
     if (!userId) return this.t('unknownAttribution');
     const normalized = userId.trim().toLowerCase();
-    const lookup = this.userDirectory.get(normalized);
+    const lookup =
+      this.userDirectory.get(normalized) ?? this.discoveredEmployeeNames().get(normalized);
     if (lookup) return lookup;
     if (
       roleHint === 'supervisor' &&
@@ -1515,9 +1558,15 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
   loadSettlementExplorer(): void {
     if (!this.canSubmitParkingSettlement) return;
-    const range = validateFinanceDateRange(this.historyFrom(), this.historyTo());
+    const range = validateFinanceDateRange(
+      this.historyFrom(),
+      this.historyTo(),
+      MAX_FINANCE_EXPLORER_SPAN_DAYS,
+    );
     if (!range.valid) {
-      this.toast.warn(this.t('invalidDateRange'));
+      this.toast.warn(
+        range.reason === 'rangeTooWide' ? this.t('dateRangeMaxSpan') : this.t('invalidDateRange'),
+      );
       return;
     }
     const mode = this.historyMode();
@@ -1598,7 +1647,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   }
 
   paymentMeta(sourceRecordId: string | null | undefined): GatePaymentMetadata | null {
-    const key = String(sourceRecordId ?? '').trim().toLowerCase();
+    const key = String(sourceRecordId ?? '')
+      .trim()
+      .toLowerCase();
     if (!key) return null;
     return this.paymentMetaDirectory.get(key) ?? null;
   }
@@ -1645,7 +1696,9 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
 
   employeeLabel(userId: string | null | undefined): string {
     if (!userId) return this.t('unknownAttribution');
-    const lookup = this.userDirectory.get(userId.toLowerCase());
+    const normalized = userId.trim().toLowerCase();
+    const lookup =
+      this.userDirectory.get(normalized) ?? this.discoveredEmployeeNames().get(normalized);
     return lookup || userId;
   }
 

@@ -135,7 +135,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.45rem;
+}
+
+.device-section-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  margin-inline-start: auto;
 }
 
 .device-section-title {
@@ -204,6 +214,36 @@
 
 .camera-snapshot-btn:not(.camera-snapshot-btn--ready) i.fa-camera {
   color: #7c3aed;
+}
+
+.ambir-scan-btn {
+  min-height: 26px;
+  padding: 0.14rem 0.5rem;
+  border-radius: 6px;
+  background: #0f766e;
+  border: 0;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.ambir-scan-btn:hover:not(:disabled) {
+  background: #115e59;
+  color: #ffffff;
+}
+
+.ambir-scan-btn:disabled {
+  opacity: 0.6;
+  color: #ffffff;
 }
 
 /* ===== Seamless Camera Viewport ===== */

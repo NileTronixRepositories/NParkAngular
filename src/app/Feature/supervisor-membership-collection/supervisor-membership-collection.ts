@@ -144,6 +144,10 @@ interface EmployeeOption {
           unknownOutcomeTitle: 'نتيجة التحصيل غير مؤكدة',
           unknownOutcomeMessage:
             'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية مالية جديدة.',
+          conflictOutcomeTitle: 'تعارض في معرّف طلب التحصيل (Membership.RequestIdConflict)',
+          conflictOutcomeMessage:
+            'تم استخدام معرّف الطلب هذا مسبقاً لعملية أو بيانات مختلفة. تحقق من سجل التحصيلات أولاً، ثم أنهِ التنبيه للبدء بطلب جديد.',
+          dismissConflictBtn: 'إنهاء التحقق وإغلاق التنبيه',
           replaySettlementBtn: 'استرجاع / إعادة إرسال التحصيل الأصلي',
           verifySettlementHistoryBtn: 'التحقق في سجل التحصيلات',
           verifyingSettlement: 'جاري التحقق...',
@@ -244,6 +248,10 @@ interface EmployeeOption {
           unknownOutcomeTitle: 'Settlement Outcome Unconfirmed',
           unknownOutcomeMessage:
             'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another financial request.',
+          conflictOutcomeTitle: 'Settlement Request Conflict (Membership.RequestIdConflict)',
+          conflictOutcomeMessage:
+            'This request ID was already used for another operation or payload. Check settlement history first, then dismiss this alert to start fresh.',
+          dismissConflictBtn: 'Clear Conflict Alert',
           replaySettlementBtn: 'Recover / Replay Original Settlement',
           verifySettlementHistoryBtn: 'Check Settlement History',
           verifyingSettlement: 'Checking...',
@@ -341,6 +349,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
   supervisorConfirmed = signal(false);
   settlementOpState = signal<FinancialOperationState>('Idle');
   settlementError = signal<string | null>(null);
+  settlementRequestConflict = signal(false);
   pendingSettlementRequest = signal<ConfirmMembershipSettlementRequest | null>(null);
   settlementReceipt = signal<MembershipSettlementResult | null>(null);
   verifyingSettlementHistory = signal(false);
@@ -413,8 +422,11 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
       this.pendingSettlementRequest.set(
         pending.replayPayload as ConfirmMembershipSettlementRequest,
       );
+      this.settlementRequestConflict.set(!!pending.conflictDetected);
       this.settlementOpState.set('OutcomeUnknown');
-      this.settlementError.set(this.unknownOutcomeMessage());
+      this.settlementError.set(
+        pending.conflictDetected ? this.conflictOutcomeMessage() : this.unknownOutcomeMessage(),
+      );
     }
   }
 
@@ -826,6 +838,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
 
             this.recoverySvc.clearPending(request.requestId);
             this.pendingSettlementRequest.set(null);
+            this.settlementRequestConflict.set(false);
             this.activePreview.set(null);
             this.supervisorConfirmed.set(false);
             this.settlementOpState.set('Succeeded');
@@ -898,6 +911,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
         next: (result) => {
           this.recoverySvc.clearPending(request.requestId);
           this.pendingSettlementRequest.set(null);
+          this.settlementRequestConflict.set(false);
           this.activePreview.set(null);
           this.supervisorConfirmed.set(false);
           this.settlementOpState.set('Succeeded');
@@ -918,7 +932,29 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
         error: (err) => {
           const codes = this.errorExtractor.extractErrorCodes(err);
 
+          if (codes.includes('Membership.RequestIdConflict')) {
+            this.settlementRequestConflict.set(true);
+            this.settlementOpState.set('OutcomeUnknown');
+            this.recoverySvc.savePending({
+              kind: 'settlement',
+              requestId: request.requestId,
+              targetId: request.employeeUserId,
+              summaryLabel: `${this.selectedEmployeeName() || request.employeeUserId} (${request.transactionIds.length})`,
+              amount: request.expectedTotalAmount,
+              replayPayload: request,
+              canReplayFromStorage: true,
+              conflictDetected: true,
+            });
+            const msg =
+              this.toast.getReasonMessage('Membership.RequestIdConflict', '') ||
+              this.conflictOutcomeMessage();
+            this.settlementError.set(msg);
+            this.toast.error(msg);
+            return;
+          }
+
           if (isUncertainFinancialOutcome(err, codes)) {
+            this.settlementRequestConflict.set(false);
             this.settlementOpState.set('OutcomeUnknown');
             const mapped = codes.length ? this.toast.getReasonMessage(codes[0], '') : '';
             this.settlementError.set(mapped || this.unknownOutcomeMessage());
@@ -929,6 +965,7 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
           // Definitive rejection -> clear pending UUID, do NOT mark locally settled, refresh & require new preview
           this.recoverySvc.clearPending(request.requestId);
           this.pendingSettlementRequest.set(null);
+          this.settlementRequestConflict.set(false);
           this.settlementOpState.set('DefinitivelyRejected');
           this.supervisorConfirmed.set(false);
 
@@ -954,6 +991,29 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
           this.toast.error(localized);
         },
       });
+  }
+
+  dismissConflictAfterInvestigation(): void {
+    const request = this.pendingSettlementRequest();
+    if (
+      !request ||
+      !this.settlementRequestConflict() ||
+      this.isSubmittingSettlement() ||
+      this.verifyingSettlementHistory()
+    ) {
+      return;
+    }
+
+    this.recoverySvc.clearPending(request.requestId);
+    this.pendingSettlementRequest.set(null);
+    this.settlementRequestConflict.set(false);
+    this.activePreview.set(null);
+    this.supervisorConfirmed.set(false);
+    this.settlementError.set(null);
+    this.settlementVerificationNote.set(null);
+    this.settlementOpState.set(this.selectedCount() > 0 ? 'Reviewing' : 'Idle');
+    this.loadUnsettled();
+    this.loadHistory();
   }
 
   closeReceipt(): void {
@@ -1093,5 +1153,11 @@ export class SupervisorMembershipCollectionComponent implements OnInit, OnDestro
     return this.lang.isRTL()
       ? 'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية مالية جديدة.'
       : 'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another financial request.';
+  }
+
+  conflictOutcomeMessage(): string {
+    return this.lang.isRTL()
+      ? 'تم استخدام معرّف الطلب هذا مسبقاً لعملية أو بيانات مختلفة. تحقق من سجل التحصيلات أولاً، ثم أنهِ التنبيه للبدء بطلب جديد.'
+      : 'This request ID was already used for another operation or payload. Check settlement history first, then dismiss this alert to start fresh.';
   }
 }

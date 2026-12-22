@@ -1,3 +1,5 @@
+export const DEFAULT_AMBIR_SCANNER_BASE_URL = 'https://localhost:53052';
+
 export type RuntimeEnvironment = {
   serverUrl?: string;
   scanHubPort?: number;
@@ -9,6 +11,8 @@ export type RuntimeEnvironment = {
   printBaseUrl: string;
   qrPrinterName: string;
   receiptPrinterName: string;
+  ambirScannerEnabled?: boolean;
+  ambirScannerBaseUrl?: string;
 };
 
 export const environment: RuntimeEnvironment = {
@@ -22,12 +26,21 @@ export const environment: RuntimeEnvironment = {
   printBaseUrl: 'http://localhost:9100/api',
   qrPrinterName: 'RONGTA 80mm Series Printer(1)',
   receiptPrinterName: 'XP-80C',
+  ambirScannerEnabled: false,
+  ambirScannerBaseUrl: DEFAULT_AMBIR_SCANNER_BASE_URL,
 };
 
 function normalizeServerUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
   return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+}
+
+function normalizeAmbirScannerBaseUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_AMBIR_SCANNER_BASE_URL;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_AMBIR_SCANNER_BASE_URL;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
 function buildScanHubUrl(serverUrl: string, scanHubPort: number): string {
@@ -61,6 +74,8 @@ export function applyRuntimeConfig(config: Partial<RuntimeEnvironment>): void {
   if (derived.serverUrl) {
     environment.serverUrl = derived.serverUrl;
   }
+  environment.ambirScannerEnabled = environment.ambirScannerEnabled === true;
+  environment.ambirScannerBaseUrl = normalizeAmbirScannerBaseUrl(environment.ambirScannerBaseUrl);
 }
 
 async function fetchConfigJson(path: string): Promise<Partial<RuntimeEnvironment> | null> {

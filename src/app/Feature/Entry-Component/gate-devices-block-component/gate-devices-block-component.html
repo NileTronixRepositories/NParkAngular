@@ -42,23 +42,46 @@
           <i class="fa-solid fa-video" aria-hidden="true"></i>
           <span class="text-truncate">{{ t('scanner_ready') }}</span>
         </span>
-        <button
-          type="button"
-          class="btn camera-snapshot-btn"
-          [class.camera-snapshot-btn--ready]="!cameraSnapshotDisabled"
-          [title]="cameraSnapshotTitle || t('take_snapshot')"
-          [attr.aria-label]="cameraSnapshotTitle || t('take_snapshot')"
-          [disabled]="cameraSnapshotDisabled || cameraSnapshotLoading"
-          (click)="onCameraSnapshotClick()"
-        >
-          <i class="fa-solid fa-camera" *ngIf="!cameraSnapshotLoading" aria-hidden="true"></i>
-          <span
-            class="spinner-border spinner-border-sm"
-            *ngIf="cameraSnapshotLoading"
-            aria-hidden="true"
-          ></span>
-          <span>{{ t('take_snapshot') }}</span>
-        </button>
+        <div class="device-section-actions">
+          <button
+            type="button"
+            class="btn camera-snapshot-btn"
+            [class.camera-snapshot-btn--ready]="!cameraSnapshotDisabled"
+            [title]="cameraSnapshotTitle || t('take_snapshot')"
+            [attr.aria-label]="cameraSnapshotTitle || t('take_snapshot')"
+            [disabled]="cameraSnapshotDisabled || cameraSnapshotLoading"
+            (click)="onCameraSnapshotClick()"
+          >
+            <i class="fa-solid fa-camera" *ngIf="!cameraSnapshotLoading" aria-hidden="true"></i>
+            <span
+              class="spinner-border spinner-border-sm"
+              *ngIf="cameraSnapshotLoading"
+              aria-hidden="true"
+            ></span>
+            <span>{{ t('take_snapshot') }}</span>
+          </button>
+
+          <button
+            *ngIf="showAmbirScan"
+            type="button"
+            class="btn ambir-scan-btn"
+            [title]="ambirScanTitle || t('start_scan')"
+            [attr.aria-label]="
+              ambirScanLoading ? t('scanning_document') : ambirScanTitle || t('start_scan')
+            "
+            [attr.aria-busy]="ambirScanLoading"
+            [disabled]="ambirScanDisabled || ambirScanLoading"
+            (click)="onAmbirScanClick()"
+          >
+            <i class="fa-solid fa-file-image" *ngIf="!ambirScanLoading" aria-hidden="true"></i>
+            <span
+              class="spinner-border spinner-border-sm"
+              *ngIf="ambirScanLoading"
+              aria-hidden="true"
+            ></span>
+            <span>{{ ambirScanLoading ? t('scanning_document') : t('start_scan') }}</span>
+          </button>
+        </div>
       </div>
 
       <button

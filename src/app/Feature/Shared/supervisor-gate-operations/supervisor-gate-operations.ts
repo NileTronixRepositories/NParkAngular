@@ -176,6 +176,9 @@ const GATE_OPS_I18N: I18nDict = {
   },
 };
 
+const RECONCILED_OPS_STORAGE_PREFIX = 'npark_sup_reconciled_gate_ops_v1:';
+const MAX_PERSISTED_RECONCILED_IDS = 200;
+
 @Component({
   selector: 'app-supervisor-gate-operations',
   standalone: true,
@@ -318,6 +321,7 @@ export class SupervisorGateOperationsComponent implements OnInit, OnChanges, OnD
   }
 
   ngOnInit(): void {
+    this.reconciledIds.set(this.loadPersistedReconciledIds(this.normalizedGateId()));
     this.subs.add(
       this.hub.gateOperationStatusChanged$.subscribe((op) => this.handleIncomingOperation(op)),
     );
@@ -362,7 +366,7 @@ export class SupervisorGateOperationsComponent implements OnInit, OnChanges, OnD
     this.reconcileEvidence = '';
     this.reconcileConfirmed.set(false);
     this.reconcileError.set(null);
-    this.reconciledIds.set(new Set());
+    this.reconciledIds.set(this.loadPersistedReconciledIds(this.normalizedGateId()));
   }
 
   private cancelPendingCalls(): void {
@@ -716,9 +720,47 @@ export class SupervisorGateOperationsComponent implements OnInit, OnChanges, OnD
   }
 
   private markReconciled(operationId: string): void {
+    const normalizedOp = String(operationId ?? '').trim().toLowerCase();
+    if (!normalizedOp) return;
     const next = new Set(this.reconciledIds());
-    next.add(operationId.toLowerCase());
+    next.add(normalizedOp);
     this.reconciledIds.set(next);
+    this.persistReconciledIds(this.normalizedGateId(), next);
+  }
+
+  private loadPersistedReconciledIds(gateId: string): Set<string> {
+    if (!gateId || typeof localStorage === 'undefined') return new Set();
+    try {
+      const raw = localStorage.getItem(`${RECONCILED_OPS_STORAGE_PREFIX}${gateId}`);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return new Set();
+      return new Set(
+        parsed
+          .map((item) => String(item ?? '').trim().toLowerCase())
+          .filter(Boolean)
+          .slice(-MAX_PERSISTED_RECONCILED_IDS),
+      );
+    } catch {
+      return new Set();
+    }
+  }
+
+  private persistReconciledIds(gateId: string, ids: Set<string>): void {
+    if (!gateId || typeof localStorage === 'undefined') return;
+    try {
+      const trimmed = Array.from(ids).slice(-MAX_PERSISTED_RECONCILED_IDS);
+      if (trimmed.length === 0) {
+        localStorage.removeItem(`${RECONCILED_OPS_STORAGE_PREFIX}${gateId}`);
+      } else {
+        localStorage.setItem(
+          `${RECONCILED_OPS_STORAGE_PREFIX}${gateId}`,
+          JSON.stringify(trimmed),
+        );
+      }
+    } catch {
+      // Ignore storage quota/private mode failures; in-memory set remains active.
+    }
   }
 
   // ==================== REAL-TIME SYNC ====================

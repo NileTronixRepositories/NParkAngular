@@ -64,6 +64,8 @@ export interface FinancePage<T> {
 export interface EmployeeBalance extends FinanceBreakdown {
   employeeUserId: FinanceUUID | null;
   gateId: FinanceUUID | null;
+  cashierName?: string | null;
+  gateNumber?: number | null;
   totalAmount: FinanceMoney;
 }
 
@@ -223,6 +225,7 @@ export const DEFAULT_FINANCE_PAGE_SIZE = 25;
 export const MAX_INT32 = 2_147_483_647;
 export const MAX_SANCTION_IDEMPOTENCY_KEY_LENGTH = 100;
 export const MAX_FINANCE_TO_DATE_EXCLUSIVE = '9999-12-31';
+export const MAX_FINANCE_EXPLORER_SPAN_DAYS = 366;
 
 export function makePaymentItemKey(category: PaymentCategory, sourceRecordId: string): string {
   return `${category}:${String(sourceRecordId ?? '').trim().toLowerCase()}`;
@@ -320,7 +323,11 @@ export function isValidDateOnly(value: string | null | undefined): boolean {
 export function validateFinanceDateRange(
   from?: string | null,
   to?: string | null,
-): { valid: boolean; reason?: 'invalidFrom' | 'invalidTo' | 'toTooLarge' | 'fromAfterTo' } {
+  maxSpanDays?: number,
+): {
+  valid: boolean;
+  reason?: 'invalidFrom' | 'invalidTo' | 'toTooLarge' | 'fromAfterTo' | 'rangeTooWide';
+} {
   const f = from?.trim() || '';
   const t = to?.trim() || '';
 
@@ -335,6 +342,16 @@ export function validateFinanceDateRange(
   }
   if (f && t && f > t) {
     return { valid: false, reason: 'fromAfterTo' };
+  }
+  if (f && t && maxSpanDays && maxSpanDays > 0) {
+    const [fy, fm, fd] = f.split('-').map(Number);
+    const [ty, tm, td] = t.split('-').map(Number);
+    const diffDays = Math.round(
+      (Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000,
+    );
+    if (diffDays >= maxSpanDays) {
+      return { valid: false, reason: 'rangeTooWide' };
+    }
   }
   return { valid: true };
 }

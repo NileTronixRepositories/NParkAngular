@@ -10,6 +10,7 @@ import { LprSignalRService, LprVehicleDetectedEvent } from '../../Services/Gate/
 import { ScanHubService } from '../../Services/Gate/scan-hub.service';
 import { DashboardHubService } from '../../Services/OverView/dashboard-hub.service';
 import { ToastServices } from '../../Services/Toster/toast-services';
+import { environment } from '../../Shared/environment/environment';
 import { TicketComponent } from './ticket-component';
 
 describe('TicketComponent camera entry', () => {
@@ -616,5 +617,398 @@ describe('TicketComponent direct scanner attachment', () => {
     expect(contextSetup.component.uploadedVehicleImages.length).toBe(0);
     expect(contextHub.stop).toHaveBeenCalledTimes(1);
     contextSetup.fixture.destroy();
+  });
+});
+
+describe('TicketComponent direct Ambir scanner integration', () => {
+  const validPngBase64 = btoa('fake-ambir-png-bytes');
+  const validJpegBase64 = btoa('fake-signalr-jpeg-bytes');
+  let envSnapshot: typeof environment;
+
+  function makeFakeHubConnection(options: { rejectStart?: boolean } = {}) {
+    const startSpy = options.rejectStart
+      ? jasmine.createSpy('start').and.rejectWith(new Error('ReadNfc offline'))
+      : jasmine.createSpy('start').and.resolveTo();
+    return {
+      state: HubConnectionState.Connected,
+      start: startSpy,
+      stop: jasmine.createSpy('stop').and.resolveTo(),
+      on: jasmine.createSpy('on'),
+      off: jasmine.createSpy('off'),
+      onreconnecting: jasmine.createSpy('onreconnecting'),
+      onreconnected: jasmine.createSpy('onreconnected'),
+      onclose: jasmine.createSpy('onclose'),
+      invoke: jasmine.createSpy('invoke').and.resolveTo(),
+    };
+  }
+
+  async function setupAmbirEntry(options: {
+    ambirEnabled?: boolean;
+    ambirBaseUrl?: string;
+    hasScanner?: boolean;
+    isSupervisor?: boolean;
+    rejectSignalR?: boolean;
+    cameraUrl?: string | null;
+  } = {}) {
+    localStorage.clear();
+    sessionStorage.clear();
+    environment.ambirScannerEnabled = options.ambirEnabled ?? true;
+    environment.ambirScannerBaseUrl = options.ambirBaseUrl ?? 'https://localhost:53052';
+
+    let activeGate = 'gate-1';
+    let loggedIn = true;
+    const sessionChanged$ = new Subject<void>();
+    const isSupervisor = options.isSupervisor ?? false;
+    const hub = makeFakeHubConnection({ rejectStart: options.rejectSignalR });
+
+    await TestBed.configureTestingModule({
+      imports: [TicketComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {
+            role: isSupervisor ? 'Supervisor' : 'EntranceCashier',
+            isSupervisor,
+            userId: 'cashier-id',
+            userName: 'cashier-1',
+            sessionChanged$,
+            hasPermission: () => true,
+            isLoggedIn: () => loggedIn,
+            getGateId: () => activeGate,
+            getGateData: () => ({
+              gateNumber: 1,
+              gateType: 1,
+              hasScanner: options.hasScanner ?? true,
+            }),
+          },
+        },
+        {
+          provide: LprSignalRService,
+          useValue: {
+            vehicleDetected$: new Subject<LprVehicleDetectedEvent>(),
+            mqttCaptureDetected$: new Subject(),
+            start: async () => {},
+            stop: async () => {},
+          },
+        },
+      ],
+    }).compileComponents();
+
+    spyOn(TestBed.inject(DashboardHubService), 'start').and.resolveTo();
+    const scanHub = TestBed.inject(ScanHubService);
+    spyOn<any>(scanHub, 'buildConnection').and.returnValue(hub);
+    const toast = TestBed.inject(ToastServices);
+    const warnSpy = spyOn(toast, 'warn');
+    const errorSpy = spyOn(toast, 'error');
+    const http = TestBed.inject(HttpTestingController);
+
+    const fixture = TestBed.createComponent(TicketComponent);
+    fixture.detectChanges();
+
+    http.match((r) => r.url.endsWith('/Gate/operations')).forEach((r) => r.flush([]));
+    http
+      .match((r) => r.url.endsWith('/Finance/gate-outstanding-balance'))
+      .forEach((r) => r.flush(null, { status: 503, statusText: 'Unavailable' }));
+    http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
+    http.expectOne((r) => r.url.endsWith('/Gate/gate-1/connection-info')).flush({
+      gateId: 'gate-1',
+      gateType: 1,
+      lprIp: '127.0.0.1',
+      hasScanner: options.hasScanner ?? true,
+      onvifCameraSetting: options.cameraUrl ? { id: 'cam-1', url: options.cameraUrl } : null,
+    });
+    http.expectOne((r) => r.url.endsWith('/Operational')).flush({
+      gateId: 'gate-1',
+      priceType: 1,
+    });
+    fixture.detectChanges();
+
+    return {
+      fixture,
+      component: fixture.componentInstance,
+      http,
+      hub,
+      warnSpy,
+      errorSpy,
+      sessionChanged$,
+      setActiveGate: (nextGate: string) => {
+        activeGate = nextGate;
+      },
+      setLoggedIn: (value: boolean) => {
+        loggedIn = value;
+      },
+    };
+  }
+
+  beforeEach(() => {
+    envSnapshot = { ...environment };
+  });
+
+  afterEach(() => {
+    Object.assign(environment, envSnapshot);
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('hides Start Scan under legacy configuration, for supervisors, and for scanner-disabled gates (TC-13)', async () => {
+    const legacy = await setupAmbirEntry({ ambirEnabled: false, hasScanner: true });
+    expect(legacy.fixture.nativeElement.querySelector('.ambir-scan-btn')).toBeNull();
+    expect(legacy.fixture.nativeElement.querySelector('.camera-snapshot-btn')).not.toBeNull();
+    legacy.fixture.destroy();
+
+    TestBed.resetTestingModule();
+    const disabledGate = await setupAmbirEntry({ ambirEnabled: true, hasScanner: false });
+    expect(disabledGate.fixture.nativeElement.querySelector('.ambir-scan-btn')).toBeNull();
+    disabledGate.fixture.destroy();
+
+    TestBed.resetTestingModule();
+    const supervisor = await setupAmbirEntry({
+      ambirEnabled: true,
+      hasScanner: true,
+      isSupervisor: true,
+    });
+    expect(supervisor.component.canUseAmbirScanner).toBeFalse();
+    expect(supervisor.fixture.nativeElement.querySelector('.ambir-scan-btn')).toBeNull();
+    supervisor.fixture.destroy();
+  });
+
+  it('scans duplex/multi-page documents directly, prevents double-click duplicates, satisfies scanner-required validation, submits all pages without duplicates, and revokes removed blob URLs (TC-02..TC-04, TC-08, TC-10, TC-11, TC-14)', async () => {
+    const { fixture, component, http } = await setupAmbirEntry({
+      ambirEnabled: true,
+      hasScanner: true,
+    });
+
+    const scanBtn = fixture.nativeElement.querySelector('.ambir-scan-btn') as HTMLButtonElement;
+    expect(scanBtn).not.toBeNull();
+
+    // TC-08: Rapid double click triggers only one POST /api/twain request.
+    scanBtn.click();
+    fixture.detectChanges();
+    expect(scanBtn.disabled).toBeTrue();
+    scanBtn.click();
+    component.startAmbirScan();
+
+    const scanReq = http.expectOne('https://localhost:53052/api/twain');
+    expect(scanReq.request.method).toBe('POST');
+    scanReq.flush({
+      commandId: 'cmd-duplex',
+      method: 'scan',
+      results: {},
+      data: {
+        images: [
+          {
+            imageId: 'img-front',
+            pageNumber: 1,
+            sheetNumber: 1,
+            side: 0,
+            base64Data: validPngBase64,
+            format: 'png',
+            mimeType: 'image/png',
+          },
+          {
+            imageId: 'img-back',
+            pageNumber: 2,
+            sheetNumber: 1,
+            side: 1,
+            base64Data: validPngBase64,
+            format: 'png',
+            mimeType: 'image/png',
+          },
+          {
+            imageId: 'img-p3',
+            pageNumber: 3,
+            sheetNumber: 2,
+            side: 0,
+            base64Data: validPngBase64,
+            format: 'png',
+            mimeType: 'image/png',
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    expect(component.ambirScanLoading).toBeFalse();
+    expect(component.uploadedVehicleImages.length).toBe(3);
+    expect(component.uploadedVehicleImages.every((img) => img.source === 'scanner')).toBeTrue();
+    expect(component.uploadedVehicleImages.every((img) => img.file instanceof File)).toBeTrue();
+    expect(component.uploadedVehicleImages.every((img) => img.url.startsWith('blob:'))).toBeTrue();
+    // Does not automatically issue a ticket or open a gate when scanning completes.
+    http.expectNone((r) => r.url.endsWith('/Ticket/AddTicketV2'));
+    http.expectNone((r) => r.url.endsWith('/Gate/open'));
+
+    // TC-11: Removing one scanned page removes preview and revokes blob URL.
+    const revokeSpy = spyOn(URL, 'revokeObjectURL').and.callThrough();
+    const removedUrl = component.uploadedVehicleImages[2].url;
+    component.removeVehicleImage(2);
+    expect(component.uploadedVehicleImages.length).toBe(2);
+    expect(revokeSpy).toHaveBeenCalledWith(removedUrl);
+
+    // Preserve manual upload alongside Ambir duplex images.
+    const manualFile = new File(['manual'], 'manual.jpg', { type: 'image/jpeg' });
+    const dt = new DataTransfer();
+    dt.items.add(manualFile);
+    await component.onVehicleImagesSelected(dt.files);
+    expect(component.uploadedVehicleImages.length).toBe(3);
+
+    // TC-10 & TC-14: Scanner-required gate passes using Ambir images; latest scanner side is ScannerPhoto,
+    // remaining duplex side + manual image go in TicketsImages without duplication.
+    component.manualLprPlate = 'ABC 789';
+    await component.createTicket();
+    http
+      .expectOne((r) => r.url.endsWith('/ParkingMemberships/IsMemberShip'))
+      .flush({ IsExist: false });
+
+    const addReq = http.expectOne((r) => r.url.endsWith('/Ticket/AddTicketV2'));
+    const body: FormData = addReq.request.body;
+    const scannerPhoto = body.get('ScannerPhoto') as File | null;
+    const ticketsImages = body.getAll('TicketsImages') as File[];
+
+    expect(scannerPhoto).toBeInstanceOf(File);
+    expect(scannerPhoto?.name).toContain('p2-back');
+    expect(ticketsImages.length).toBe(2);
+    expect(ticketsImages.some((f) => f.name.includes('p1-front'))).toBeTrue();
+    expect(ticketsImages.some((f) => f.name === 'manual.jpg')).toBeTrue();
+    expect(ticketsImages.some((f) => f === scannerPhoto)).toBeFalse();
+
+    addReq.flush({
+      entryRequestId: 'req-ambir-1',
+      status: 'Completed',
+      entryStatus: 'Issued',
+      entryConfirmationStatus: 'Confirmed',
+      ticketIssued: true,
+      ticketId: 'ticket-ambir-1',
+      isSubscriber: false,
+      paymentConfirmed: false,
+      paidAmount: 0,
+      price: 0,
+    });
+    http.expectOne((r) => r.url.endsWith('/Ticket/GetTicketForEntry')).flush({ ticketInfo: [] });
+    http
+      .match((r) => r.url.endsWith('/Finance/gate-outstanding-balance'))
+      .forEach((req) => req.flush(null, { status: 503, statusText: 'Unavailable' }));
+    fixture.destroy();
+    http.verify();
+  });
+
+  it('keeps both integrations independent and coexisting when either Ambir or ReadNfc fails (TC-01, TC-05, TC-06, TC-07)', async () => {
+    // TC-05 & TC-06: Ambir failure does not disrupt SignalR; both can attach in the same session.
+    const both = await setupAmbirEntry({ ambirEnabled: true, hasScanner: true });
+    both.component.startAmbirScan();
+    both.http
+      .expectOne('https://localhost:53052/api/twain')
+      .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+
+    expect(both.errorSpy).toHaveBeenCalledWith(both.component.t('ambir_scan_unavailable'));
+    expect(both.component.ambirScanLoading).toBeFalse();
+
+    const deliverSignalR = both.hub.on.calls.first().args[1] as (msg: unknown) => void;
+    deliverSignalR({
+      stationId: 'KIOSK-01',
+      fileName: 'legacy.jpg',
+      contentType: 'image/jpeg',
+      bytes: validJpegBase64,
+    });
+    expect(both.component.uploadedVehicleImages.length).toBe(1);
+    expect(both.component.uploadedVehicleImages[0].name).toBe('legacy.jpg');
+
+    // Now Ambir recovers and scans in the same session alongside the SignalR image.
+    both.component.startAmbirScan();
+    both.http.expectOne('https://localhost:53052/api/twain').flush({
+      commandId: 'cmd-coexist',
+      method: 'scan',
+      results: {},
+      data: {
+        images: [
+          {
+            imageId: 'ambir-1',
+            pageNumber: 1,
+            side: 0,
+            base64Data: validPngBase64,
+            format: 'png',
+            mimeType: 'image/png',
+          },
+        ],
+      },
+    });
+    expect(both.component.uploadedVehicleImages.length).toBe(2);
+    expect(both.component.uploadedVehicleImages.every((i) => i.source === 'scanner')).toBeTrue();
+    both.fixture.destroy();
+
+    // TC-07: Stopped ReadNfc / failed SignalR start does not prevent direct Ambir scanning.
+    TestBed.resetTestingModule();
+    const signalRDown = await setupAmbirEntry({
+      ambirEnabled: true,
+      hasScanner: true,
+      rejectSignalR: true,
+    });
+    await Promise.resolve();
+    signalRDown.component.startAmbirScan();
+    signalRDown.http.expectOne('https://localhost:53052/api/twain').flush({
+      commandId: 'cmd-no-signalr',
+      method: 'scan',
+      results: {},
+      data: {
+        images: [
+          {
+            imageId: 'ambir-only',
+            pageNumber: 1,
+            side: 0,
+            base64Data: validPngBase64,
+            format: 'png',
+            mimeType: 'image/png',
+          },
+        ],
+      },
+    });
+    expect(signalRDown.component.uploadedVehicleImages.length).toBe(1);
+    expect(signalRDown.component.uploadedVehicleImages[0].source).toBe('scanner');
+    signalRDown.fixture.destroy();
+  });
+
+  it('handles invalid Base64 responses and ignores late responses after logout (TC-09, TC-12)', async () => {
+    const { fixture, component, http, errorSpy, sessionChanged$, setLoggedIn } =
+      await setupAmbirEntry({
+        ambirEnabled: true,
+        hasScanner: true,
+      });
+
+    // TC-09: Invalid Base64 payload rejected with validation error and zero attachments.
+    component.startAmbirScan();
+    http.expectOne('https://localhost:53052/api/twain').flush({
+      commandId: 'cmd-corrupt',
+      method: 'scan',
+      results: {},
+      data: {
+        images: [
+          {
+            imageId: 'bad-img',
+            pageNumber: 1,
+            side: 0,
+            base64Data: '%%%corrupt-base64%%%',
+            format: 'png',
+            mimeType: 'image/png',
+          },
+        ],
+      },
+    });
+    expect(component.uploadedVehicleImages.length).toBe(0);
+    expect(errorSpy).toHaveBeenCalledWith(component.t('ambir_scan_invalid_image'));
+
+    // TC-12: Logout during active scan aborts the in-flight request and ignores any late response.
+    component.startAmbirScan();
+    const inFlightReq = http.expectOne('https://localhost:53052/api/twain');
+    expect(component.ambirScanLoading).toBeTrue();
+
+    setLoggedIn(false);
+    sessionChanged$.next();
+
+    expect(inFlightReq.cancelled).toBeTrue();
+    expect(component.ambirScanLoading).toBeFalse();
+    expect(component.uploadedVehicleImages.length).toBe(0);
+    fixture.destroy();
   });
 });
