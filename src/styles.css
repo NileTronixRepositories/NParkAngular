@@ -557,6 +557,37 @@ body .btn.btn-help-tour span {
   background-position: left calc(0.375em + 0.1875rem) center;
 }
 
+/* Global RTL Bootstrap spinner & icon spacing (LTR bootstrap.min.css uses physical left/right) */
+[dir='rtl'] :is(.spinner-border, .spinner-grow, i[class*='fa-'], i.bi).me-1 {
+  margin-right: 0 !important;
+  margin-inline-end: 0.25rem !important;
+}
+
+[dir='rtl'] :is(.spinner-border, .spinner-grow, i[class*='fa-'], i.bi).me-2 {
+  margin-right: 0 !important;
+  margin-inline-end: 0.5rem !important;
+}
+
+[dir='rtl'] :is(.spinner-border, .spinner-grow, i[class*='fa-'], i.bi).me-3 {
+  margin-right: 0 !important;
+  margin-inline-end: 1rem !important;
+}
+
+[dir='rtl'] :is(.spinner-border, .spinner-grow, i[class*='fa-'], i.bi).ms-1 {
+  margin-left: 0 !important;
+  margin-inline-start: 0.25rem !important;
+}
+
+[dir='rtl'] :is(.spinner-border, .spinner-grow, i[class*='fa-'], i.bi).ms-2 {
+  margin-left: 0 !important;
+  margin-inline-start: 0.5rem !important;
+}
+
+[dir='rtl'] :is(.spinner-border, .spinner-grow, i[class*='fa-'], i.bi).ms-3 {
+  margin-left: 0 !important;
+  margin-inline-start: 1rem !important;
+}
+
 /* ================================
    Shepherd / Popper RTL + z-index fixes
    ================================ */

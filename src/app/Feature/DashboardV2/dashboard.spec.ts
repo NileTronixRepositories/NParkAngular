@@ -16,7 +16,14 @@ import {
 import { Refresh, period, cairoDay, affected } from '../../Services/DashboardV2/refresh';
 import { DrillDown } from '../../Domain/DashboardV2/contracts';
 import { dashboardRoutes } from './routes';
-import { entity, explorer, financialPage, groups, Snapshot } from './presentation';
+import {
+  entity,
+  explorer,
+  financialPage,
+  groupReceiptsByLogicalSettlement,
+  groups,
+  Snapshot,
+} from './presentation';
 import { Labels } from './labels';
 import { filterOptions } from './dashboard';
 import { Panel } from './panel';
@@ -486,5 +493,80 @@ describe('Dashboard V2', () => {
       .flush({}, { status: 403, statusText: 'Forbidden' });
     expect(f.componentInstance.result().error).toBe('403');
     expect(f.componentInstance.result().snapshot).toBeUndefined();
+  });
+
+  it('groups unified gate receipts by parent gateSettlementId while keeping legacy and office receipts distinct (WP L1)', () => {
+    const dummyLink = { resource: 'Settlements', scope: 'Period', dateBasis: 'SettledAtUtc', filters: {} } as DrillDown;
+    const grouped = groupReceiptsByLogicalSettlement([
+      {
+        settlementId: 'comp-parking-1',
+        gateSettlementId: 'gate-settle-1',
+        componentSettlementId: 'comp-parking-1',
+        settledAtUtc: '2026-12-23T10:00:00Z',
+        supervisorId: 'sup-1',
+        lineCount: 2,
+        amount: 2300,
+        drillDown: dummyLink,
+        supervisor: null,
+        includedPayments: null,
+        fullReceipt: dummyLink,
+        includedPaymentCount: 2,
+        includedPaymentAmount: 2300,
+      },
+      {
+        settlementId: 'comp-mem-1',
+        gateSettlementId: 'gate-settle-1',
+        componentSettlementId: 'comp-mem-1',
+        settledAtUtc: '2026-12-23T10:00:00Z',
+        supervisorId: 'sup-1',
+        lineCount: 4,
+        amount: 2700,
+        drillDown: dummyLink,
+        supervisor: null,
+        includedPayments: null,
+        fullReceipt: dummyLink,
+        includedPaymentCount: 4,
+        includedPaymentAmount: 2700,
+      },
+      {
+        settlementId: 'legacy-1',
+        gateSettlementId: null,
+        componentSettlementId: null,
+        settledAtUtc: '2026-12-20T10:00:00Z',
+        supervisorId: 'sup-1',
+        lineCount: 1,
+        amount: 500,
+        drillDown: dummyLink,
+        supervisor: null,
+        includedPayments: null,
+        fullReceipt: dummyLink,
+        includedPaymentCount: 1,
+        includedPaymentAmount: 500,
+      },
+      {
+        settlementId: 'office-1',
+        gateSettlementId: 'gate-settle-1',
+        componentSettlementId: 'office-1',
+        office: true,
+        settledAtUtc: '2026-12-23T10:00:00Z',
+        supervisorId: 'sup-1',
+        lineCount: 1,
+        amount: 800,
+        drillDown: dummyLink,
+        supervisor: null,
+        includedPayments: null,
+        fullReceipt: dummyLink,
+        includedPaymentCount: 1,
+        includedPaymentAmount: 800,
+      },
+    ]);
+
+    expect(grouped.length).toBe(3);
+    expect(grouped[0].gateSettlementId).toBe('gate-settle-1');
+    expect(grouped[0].amount).toBe(5000);
+    expect(grouped[0].lineCount).toBe(6);
+    expect(grouped[0].componentSettlementIds).toEqual(['comp-parking-1', 'comp-mem-1']);
+    expect(grouped[1].settlementId).toBe('legacy-1');
+    expect(grouped[2].settlementId).toBe('office-1');
   });
 });

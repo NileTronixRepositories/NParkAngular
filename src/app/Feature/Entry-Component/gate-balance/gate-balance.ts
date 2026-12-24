@@ -2,7 +2,7 @@ import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, inject } fro
 import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Subscription, finalize, merge, auditTime, EMPTY } from 'rxjs';
-import { GateOutstandingBalance } from '../../../Domain/finance/finance.models';
+import { GateOutstandingBalance, GatePayment } from '../../../Domain/finance/finance.models';
 import { AuthService } from '../../../Services/Auth/auth-service';
 import { FinanceService } from '../../../Services/Finance/finance.service';
 import { DashboardHubService } from '../../../Services/OverView/dashboard-hub.service';
@@ -142,6 +142,43 @@ export class GateBalance implements OnInit, OnDestroy {
           this.error = err.status === 403 ? 'forbidden' : 'unavailable';
         },
       });
+  }
+
+  paymentTypeLabel(p: GatePayment): string {
+    const ar = this.ar();
+    if (p.category === 'Membership' || p.source === 'Membership') {
+      if (p.membershipAction === 'Renewal') return ar ? 'تجديد اشتراك' : 'Renewal';
+      if (p.membershipAction === 'Creation') return ar ? 'اشتراك جديد' : 'New Membership';
+      return ar ? 'اشتراك' : 'Membership';
+    }
+    if (p.category === 'Sanction' || p.source === 'Sanction') {
+      return ar ? 'غرامة' : 'Sanction';
+    }
+    return ar ? 'تذكرة' : 'Ticket';
+  }
+
+  paymentReferenceLabel(p: GatePayment): string {
+    if (p.category === 'Membership' || p.source === 'Membership') {
+      return p.memberName || p.vehicleNumber || p.membershipId || '—';
+    }
+    if (p.ticketNumber) {
+      return this.ar() ? `تذكرة #${p.ticketNumber}` : `Ticket #${p.ticketNumber}`;
+    }
+    return p.vehicleNumber || p.ticketId || '—';
+  }
+
+  sourceLabel(p: GatePayment): string {
+    if (this.ar()) {
+      const map: Record<GatePayment['source'], string> = {
+        PendingEntry: 'طلب دخول',
+        Ticket: 'تذكرة',
+        Archive: 'أرشيف',
+        Sanction: 'غرامة',
+        Membership: 'اشتراك',
+      };
+      return map[p.source] ?? p.source;
+    }
+    return p.source === 'PendingEntry' ? 'Pending entry' : p.source;
   }
 
   statusLabel(status: string | null): string {

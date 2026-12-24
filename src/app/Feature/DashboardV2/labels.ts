@@ -6,6 +6,8 @@ import { isMoney, Value } from './presentation';
 
 const en: Record<string, string> = {
   ledger: 'Membership ledger',
+  gateSettlementId: 'Gate settlement ID',
+  componentSettlementId: 'Component settlement ID',
   attachmentIds: 'Ticket attachment references',
   captureIds: 'Plate capture references',
   transactions: 'Payment transactions',
@@ -539,6 +541,8 @@ const ar: Record<string, string> = {
   supervisorId: 'معرّف المشرف',
   paymentGateId: 'بوابة الدفع',
   settlementId: 'معرّف التسوية',
+  gateSettlementId: 'معرّف التسوية الموحدة',
+  componentSettlementId: 'معرّف التسوية الفرعية',
   sourceRecordId: 'معرّف المصدر',
   referenceId: 'المرجع',
   missingCashier: 'محصل مفقود',

@@ -189,14 +189,16 @@
 
           <div class="workspace-card__footer workspace-card__footer--stack">
             @if (hasSettlePermission && hasGateScope) {
-              <button
-                type="button"
-                class="workspace-btn workspace-btn--membership"
-                (click)="selectGateMembershipCollection()"
-              >
-                <i class="fa-solid fa-door-open" aria-hidden="true"></i>
-                <span>{{ 'gateMembershipColCta' | t }}</span>
-              </button>
+              @if (canEnterUnifiedGateSettlement) {
+                <button
+                  type="button"
+                  class="workspace-btn workspace-btn--membership"
+                  (click)="selectGateMembershipCollection()"
+                >
+                  <i class="fa-solid fa-door-open" aria-hidden="true"></i>
+                  <span>{{ 'gateMembershipColCta' | t }}</span>
+                </button>
+              }
               <button
                 type="button"
                 class="workspace-btn workspace-btn--reauth"

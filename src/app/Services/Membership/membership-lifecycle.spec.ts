@@ -295,7 +295,14 @@ describe('NPark Membership Lifecycle, Revenue & Supervisor Settlement Integratio
 
     seedAuth(
       'Admin',
-      ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory', 'ViewMembershipFinance'],
+      [
+        'ReadMemberships',
+        'CreateMemberships',
+        'UpdateMemberships',
+        'RenewMemberships',
+        'ReadMembershipHistory',
+        'ViewMembershipFinance',
+      ],
       'admin-1',
     );
 

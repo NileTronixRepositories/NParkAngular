@@ -429,8 +429,8 @@ export interface TicketEntryDto {
   phone?: string;
   Phone?: string;
 
-  cardNumber?: string;
-  CardNumber?: string;
+  cardNumber?: string | null;
+  CardNumber?: string | null;
 
   plate?: string;
   Plate?: string;
@@ -454,7 +454,7 @@ export interface ParkingCardSummaryDto {
   phone?: string;
   nationalId?: string;
   vehicleNumber?: string;
-  cardNumber?: string;
+  cardNumber?: string | null;
   createdAt?: string;
   endDate?: string;
   price?: number;
@@ -462,7 +462,7 @@ export interface ParkingCardSummaryDto {
 
 export interface SubscriberSummary {
   name: string;
-  cardNumber: string;
+  cardNumber: string | null;
   vehicleNumber: string;
   endDate: string;
 }
@@ -492,7 +492,7 @@ export interface AddTicketRequest {
   clientRequestId?: string;
   vehicleNumber?: string;
   isSubscriber: boolean;
-  cardNumber?: string;
+  cardNumber?: string | null;
   scannerPhoto?: File | null;
   pricingSchemaId?: string;
   /** Finance V2: Confirmed displayed tariff amount (including explicit 0 for free entrance tariff). Omit for Exit Pricing or Subscriber. */

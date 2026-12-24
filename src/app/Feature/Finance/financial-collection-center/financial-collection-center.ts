@@ -75,11 +75,11 @@ export class FinancialCollectionCenterComponent implements OnInit, OnDestroy {
   }
 
   get canSettleParking(): boolean {
-    return this.auth.isSupervisor && this.auth.hasPermission('CollectTickets') && !!this.gateId;
+    return this.auth.canAccessUnifiedGateSettlement && !!this.gateId;
   }
 
   get canReadMemberships(): boolean {
-    return this.auth.isSupervisor && this.auth.hasPermission('SettleMemberships');
+    return false;
   }
 
   get canViewReports(): boolean {
@@ -139,10 +139,7 @@ export class FinancialCollectionCenterComponent implements OnInit, OnDestroy {
         .subscribe(() => {
           this.loadGateOverview();
           if (this.settlementPanel && !this.settlementPanel.isSelectionFrozen) {
-            this.settlementPanel.loadEmployees();
-            if (this.settlementPanel.activeTab() === 'unsettled') {
-              this.settlementPanel.loadUnsettled();
-            }
+            this.settlementPanel.refreshAll();
           }
         }),
     );

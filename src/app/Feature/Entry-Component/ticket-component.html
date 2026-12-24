@@ -46,6 +46,25 @@
       </div>
 
       <div class="d-flex align-items-center gap-2 flex-wrap align-self-stretch align-self-md-auto">
+        <nav
+          *ngIf="canOpenCashierMemberships"
+          class="cashier-mode-switcher"
+          [attr.aria-label]="
+            i18n.isRTL()
+              ? 'التنقل بين بوابة الدخول والاشتراكات'
+              : 'Switch between Entry Gate and Memberships'
+          "
+        >
+          <span class="cashier-mode-tab is-active" aria-current="page">
+            <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
+            <span>{{ i18n.isRTL() ? 'بوابة الدخول' : 'Entry Gate' }}</span>
+          </span>
+          <a routerLink="/registration" class="cashier-mode-tab">
+            <i class="fa-solid fa-id-badge" aria-hidden="true"></i>
+            <span>{{ i18n.isRTL() ? 'إدارة الاشتراكات' : 'Memberships' }}</span>
+          </a>
+        </nav>
+
         <ng-container *ngIf="isSupervisor">
           <button
             type="button"
@@ -71,14 +90,6 @@
           >
             <i class="fa-solid fa-chart-pie"></i>
             <span>{{ i18n.isRTL() ? 'التقارير' : 'Reports' }}</span>
-          </a>
-          <a
-            *ngIf="canReadMemberships"
-            routerLink="/supervisor/gate-membership-collection"
-            class="btn-sup-header-pill"
-          >
-            <i class="fa-solid fa-id-badge"></i>
-            <span>{{ i18n.isRTL() ? 'اشتراكات البوابة' : 'Gate Memberships' }}</span>
           </a>
           <a routerLink="/gate-selection" class="btn-sup-header-pill">
             <i class="fa-solid fa-location-dot"></i>

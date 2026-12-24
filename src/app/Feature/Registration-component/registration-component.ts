@@ -27,6 +27,7 @@ import {
   PlateGroup,
   SubscriptionPlan,
   VehicleImageDto,
+  normalizeOptionalCardNumber,
 } from '../../Domain/registration/registration-model';
 import {
   FinancialOperationState,
@@ -37,7 +38,9 @@ import { createMembershipPurchase } from '../../Services/Membership/membership-p
 import { NfcReaderService } from '../../Services/registration/nfc-reader.service';
 import { AuthService } from '../../Services/Auth/auth-service';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subscription, finalize, map, merge } from 'rxjs';
+import { Router } from '@angular/router';
+import { Subject, Subscription, debounceTime, finalize, map, merge, switchMap } from 'rxjs';
+import { DashboardHubService } from '../../Services/OverView/dashboard-hub.service';
 import { MembershipFinanceService } from '../../Services/Membership/membership-finance.service';
 import {
   MembershipRecoveryService,
@@ -132,11 +135,18 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
 
           // ===== card data =====
           cardData: 'بيانات الكارت',
-          cardNumber: 'رقم الكارت',
-          cardInvalid: 'رقم الكارت مطلوب.',
+          cardNumber: 'رقم الكارت (اختياري)',
+          cardNotAssigned: 'غير مرتبط بكارت',
+          cardPlaceholder: 'اختياري — اتركه فارغاً للاشتراك بدون كارت',
+          cardOptionalHint: 'اختياري: يمكن إنشاء الاشتراك بدون كارت NFC. القارئ يملأ الحقل فقط دون إرسال تلقائي.',
+          cardEditAssignedHint: 'اترك الحقل كما هو للاحتفاظ بالكارت الحالي أو أدخل كارت جديد للاستبدال. إزالة الكارت المرتبط غير مدعومة.',
+          cardEditUnassignedHint: 'لا يوجد كارت مرتبط حالياً. يمكنك إضافة كارت NFC الآن أو ترك الحقل فارغاً.',
+          cardInvalid: 'رقم الكارت لا يمكن أن يتجاوز 100 حرف.',
+          cardDuplicateError: 'رقم كارت NFC مستخدم بالفعل لمشترك آخر.',
           readCard: 'قراءة الكارت',
           reading: 'جاري القراءة…',
           readCardTitle: 'قراءة UID من القارئ',
+          readCardError: 'تعذر قراءة الكارت. تأكد من تشغيل قارئ الـ NFC.',
 
           // ===== documents =====
           documents: 'المستندات والمرفقات',
@@ -180,6 +190,9 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
 
           // ===== list =====
           memberships: 'الاشتراكات',
+          searchPlaceholder: 'ابحث بالاسم، الهاتف، الرقم القومي، رقم المركبة، أو رقم الكارت…',
+          clearSearch: 'مسح البحث',
+          noReadPermission: 'ليس لديك صلاحية عرض قائمة الاشتراكات (ReadMemberships).',
           pageSize: 'حجم الصفحة',
           nameCol: 'الاسم',
           phoneCol: 'الهاتف',
@@ -227,7 +240,9 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
           unrecoverableNotFoundMsg:
             'لم يتم العثور على معرّف الطلب في السجل المالي بعد. عدم وجوده في الصفحة المعروضة لا يثبت فشل العملية؛ تبقى العملية معلقة للمراجعة الآمنة.',
           unrecoverableNoFinancePermMsg:
-            'لا يمتلك حسابك صلاحية ViewMembershipFinance للبحث في السجل المالي العام. يرجى مراجعة المشرف للتحقق من معرّف الطلب قبل بدء عملية إنشاء جديدة.',
+            'لا يمتلك حسابك صلاحية السجل المالي العام. لا تقم بتحصيل المبلغ مرة أخرى؛ قم بنسخ معرّف الطلب ومراجعة المشرف أو المسؤول للتحقق من نتيجة العملية قبل إنشاء اشتراك جديد.',
+          copyRequestIdBtn: 'نسخ معرّف الطلب',
+          requestIdCopied: 'تم نسخ معرّف الطلب',
           unrecoverableVerifiedSuccess:
             'تم التحقق من نجاح العملية الأصلية في السجل المالي. تم تحديث قائمة الاشتراكات وإغلاق التنبيه بأمان.',
           pendingRenewalBadge: 'تجديد بانتظار الاسترجاع',
@@ -290,11 +305,18 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
 
           // ===== card data =====
           cardData: 'Card Data',
-          cardNumber: 'Card Number',
-          cardInvalid: 'Card number is required.',
+          cardNumber: 'Card Number (Optional)',
+          cardNotAssigned: 'Not assigned',
+          cardPlaceholder: 'Optional — leave blank for cardless membership',
+          cardOptionalHint: 'Optional: memberships can be created without an NFC card. Reading a card populates this field without auto-submitting.',
+          cardEditAssignedHint: 'Leave unchanged to keep the current card, or enter a new card to replace it. Removing an assigned card is not supported.',
+          cardEditUnassignedHint: 'No card is currently assigned. Enter a card number to assign one, or leave blank.',
+          cardInvalid: 'Card number must be at most 100 characters.',
+          cardDuplicateError: 'This NFC card number is already assigned to another member.',
           readCard: 'Read Card',
           reading: 'Reading…',
           readCardTitle: 'Read UID from reader',
+          readCardError: 'Could not read card. Make sure the NFC reader is running.',
 
           // ===== documents =====
           documents: 'Attachments',
@@ -338,6 +360,9 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
 
           // ===== list =====
           memberships: 'Memberships',
+          searchPlaceholder: 'Search by name, phone, national ID, vehicle number, or NFC card…',
+          clearSearch: 'Clear search',
+          noReadPermission: 'You do not have permission to view memberships (ReadMemberships).',
           pageSize: 'Page size',
           nameCol: 'Member Name',
           phoneCol: 'Phone',
@@ -385,7 +410,9 @@ interface FrozenCreateSubmission extends CreateMembershipRequest {
           unrecoverableNotFoundMsg:
             'The Request ID was not matched in the queried financial history. An empty or unmatched search does not prove the original request failed; the recovery lock remains active.',
           unrecoverableNoFinancePermMsg:
-            'Your session lacks ViewMembershipFinance to search the global financial history. Please verify the Request ID with an authorized administrator before creating a new membership.',
+            'Your session does not have global financial history access. Do not charge the customer again; copy the Request ID and escalate to a supervisor or administrator to confirm the original outcome before creating a new membership.',
+          copyRequestIdBtn: 'Copy Request ID',
+          requestIdCopied: 'Request ID copied',
           unrecoverableVerifiedSuccess:
             'Original membership creation was authoritatively matched in financial history. The list has been refreshed and recovery is complete.',
           pendingRenewalBadge: 'Renewal Pending Recovery',
@@ -419,20 +446,29 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   private sanitizer = inject(DomSanitizer);
   private cdr = inject(ChangeDetectorRef);
   private auth = inject(AuthService);
+  private router = inject(Router);
   private errorExtractor = inject(ErrorExtractorService);
   private recoverySvc = inject(MembershipRecoveryService);
   private financeSvc = inject(MembershipFinanceService);
+  private dashboardHub = inject(DashboardHubService);
   private hubSubscriptions = new Subscription();
+  private listLoadSub?: Subscription;
+  private pricingLoadSub?: Subscription;
   private ambirScanSub?: Subscription;
+  private searchTrigger$ = new Subject<void>();
   private activeAuthContextKey = '';
 
   // ===== Permissions =====
+  get canRead(): boolean {
+    return this.auth.hasPermission('ReadMemberships');
+  }
+
   get canCreate(): boolean {
-    return this.auth.hasPermission('Create');
+    return this.auth.hasPermission('CreateMemberships');
   }
 
   get canEdit(): boolean {
-    return this.auth.hasPermission('Update');
+    return this.auth.hasPermission('UpdateMemberships');
   }
 
   get canRenew(): boolean {
@@ -443,6 +479,22 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     return this.auth.hasPermission('ReadMembershipHistory');
   }
 
+  get canVerifyInGlobalFinance(): boolean {
+    return this.auth.hasPermission('ViewMembershipFinance');
+  }
+
+  get isEntranceCashier(): boolean {
+    return this.auth.role === 'EntranceCashier';
+  }
+
+  get activeGateNumber(): number | null {
+    return this.auth.getGateData()?.gateNumber ?? null;
+  }
+
+  goToEntryGate(): void {
+    void this.router.navigate(['/tickets/entry']);
+  }
+
   get canUseAmbirScanner(): boolean {
     if (!this.ambirScanner.isEnabled() || !this.auth.isLoggedIn()) {
       return false;
@@ -450,10 +502,11 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     return this.isEditing() ? this.canEdit : this.canCreate;
   }
 
-  // ===== State (list/paging) =====
+  // ===== State (list/paging/search) =====
   loading = signal(false);
   pageNumber = signal(1);
   pageSize = signal(10);
+  searchText = signal('');
 
   result = signal<PagedResult<ParkingMembershipDto> | null>(null);
   rows = computed(() => this.result()?.data ?? []);
@@ -512,7 +565,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   // ===== Form & Validators (initialized before reactive validity signals) =====
   form: FormGroup = this.fb.group({
-    cardNo: ['', [Validators.required, Validators.pattern(/\S/)]],
+    cardNo: [null as string | null, [Validators.maxLength(100)]],
     pricingSchemaId: [null as string | null, [Validators.required]],
     plate: this.fb.group(
       { p1: [''], p2: [''], p3: [''], p4: [''] },
@@ -583,9 +636,34 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.loadPricingSchemas();
-    this.load();
+    this.activeAuthContextKey = this.currentAuthContextKey();
+    if (this.canCreate || this.canRenew || this.canRead) {
+      this.loadPricingSchemas();
+    }
+    if (this.canRead) {
+      this.load();
+    }
     this.checkUnresolvedCreationRecovery();
+
+    // Debounced server-side search trigger (cancels stale requests via switchMap)
+    this.hubSubscriptions.add(
+      this.searchTrigger$.pipe(debounceTime(250)).subscribe(() => {
+        if (this.canRead) {
+          this.load();
+        }
+      }),
+    );
+
+    // Clear duplicateCard error when user edits cardNo
+    this.hubSubscriptions.add(
+      this.form.get('cardNo')!.valueChanges.subscribe(() => {
+        const ctrl = this.form.get('cardNo');
+        if (ctrl?.errors?.['duplicateCard']) {
+          const { duplicateCard: _, ...rest } = ctrl.errors;
+          ctrl.setErrors(Object.keys(rest).length ? rest : null);
+        }
+      }),
+    );
 
     // React to plan selection changes to reset payment confirmation
     this.hubSubscriptions.add(
@@ -596,10 +674,9 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       }),
     );
 
-    this.activeAuthContextKey = this.currentAuthContextKey();
     this.hubSubscriptions.add(
       this.auth.sessionChanged$?.subscribe(() => {
-        this.cancelAmbirScan();
+        this.handleAuthContextChanged();
       }),
     );
 
@@ -623,10 +700,62 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.listLoadSub?.unsubscribe();
+    this.pricingLoadSub?.unsubscribe();
     this.cancelAmbirScan();
     this.revokeAllDocumentBlobUrls();
     this.regTour.cancelTour();
     this.hubSubscriptions.unsubscribe();
+  }
+
+  private handleAuthContextChanged(): void {
+    this.listLoadSub?.unsubscribe();
+    this.pricingLoadSub?.unsubscribe();
+    this.cancelAmbirScan();
+    this.activeAuthContextKey = this.currentAuthContextKey();
+
+    // Clear stale membership data whenever actor, gate, or permissions change
+    this.result.set(null);
+    this.catalog.set(null);
+    this.editingMembership.set(null);
+    this.renewTarget.set(null);
+    this.historyTarget.set(null);
+    this.activeReceipt.set(null);
+    this.frozenCreate.set(null);
+    this.unrecoverableCreateRecord.set(null);
+    this.creationVerificationNote.set(null);
+    this.searchText.set('');
+    this.pageNumber.set(1);
+    this.reset();
+
+    if (this.auth.isLoggedIn()) {
+      this.checkUnresolvedCreationRecovery();
+      if (this.canCreate || this.canRenew || this.canRead) {
+        this.loadPricingSchemas();
+      }
+      if (this.canRead) {
+        this.load();
+      }
+    }
+  }
+
+  private clearProtectedStateOnForbidden(): void {
+    this.listLoadSub?.unsubscribe();
+    this.result.set(null);
+    this.editingMembership.set(null);
+    this.renewTarget.set(null);
+    this.historyTarget.set(null);
+    this.activeReceipt.set(null);
+  }
+
+  copyPendingRequestId(requestId: string): void {
+    if (!requestId) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(requestId)
+        .then(() => this.toast.success(this.t('requestIdCopied')))
+        .catch(() => undefined);
+    }
   }
 
   private checkUnresolvedCreationRecovery(): void {
@@ -900,7 +1029,8 @@ export class RegistrationComponent implements OnInit, OnDestroy {
   }
 
   private currentAuthContextKey(): string {
-    return `${String(this.auth.userId ?? '')}::${String(this.auth.getGateId() ?? '')}`;
+    const perms = this.auth.permissions.slice().sort().join(',');
+    return `${String(this.auth.userId ?? '')}::${String(this.auth.getGateId() ?? '')}::${perms}`;
   }
 
   private isSameAuthContext(expectedKey: string): boolean {
@@ -952,10 +1082,13 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   loadPricingSchemas() {
     if (this.loadingSchemas()) return;
+    this.pricingLoadSub?.unsubscribe();
     this.loadingSchemas.set(true);
     this.schemasError.set(null);
-    this.hubSubscriptions.add(this.svc.getSubscriptionTree().subscribe({
+    const contextKey = this.currentAuthContextKey();
+    this.pricingLoadSub = this.svc.getSubscriptionTree().subscribe({
       next: (catalog) => {
+        if (!this.isSameAuthContext(contextKey)) return;
         this.catalog.set(catalog);
         this.loadingSchemas.set(false);
 
@@ -976,45 +1109,84 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         }
       },
       error: (err) => {
+        if (!this.isSameAuthContext(contextKey)) return;
         this.catalog.set(null);
         this.schemasError.set(err instanceof PricingContractError
           ? err.localized(this.lang.isRTL()) : this.t('schemasLoadFailed'));
         if (!(err instanceof PricingContractError)) this.toast.fromProblem(err);
         this.loadingSchemas.set(false);
       },
-    }));
+    });
+  }
+
+  onSearchInput(value: string): void {
+    this.searchText.set(value);
+    this.pageNumber.set(1);
+    this.searchTrigger$.next();
+  }
+
+  submitSearch(): void {
+    if (!this.canRead) return;
+    this.pageNumber.set(1);
+    this.load();
+  }
+
+  clearSearch(): void {
+    if (!this.searchText()) return;
+    this.searchText.set('');
+    this.pageNumber.set(1);
+    if (this.canRead) {
+      this.load();
+    }
   }
 
   load() {
+    if (!this.canRead) {
+      this.result.set(null);
+      this.loading.set(false);
+      return;
+    }
+    this.listLoadSub?.unsubscribe();
     this.loading.set(true);
-    this.svc.getMemberships(this.pageNumber(), this.pageSize()).subscribe({
-      next: (res) => {
-        this.result.set(res);
-        // Keep renewTarget synced with a fresh object reference so signal inputs react (FE-04)
-        const activeRenew = this.renewTarget();
-        if (activeRenew) {
-          const refreshed = (res?.data ?? []).find((m) => m.id === activeRenew.id);
-          if (refreshed) {
-            this.renewTarget.set({ ...refreshed });
+    const contextKey = this.currentAuthContextKey();
+    const activeSearch = this.searchText().trim();
+    this.listLoadSub = this.svc
+      .getMemberships(this.pageNumber(), this.pageSize(), activeSearch || undefined)
+      .subscribe({
+        next: (res) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          this.result.set(res);
+          // Keep renewTarget synced with a fresh object reference so signal inputs react (FE-04)
+          const activeRenew = this.renewTarget();
+          if (activeRenew) {
+            const refreshed = (res?.data ?? []).find((m) => m.id === activeRenew.id);
+            if (refreshed) {
+              this.renewTarget.set({ ...refreshed });
+            }
           }
-        }
-        // Keep editingMembership synced if reconciling uncertain PUT outcome
-        const activeEdit = this.editingMembership();
-        if (activeEdit && this.editOutcomeUncertain()) {
-          const refreshed = (res?.data ?? []).find((m) => m.id === activeEdit.id);
-          if (refreshed) {
-            this.editOutcomeUncertain.set(false);
-            this.populateEditForm(refreshed);
+          // Keep editingMembership synced if reconciling uncertain PUT outcome
+          const activeEdit = this.editingMembership();
+          if (activeEdit && this.editOutcomeUncertain()) {
+            const refreshed = (res?.data ?? []).find((m) => m.id === activeEdit.id);
+            if (refreshed) {
+              this.editOutcomeUncertain.set(false);
+              this.populateEditForm(refreshed);
+            }
           }
-        }
-      },
-      error: (err) => {
-        console.error(err);
-        this.toast.fromProblem(err);
-        this.loading.set(false);
-      },
-      complete: () => this.loading.set(false),
-    });
+        },
+        error: (err) => {
+          if (!this.isSameAuthContext(contextKey)) return;
+          console.error(err);
+          const status = Number(err?.status ?? 0);
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          if (status === 401 || status === 403 || codes.includes('Membership.Forbidden')) {
+            this.clearProtectedStateOnForbidden();
+          }
+          this.toast.fromProblem(err);
+          this.loading.set(false);
+        },
+        complete: () => this.loading.set(false),
+      });
   }
 
   // ===== Paging actions =====
@@ -1059,7 +1231,9 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.readingCard.set(true);
     try {
       const uid = await this.nfc.readUID();
-      const normalized = String(uid).trim().toUpperCase();
+      // Trim outer whitespace, normalize blank to null, preserve leading zeros & original casing;
+      // populate the optional card field WITHOUT auto-submitting the financial operation.
+      const normalized = normalizeOptionalCardNumber(uid);
       this.form.get('cardNo')?.setValue(normalized);
       this.form.get('cardNo')?.markAsDirty();
       this.form.get('cardNo')?.markAsTouched();
@@ -1067,7 +1241,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       this.toast.success(this.t('readCard'));
     } catch (err: any) {
       console.error(err);
-      const msg = err?.message || 'تعذر قراءة الكارت. تأكد من تشغيل قارئ الـ NFC.';
+      const msg = err?.message || this.t('readCardError');
       this.toast.error(msg);
     } finally {
       this.readingCard.set(false);
@@ -1186,7 +1360,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       phone: String(v.phone ?? '').trim(),
       nationalId: String(v.nationalId ?? '').trim(),
       vehicleNumber: this.joinPlate(v.plate),
-      cardNumber: String(v.cardNo ?? '').trim(),
+      cardNumber: normalizeOptionalCardNumber(v.cardNo),
       files: this.documents().flatMap((doc) => (doc.file ? [doc.file] : [])),
     };
   }
@@ -1266,12 +1440,20 @@ export class RegistrationComponent implements OnInit, OnDestroy {
           planName: submission.planName,
         });
 
+        this.dashboardHub.notifyGateBalanceChanged();
         this.reset();
         this.load();
       },
       error: (err) => {
         this.saving.set(false);
+        const status = Number(err?.status ?? 0);
         const codes = this.errorExtractor.extractErrorCodes(err);
+
+        if (codes.includes('Membership.Forbidden')) {
+          this.clearProtectedStateOnForbidden();
+          this.toast.fromProblem(err);
+          return;
+        }
 
         if (isUncertainFinancialOutcome(err, codes)) {
           this.createOpState.set('OutcomeUnknown');
@@ -1286,6 +1468,12 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         this.creationVerificationNote.set(null);
         this.createOpState.set('DefinitivelyRejected');
 
+        if (codes.includes('Membership.CardNumberAlreadyExists')) {
+          const cardCtrl = this.form.get('cardNo');
+          cardCtrl?.setErrors({ ...(cardCtrl.errors ?? {}), duplicateCard: true });
+          cardCtrl?.markAsTouched();
+        }
+
         if (
           codes.includes('Membership.PriceMismatch') ||
           codes.includes('Membership.DurationMismatch') ||
@@ -1295,6 +1483,10 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         ) {
           this.paymentConfirmed.set(false);
           this.loadPricingSchemas();
+        }
+
+        if (status === 401 || status === 403) {
+          this.clearProtectedStateOnForbidden();
         }
 
         this.toast.fromProblem(err);
@@ -1322,8 +1514,17 @@ export class RegistrationComponent implements OnInit, OnDestroy {
     this.saving.set(true);
     this.editOutcomeUncertain.set(false);
 
+    const profile = this.membershipProfile();
+    const existingCard = normalizeOptionalCardNumber(editing.cardNumber);
+    // Retain existing card by omitting cardNumber when unchanged or cleared (removal is not supported)
+    const effectiveCardForUpdate =
+      profile.cardNumber !== null && profile.cardNumber !== existingCard
+        ? profile.cardNumber
+        : null;
+
     const request = {
-      ...this.membershipProfile(),
+      ...profile,
+      cardNumber: effectiveCardForUpdate,
       id: editing.id,
       removeAttachmentIds: this.removedRemoteIds(),
     };
@@ -1340,11 +1541,23 @@ export class RegistrationComponent implements OnInit, OnDestroy {
         const status = err?.status ?? 0;
         const codes = this.errorExtractor.extractErrorCodes(err);
 
+        if (status === 401 || status === 403 || codes.includes('Membership.Forbidden')) {
+          this.clearProtectedStateOnForbidden();
+          this.toast.fromProblem(err);
+          return;
+        }
+
         if (status === 0 || status === 502 || status === 503 || status === 504) {
           // Uncertain PUT outcome: reload profile & attachments before resubmitting
           this.editOutcomeUncertain.set(true);
           this.toast.warn(this.t('editUnknownNotice'));
           return;
+        }
+
+        if (codes.includes('Membership.CardNumberAlreadyExists')) {
+          const cardCtrl = this.form.get('cardNo');
+          cardCtrl?.setErrors({ ...(cardCtrl.errors ?? {}), duplicateCard: true });
+          cardCtrl?.markAsTouched();
         }
 
         if (codes.includes('Membership.NotFound')) {
@@ -1379,7 +1592,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
     this.form.reset({
       pricingSchemaId: null,
-      cardNo: '',
+      cardNo: null,
       subscriberName: '',
       phone: '',
       nationalId: '',
@@ -1457,7 +1670,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       subscriberName: row.name,
       phone: row.phone,
       nationalId: row.nationalId,
-      cardNo: row.cardNumber,
+      cardNo: normalizeOptionalCardNumber(row.cardNumber),
       plate: {
         p1: '',
         p2: letters.join(' '),
@@ -1500,6 +1713,7 @@ export class RegistrationComponent implements OnInit, OnDestroy {
       memberName: member?.name ?? '',
       planName: event.planName,
     });
+    this.dashboardHub.notifyGateBalanceChanged();
     this.load();
   }
 
@@ -1539,6 +1753,14 @@ export class RegistrationComponent implements OnInit, OnDestroy {
 
   isMembershipExpired(row: ParkingMembershipDto): boolean {
     return isCairoDateExpired(row.endDate);
+  }
+
+  formatCardDisplay(cardNumber: string | null | undefined): string {
+    return normalizeOptionalCardNumber(cardNumber) ?? this.t('cardNotAssigned');
+  }
+
+  hasAssignedCard(cardNumber: string | null | undefined): boolean {
+    return normalizeOptionalCardNumber(cardNumber) !== null;
   }
 
   formatEndDate(raw: string | null | undefined): string {

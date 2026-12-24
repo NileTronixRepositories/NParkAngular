@@ -6,6 +6,7 @@ export type FinanceMoney = number;
 
 export type PaymentCategory = 'Base' | 'Sanction' | 'Membership';
 export type ParkingPaymentCategory = 'Base' | 'Sanction';
+export type MembershipAction = 'Creation' | 'Renewal';
 export type FinancePricingMode = 'Enter' | 'Exit' | null;
 
 export type PaymentSourceRepresentation =
@@ -431,11 +432,19 @@ export function validConfirmationTime(value: unknown): boolean {
     /T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(value) && Number.isFinite(Date.parse(value));
 }
 
-interface GateCategoryTotals {
-  baseAmount?: number;
-  baseCount?: number;
-  sanctionAmount?: number;
-  sanctionCount?: number;
+export interface GateCategoryTotals {
+  baseAmount: number;
+  baseCount: number;
+  sanctionAmount: number;
+  sanctionCount: number;
+  membershipAmount: number;
+  membershipCount: number;
+  newMembershipAmount: number;
+  newMembershipCount: number;
+  renewalAmount: number;
+  renewalCount: number;
+  settlementEligibleCount: number;
+  reviewCount: number;
 }
 
 export interface GateOutstandingBalance extends GateCategoryTotals {
@@ -469,7 +478,7 @@ export interface GatePaymentPage {
 
 export interface GatePayment {
   sourceRecordId: string;
-  ticketId: string;
+  ticketId: string | null;
   entryRequestId: string | null;
   ticketNumber: string | null;
   vehicleNumber: string | null;
@@ -482,12 +491,98 @@ export interface GatePayment {
   legacyDate: boolean;
   amount: number;
   pricingMode: string | null;
-  category?: 'Base' | 'Sanction';
-  source: 'PendingEntry' | 'Ticket' | 'Archive' | 'Sanction';
+  category: PaymentCategory;
+  source: 'PendingEntry' | 'Ticket' | 'Archive' | 'Sanction' | 'Membership';
   lifecycleStatus: string | null;
   settled: boolean;
   ambiguous: boolean;
   settlementEligible: boolean;
+  membershipId: string | null;
+  membershipTransactionId: string | null;
+  membershipAction: MembershipAction | null;
+  memberName: string | null;
+}
+
+// ==================== Unified Whole-Drawer Gate Settlement (WP H, I, J) ====================
+
+export interface GateSettlementPreview extends Omit<GateOutstandingBalance, 'transactions'> {
+  transactionCount: number;
+  canSettle: boolean;
+  blockingReasons: string[];
+  snapshotToken: string;
+}
+
+export interface ConfirmGateSettlementRequest {
+  requestId: FinanceUUID;
+  expectedTotalAmount: FinanceMoney;
+  snapshotToken: string;
+}
+
+export interface GateSettlementPaymentLine {
+  category: PaymentCategory;
+  sourceRecordId: FinanceUUID;
+  source: PaymentSourceRepresentation;
+  ticketId: FinanceUUID | null;
+  entryRequestId: FinanceUUID | null;
+  ticketNumber: string | null;
+  vehicleNumber: string | null;
+  cardNumber: string | null;
+  membershipId: FinanceUUID | null;
+  membershipTransactionId: FinanceUUID | null;
+  memberName: string | null;
+  employeeUserId: FinanceUUID | null;
+  employeeName: string | null;
+  paymentGateId: FinanceUUID;
+  paymentConfirmedAtUtc: FinanceUtcIso | null;
+  businessDate: FinanceDateOnly | null;
+  legacyDate: boolean;
+  amount: FinanceMoney;
+  pricingMode: FinancePricingMode;
+  lifecycleStatus: string | null;
+}
+
+export interface GateSettlementItem {
+  componentSettlementId: FinanceUUID;
+  membershipAction: MembershipAction | null;
+  payment: GateSettlementPaymentLine;
+}
+
+export interface GateSettlementReceipt extends GateCategoryTotals {
+  gateSettlementId: FinanceUUID;
+  requestId: FinanceUUID;
+  gateId: FinanceUUID;
+  supervisorUserId: FinanceUUID;
+  supervisorName: string;
+  settledAtUtc: FinanceUtcIso;
+  businessDate: FinanceDateOnly;
+  currency: string;
+  totalAmount: FinanceMoney;
+  transactionCount: number;
+  employees: GateEmployeeBalance[];
+  parkingSettlementIds: FinanceUUID[];
+  membershipSettlementIds: FinanceUUID[];
+  items: GateSettlementItem[];
+}
+
+export interface GateSettlementHistory {
+  pageNumber: number;
+  pageSize: number;
+  totalItems: number;
+  totalAmount: FinanceMoney;
+  transactionCount: number;
+  data: GateSettlementReceipt[];
+}
+
+export interface PendingGateSettlementRecovery {
+  requestId: FinanceUUID;
+  supervisorUserId: string;
+  gateId: FinanceUUID;
+  expectedTotalAmount: FinanceMoney;
+  snapshotToken: string;
+  createdAtUtc: FinanceUtcIso;
+  status?: 'Submitting' | 'OutcomeUnknown' | 'RequestConflict';
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
 }
 
 export interface GatePaymentMetadata {
@@ -517,6 +612,8 @@ export interface SettlementExplorerFilter {
 
 export interface SettlementExplorerReceiptRow {
   settlementId: FinanceUUID;
+  gateSettlementId?: FinanceUUID | null;
+  componentSettlementId?: FinanceUUID | null;
   settledAtUtc: FinanceUtcIso | null;
   supervisorId: FinanceUUID | null;
   lineCount: number;
@@ -526,6 +623,8 @@ export interface SettlementExplorerReceiptRow {
 
 export interface SettlementExplorerLineRow {
   settlementId: FinanceUUID | null;
+  gateSettlementId?: FinanceUUID | null;
+  componentSettlementId?: FinanceUUID | null;
   settledAtUtc: FinanceUtcIso | null;
   supervisorId: FinanceUUID | null;
   cashierId: FinanceUUID | null;

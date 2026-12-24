@@ -81,14 +81,26 @@ describe('RegistrationComponent (FE-01 Reactive Form Submission State)', () => {
     const token = createFakeJwt({
       role: 'Admin',
       sub: 'admin-1',
-      permission: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
+      permission: [
+        'ReadMemberships',
+        'CreateMemberships',
+        'UpdateMemberships',
+        'RenewMemberships',
+        'ReadMembershipHistory',
+      ],
     });
     sessionStorage.setItem('auth_token', token);
     sessionStorage.setItem(
       'auth_user',
       JSON.stringify({
         role: 'Admin',
-        permissions: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
+        permissions: [
+          'ReadMemberships',
+          'CreateMemberships',
+          'UpdateMemberships',
+          'RenewMemberships',
+          'ReadMembershipHistory',
+        ],
         gateId: null,
       }),
     );
@@ -278,6 +290,51 @@ describe('RegistrationComponent (FE-01 Reactive Form Submission State)', () => {
     ).toBe('Free Pass');
     expect(component.planNameForRow(legacyMember)).toBe('Retired 2024 Plan');
   });
+
+  it('supports optional NFC cards, cardless display, omit-on-retain edit, and server-side search (M05-M10, C2)', () => {
+    // Cardless creation allowed without cardNo (M05)
+    component.form.patchValue({
+      subscriberName: 'Cardless Member',
+      phone: '01012345679',
+      nationalId: '29801011234569',
+      cardNo: '   ',
+      pricingSchemaId: 'plan-free',
+      plate: { p1: '', p2: 'س ص ع', p3: '', p4: '9012' },
+    });
+    fixture.detectChanges();
+    expect(component.formValid()).toBeTrue();
+    expect(component.canSubmitCreate()).toBeTrue();
+    expect(component.formatCardDisplay(null)).toBeTruthy();
+
+    // Editing member without changing card omits cardNumber (M10)
+    regSpy.updateMembership.and.returnValue(of(void 0));
+    component.editMembership(legacyMember);
+    fixture.detectChanges();
+    component.save();
+    expect(regSpy.updateMembership).toHaveBeenCalledWith(
+      jasmine.objectContaining({ id: legacyMember.id, cardNumber: null }),
+      true,
+    );
+
+    // Assigning a new card with leading zeros & mixed case during edit sends exact trimmed value (M08)
+    regSpy.updateMembership.calls.reset();
+    component.editMembership({ ...legacyMember, cardNumber: null });
+    component.form.get('cardNo')!.setValue('  000017aB  ');
+    fixture.detectChanges();
+    component.save();
+    expect(regSpy.updateMembership).toHaveBeenCalledWith(
+      jasmine.objectContaining({ id: legacyMember.id, cardNumber: '000017aB' }),
+      true,
+    );
+
+    // Server-side search resets page to 1 and passes searchText (C2)
+    regSpy.getMemberships.calls.reset();
+    component.pageNumber.set(3);
+    component.searchText.set('000017');
+    component.submitSearch();
+    expect(component.pageNumber()).toBe(1);
+    expect(regSpy.getMemberships).toHaveBeenCalledWith(1, 10, '000017');
+  });
 });
 
 describe('RegistrationComponent direct Ambir scanner integration', () => {
@@ -323,14 +380,26 @@ describe('RegistrationComponent direct Ambir scanner integration', () => {
     const token = createFakeJwt({
       role: 'Admin',
       sub: 'admin-1',
-      permission: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
+      permission: [
+        'ReadMemberships',
+        'CreateMemberships',
+        'UpdateMemberships',
+        'RenewMemberships',
+        'ReadMembershipHistory',
+      ],
     });
     sessionStorage.setItem('auth_token', token);
     sessionStorage.setItem(
       'auth_user',
       JSON.stringify({
         role: 'Admin',
-        permissions: ['Read', 'Create', 'Update', 'RenewMemberships', 'ReadMembershipHistory'],
+        permissions: [
+          'ReadMemberships',
+          'CreateMemberships',
+          'UpdateMemberships',
+          'RenewMemberships',
+          'ReadMembershipHistory',
+        ],
         gateId: null,
       }),
     );

@@ -1,7 +1,7 @@
 <div
   class="app-shell"
   [attr.dir]="dir()"
-  [class.gate-session-shell]="isEntryRoute() || isExitRoute()"
+  [class.gate-session-shell]="isGateSessionView"
   [class.sidebar-is-collapsed]="effectiveSidebarCollapsed()"
   [class.mobile-shell]="isMobileViewport()"
 >
@@ -16,13 +16,185 @@
 
   <!-- Main Content -->
   <main class="app-content" [class.headerless]="!shouldShowHeader">
+    <div class="shell-nav-progress" *ngIf="navigating()" aria-hidden="true">
+      <div class="shell-nav-progress__bar"></div>
+    </div>
+
     <app-header-component
       *ngIf="shouldShowHeader"
       [showMenuToggle]="isMobileViewport()"
       [menuOpen]="mobileSidebarOpen()"
       (toggleMenu)="toggleSidebar()"
     ></app-header-component>
-    <div class="page-content">
+    <div class="page-content" [class.page-content--navigating]="navigating()">
+      <div
+        class="shell-skeleton"
+        *ngIf="navigating()"
+        role="status"
+        aria-live="polite"
+        [attr.aria-label]="isRTL() ? 'جاري تحميل الصفحة' : 'Loading page'"
+      >
+        <!-- Entry / Exit Gate Skeleton -->
+        <ng-container *ngIf="skeletonVariant() === 'entry'">
+          <div class="sk-hero">
+            <div class="sk-hero__group">
+              <span class="sk-dark sk-dark--icon"></span>
+              <div class="sk-stack">
+                <span class="sk-dark sk-dark--title"></span>
+                <span class="sk-dark sk-dark--sub"></span>
+              </div>
+            </div>
+            <span class="sk-dark sk-dark--search"></span>
+            <div class="sk-hero__group">
+              <span class="sk-dark sk-dark--pill"></span>
+              <span class="sk-dark sk-dark--btn"></span>
+            </div>
+          </div>
+
+          <div class="sk-strip">
+            <span class="sk-shimmer sk-pill-sm"></span>
+            <span class="sk-shimmer sk-pill-md"></span>
+            <span class="sk-shimmer sk-pill-md"></span>
+            <span class="sk-shimmer sk-pill-lg"></span>
+            <span class="sk-shimmer sk-pill-sm"></span>
+          </div>
+
+          <div class="sk-grid sk-grid--entry">
+            <div class="sk-block">
+              <div class="sk-block__head">
+                <span class="sk-shimmer sk-line sk-w-40"></span>
+                <span class="sk-shimmer sk-pill-sm"></span>
+              </div>
+              <div class="sk-shimmer sk-media"></div>
+              <div class="sk-shimmer sk-input"></div>
+              <div class="sk-shimmer sk-line sk-w-60"></div>
+            </div>
+
+            <div class="sk-block">
+              <div class="sk-block__head">
+                <span class="sk-shimmer sk-line sk-w-35"></span>
+                <span class="sk-shimmer sk-pill-sm"></span>
+              </div>
+              <div class="sk-shimmer sk-bar"></div>
+              <div class="sk-tiles">
+                <span class="sk-shimmer sk-tile"></span>
+                <span class="sk-shimmer sk-tile"></span>
+                <span class="sk-shimmer sk-tile"></span>
+                <span class="sk-shimmer sk-tile"></span>
+              </div>
+              <div class="sk-shimmer sk-summary"></div>
+            </div>
+
+            <div class="sk-block">
+              <div class="sk-block__head">
+                <span class="sk-shimmer sk-line sk-w-45"></span>
+                <span class="sk-shimmer sk-pill-sm"></span>
+              </div>
+              <div class="sk-list">
+                <span class="sk-shimmer sk-list-row"></span>
+                <span class="sk-shimmer sk-list-row"></span>
+                <span class="sk-shimmer sk-list-row"></span>
+                <span class="sk-shimmer sk-list-row"></span>
+              </div>
+            </div>
+          </div>
+        </ng-container>
+
+        <!-- Registration / Memberships Skeleton -->
+        <ng-container *ngIf="skeletonVariant() === 'registration'">
+          <div class="sk-hero">
+            <div class="sk-hero__group">
+              <span class="sk-dark sk-dark--icon"></span>
+              <div class="sk-stack">
+                <span class="sk-dark sk-dark--title"></span>
+                <span class="sk-dark sk-dark--sub"></span>
+              </div>
+            </div>
+            <div class="sk-hero__group">
+              <span class="sk-dark sk-dark--pill"></span>
+              <span class="sk-dark sk-dark--btn"></span>
+            </div>
+          </div>
+
+          <div class="sk-grid sk-grid--registration">
+            <div class="sk-block">
+              <div class="sk-block__head">
+                <span class="sk-shimmer sk-line sk-w-45"></span>
+                <span class="sk-shimmer sk-pill-sm"></span>
+              </div>
+              <span class="sk-shimmer sk-plate"></span>
+              <span class="sk-shimmer sk-input"></span>
+              <span class="sk-shimmer sk-input"></span>
+              <span class="sk-shimmer sk-input"></span>
+            </div>
+
+            <div class="sk-block">
+              <div class="sk-block__head">
+                <span class="sk-shimmer sk-line sk-w-50"></span>
+              </div>
+              <div class="sk-tiles sk-tiles--2">
+                <span class="sk-shimmer sk-tile"></span>
+                <span class="sk-shimmer sk-tile"></span>
+              </div>
+              <span class="sk-shimmer sk-summary"></span>
+              <span class="sk-shimmer sk-btn-wide"></span>
+            </div>
+
+            <div class="sk-block">
+              <div class="sk-block__head">
+                <span class="sk-shimmer sk-line sk-w-45"></span>
+                <span class="sk-shimmer sk-pill-xs"></span>
+              </div>
+              <span class="sk-shimmer sk-input"></span>
+              <span class="sk-shimmer sk-dropzone"></span>
+            </div>
+          </div>
+
+          <div class="sk-block sk-block--table">
+            <div class="sk-block__head">
+              <span class="sk-shimmer sk-line sk-w-30"></span>
+              <span class="sk-shimmer sk-search-sm"></span>
+            </div>
+            <div class="sk-table-rows">
+              <span class="sk-shimmer sk-table-row"></span>
+              <span class="sk-shimmer sk-table-row"></span>
+              <span class="sk-shimmer sk-table-row"></span>
+              <span class="sk-shimmer sk-table-row"></span>
+            </div>
+          </div>
+        </ng-container>
+
+        <!-- Default Page Skeleton -->
+        <ng-container *ngIf="skeletonVariant() === 'default'">
+          <div class="sk-block sk-block--compact">
+            <div class="sk-block__head">
+              <span class="sk-shimmer sk-line sk-w-30"></span>
+              <span class="sk-shimmer sk-pill-md"></span>
+            </div>
+          </div>
+
+          <div class="sk-kpi-strip">
+            <div class="sk-kpi-cell" *ngFor="let _ of [1, 2, 3, 4]">
+              <span class="sk-shimmer sk-line sk-w-45"></span>
+              <span class="sk-shimmer sk-kpi-val"></span>
+            </div>
+          </div>
+
+          <div class="sk-block sk-block--table">
+            <div class="sk-block__head">
+              <span class="sk-shimmer sk-line sk-w-25"></span>
+              <span class="sk-shimmer sk-search-sm"></span>
+            </div>
+            <div class="sk-table-rows">
+              <span class="sk-shimmer sk-table-row"></span>
+              <span class="sk-shimmer sk-table-row"></span>
+              <span class="sk-shimmer sk-table-row"></span>
+              <span class="sk-shimmer sk-table-row"></span>
+              <span class="sk-shimmer sk-table-row"></span>
+            </div>
+          </div>
+        </ng-container>
+      </div>
       <router-outlet></router-outlet>
     </div>
     <app-footer-component></app-footer-component>

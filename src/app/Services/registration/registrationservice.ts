@@ -16,6 +16,7 @@ import {
   ParkingMembershipDto,
   SubscriptionPlan,
   UpdateMembershipRequest,
+  normalizeOptionalCardNumber,
 } from '../../Domain/registration/registration-model';
 import { SKIP_ERROR_TOAST } from '../../interceptors/Auth/error.interceptor';
 import { postMembershipPurchase } from '../Membership/membership-purchase';
@@ -96,11 +97,33 @@ export class Registrationservice {
     return postMembershipPurchase(this.http, `${this.membershipsBase}/Add`, form, skipErrorToast);
   }
 
-  getMemberships(pageNumber = 1, pageSize = 10): Observable<PagedResult<ParkingMembershipDto>> {
-    const params = new HttpParams().set('pageNumber', pageNumber).set('pageSize', pageSize);
-    return this.http.get<PagedResult<ParkingMembershipDto>>(`${this.membershipsBase}/GetAll`, {
-      params,
-    });
+  getMemberships(
+    pageNumber = 1,
+    pageSize = 10,
+    searchText?: string | null,
+  ): Observable<PagedResult<ParkingMembershipDto>> {
+    let params = new HttpParams()
+      .set('pageNumber', String(pageNumber))
+      .set('pageSize', String(pageSize));
+    const trimmedSearch = typeof searchText === 'string' ? searchText.trim() : '';
+    if (trimmedSearch) {
+      params = params.set('searchText', trimmedSearch);
+    }
+    return this.http
+      .get<PagedResult<ParkingMembershipDto>>(`${this.membershipsBase}/GetAll`, {
+        params,
+      })
+      .pipe(
+        map((res) => ({
+          ...res,
+          data: Array.isArray(res?.data)
+            ? res.data.map((row) => ({
+                ...row,
+                cardNumber: normalizeOptionalCardNumber(row?.cardNumber),
+              }))
+            : [],
+        })),
+      );
   }
 
   updateMembership(request: UpdateMembershipRequest, skipErrorToast = false): Observable<void> {
@@ -121,7 +144,10 @@ export class Registrationservice {
     form.set('phone', profile.phone);
     form.set('nationalId', profile.nationalId);
     form.set('vehicleNumber', profile.vehicleNumber);
-    form.set('cardNumber', profile.cardNumber);
+    const normalizedCard = normalizeOptionalCardNumber(profile.cardNumber);
+    if (normalizedCard !== null) {
+      form.set('cardNumber', normalizedCard);
+    }
     for (const file of profile.files) form.append(fileKey, file);
     return form;
   }

@@ -3,6 +3,7 @@ import {
   BasePaymentReceipt,
   BasePaymentRecoveryRecord,
   MAX_SANCTION_IDEMPOTENCY_KEY_LENGTH, validBusinessDate, isPositiveMoney,
+  PendingGateSettlementRecovery,
   PendingSanctionRecoveryRecord,
   PendingSettlementRecoveryRecord,
 } from '../../Domain/finance/finance.models';
@@ -11,6 +12,7 @@ const BASE_PAYMENT_RECOVERY_KEY = 'npark_fin_v2_base_payment_recovery_v1';
 const BASE_PAYMENT_RECEIPTS_KEY = 'npark_fin_v2_base_payment_receipts_v1';
 const SANCTION_RECOVERY_KEY = 'npark_fin_v2_sanction_recovery_v1';
 const SETTLEMENT_RECOVERY_KEY = 'npark_fin_v2_settlement_recovery_v1';
+const GATE_SETTLEMENT_RECOVERY_KEY = 'npark_fin_v2_gate_settlement_recovery_v1';
 
 export interface FinanceActorScope {
   actorId: string;
@@ -316,6 +318,82 @@ export class FinanceRecoveryService {
         ),
     );
     this.writeList(SETTLEMENT_RECOVERY_KEY, filtered);
+  }
+
+  // ==================== UNIFIED GATE SETTLEMENT RECOVERY (WP J) ====================
+
+  savePendingGateSettlement(
+    record: Omit<PendingGateSettlementRecovery, 'createdAtUtc'> & { createdAtUtc?: string },
+  ): boolean {
+    const scope = this.normalizeScope({
+      actorId: record.supervisorUserId,
+      gateId: record.gateId,
+    });
+    const requestId = String(record.requestId ?? '').trim();
+    const snapshotToken = String(record.snapshotToken ?? '').trim();
+
+    if (!scope || !requestId || !snapshotToken || !isPositiveMoney(record.expectedTotalAmount)) {
+      return false;
+    }
+
+    const full: PendingGateSettlementRecovery = {
+      requestId,
+      supervisorUserId: scope.actorId,
+      gateId: String(record.gateId).trim(),
+      expectedTotalAmount: Number(record.expectedTotalAmount.toFixed(2)),
+      snapshotToken,
+      createdAtUtc: record.createdAtUtc ?? new Date().toISOString(),
+      status: record.status ?? 'Submitting',
+      lastErrorCode: record.lastErrorCode ?? null,
+      lastErrorMessage: record.lastErrorMessage ?? null,
+    };
+
+    const existing = this.readList<PendingGateSettlementRecovery>(
+      GATE_SETTLEMENT_RECOVERY_KEY,
+    ).filter(
+      (item) => this.normalizeScopeValue(item.requestId) !== this.normalizeScopeValue(requestId),
+    );
+    existing.push(full);
+    return this.writeList(GATE_SETTLEMENT_RECOVERY_KEY, existing);
+  }
+
+  getPendingGateSettlementsForScope(
+    scopeInput: FinanceActorScope,
+  ): PendingGateSettlementRecovery[] {
+    this._version();
+    const scope = this.normalizeScope(scopeInput);
+    if (!scope) return [];
+
+    return this.readList<PendingGateSettlementRecovery>(GATE_SETTLEMENT_RECOVERY_KEY).filter(
+      (item) =>
+        this.normalizeScopeValue(item.supervisorUserId) === scope.actorId &&
+        this.normalizeScopeValue(item.gateId) === scope.gateId,
+    );
+  }
+
+  getLatestPendingGateSettlement(
+    scopeInput: FinanceActorScope,
+  ): PendingGateSettlementRecovery | null {
+    const list = this.getPendingGateSettlementsForScope(scopeInput);
+    return list.length ? list[list.length - 1] : null;
+  }
+
+  clearPendingGateSettlement(scopeInput: FinanceActorScope, requestId: string): void {
+    const scope = this.normalizeScope(scopeInput);
+    const normReq = this.normalizeScopeValue(requestId);
+    if (!scope || !normReq) return;
+
+    const filtered = this.readList<PendingGateSettlementRecovery>(
+      GATE_SETTLEMENT_RECOVERY_KEY,
+    ).filter(
+      (item) =>
+        !(
+          this.normalizeScopeValue(item.requestId) === normReq &&
+          this.normalizeScopeValue(item.supervisorUserId) === scope.actorId &&
+          this.normalizeScopeValue(item.gateId) === scope.gateId
+        ),
+    );
+    this.writeList(GATE_SETTLEMENT_RECOVERY_KEY, filtered);
   }
 
   // ==================== DURABLE STORAGE HELPERS ====================

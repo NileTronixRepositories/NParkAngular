@@ -19,7 +19,7 @@ import { Subject, catchError, finalize, of, takeUntil } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GateType } from '../../../Domain/Auth/auth.models';
 import {
-  ParkingSettlementReceipt,
+  GateSettlementReceipt,
   TemporarySupervisorSession,
 } from '../../../Domain/finance/finance.models';
 import { FinanceService } from '../../../Services/Finance/finance.service';
@@ -56,7 +56,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
   @Input() autoPrintReceipt = true;
 
   @Output() closed = new EventEmitter<void>();
-  @Output() settlementConfirmed = new EventEmitter<ParkingSettlementReceipt>();
+  @Output() settlementConfirmed = new EventEmitter<GateSettlementReceipt>();
 
   @ViewChild('supUserInput') supUserInput?: ElementRef<HTMLInputElement>;
 
@@ -139,6 +139,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
     return (
       this.auth.isSupervisor &&
       this.auth.hasPermission('CollectTickets') &&
+      this.auth.hasPermission('SettleMemberships') &&
       !!this.effectiveGateId
     );
   }
@@ -251,12 +252,15 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
           const hasCollect = session.permissions.some(
             (p) => p.toLowerCase() === 'collecttickets',
           );
+          const hasSettleMemberships = session.permissions.some(
+            (p) => p.toLowerCase() === 'settlememberships',
+          );
 
-          if (!isSup || !hasCollect || !session.gateId) {
+          if (!isSup || !hasCollect || !hasSettleMemberships || !session.gateId) {
             this.authError.set(
               this.isRTL()
-                ? 'هذا الحساب لا يمتلك صلاحية المشرف (CollectTickets) لهذه البوابة.'
-                : 'This account does not have gate Supervisor (CollectTickets) authorization.',
+                ? 'تتطلب تسوية خزينة البوابة الموحدة حساب مشرف يمتلك صلاحيتي CollectTickets و SettleMemberships لهذه البوابة.'
+                : 'Unified whole-drawer gate settlement requires a gate Supervisor with both CollectTickets and SettleMemberships permissions.',
             );
             return;
           }
@@ -330,7 +334,7 @@ export class SupervisorFinanceV2ModalComponent implements OnChanges, OnDestroy {
     this.panelStep.set(step);
   }
 
-  onReceiptConfirmed(receipt: ParkingSettlementReceipt): void {
+  onReceiptConfirmed(receipt: GateSettlementReceipt): void {
     this.panelStep.set('receipt');
     this.settlementConfirmed.emit(receipt);
   }

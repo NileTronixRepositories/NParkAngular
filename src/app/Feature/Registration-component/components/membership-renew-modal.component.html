@@ -56,7 +56,13 @@
         <div class="member-summary-grid">
           <div>
             <span class="meta-label">{{ lang.isRTL() ? 'رقم الكارت' : 'Card Number' }}</span>
-            <strong class="mono" dir="ltr">{{ membership().cardNumber }}</strong>
+            <strong
+              [class.mono]="hasAssignedCard"
+              [class.text-muted]="!hasAssignedCard"
+              [attr.dir]="hasAssignedCard ? 'ltr' : null"
+            >
+              {{ memberCardDisplay }}
+            </strong>
           </div>
           <div>
             <span class="meta-label">{{ lang.isRTL() ? 'رقم المركبة' : 'Vehicle Number' }}</span>
@@ -109,19 +115,21 @@
                       : 'Recover / Replay Original Request'
                   }}
                 </button>
-                <button
-                  type="button"
-                  class="btn btn-outline-secondary btn-sm"
-                  [disabled]="isSubmitting() || verifyingHistory()"
-                  (click)="verifyPendingRenewalInHistory()"
-                >
-                  @if (verifyingHistory()) {
-                    <span class="spinner-border spinner-border-sm me-1"></span>
-                  } @else {
-                    <i class="fa-solid fa-clock-rotate-left me-1"></i>
-                  }
-                  {{ lang.isRTL() ? 'التحقق في سجل الاشتراك' : 'Check Membership History' }}
-                </button>
+                @if (canViewHistory) {
+                  <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    [disabled]="isSubmitting() || verifyingHistory()"
+                    (click)="verifyPendingRenewalInHistory()"
+                  >
+                    @if (verifyingHistory()) {
+                      <span class="spinner-border spinner-border-sm me-1"></span>
+                    } @else {
+                      <i class="fa-solid fa-clock-rotate-left me-1"></i>
+                    }
+                    {{ lang.isRTL() ? 'التحقق في سجل الاشتراك' : 'Check Membership History' }}
+                  </button>
+                }
               </div>
             </div>
           </div>

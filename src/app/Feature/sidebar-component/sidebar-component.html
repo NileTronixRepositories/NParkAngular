@@ -68,7 +68,7 @@
       routerLink="/overview"
       routerLinkActive="active"
       [routerLinkActiveOptions]="{ exact: true }"
-      [attr.title]="collapsed ? t('overview') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('overview') : null"
     >
       <i class="fa-solid fa-gauge-high"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('overview') }}</span>
@@ -87,7 +87,7 @@
         fragment: 'ignored',
         matrixParams: 'ignored',
       }"
-      [attr.title]="collapsed ? t('vehiclesInside') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('vehiclesInside') : null"
     >
       <i class="fa-solid fa-car-side"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('vehiclesInside') }}</span>
@@ -105,13 +105,15 @@
     <div
       class="nav-group"
       *ngIf="isAdmin || isEntranceCashier || isExitCashier || canAccessGateMonitoring"
+      (mouseenter)="onGateMouseEnter()"
+      (mouseleave)="onGateMouseLeave()"
     >
       <button
         class="nav-item nav-toggle"
         type="button"
         (click)="toggleGate()"
         [attr.aria-expanded]="gateOpen"
-        [attr.title]="collapsed ? t('gate') : null"
+        [attr.aria-label]="t('gate')"
       >
         <i class="fa-solid fa-door-open"></i>
         <span class="nav-text" *ngIf="!collapsed">{{ t('gate') }}</span>
@@ -171,19 +173,19 @@
       class="nav-item"
       routerLink="/supervisor/workspace-selection"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('workspaceSelection') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('workspaceSelection') : null"
     >
       <i class="fa-solid fa-layer-group"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('workspaceSelection') }}</span>
     </a>
 
-    <!-- Supervisor Gate Parking Settlement (Finance V2) -->
+    <!-- Supervisor Unified Gate Cash Settlement (Finance V2) -->
     <a
-      *ngIf="canAccessParkingSettlement"
+      *ngIf="canAccessUnifiedGateSettlement"
       class="nav-item"
       routerLink="/finance/settlement"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('parkingSettlement') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('parkingSettlement') : null"
     >
       <i class="fa-solid fa-coins"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('parkingSettlement') }}</span>
@@ -195,7 +197,7 @@
       class="nav-item"
       routerLink="/supervisor/reports"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('supervisorReports') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('supervisorReports') : null"
     >
       <i class="fa-solid fa-chart-pie"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('supervisorReports') }}</span>
@@ -207,22 +209,10 @@
       class="nav-item"
       routerLink="/supervisor/membership-collection"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('membershipCollection') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('membershipCollection') : null"
     >
       <i class="fa-solid fa-hand-holding-dollar"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('membershipCollection') }}</span>
-    </a>
-
-    <!-- Supervisor Gate Membership Collection (Gate-scoped) -->
-    <a
-      *ngIf="canAccessGateMembershipSettlement"
-      class="nav-item"
-      routerLink="/supervisor/gate-membership-collection"
-      routerLinkActive="active"
-      [attr.title]="collapsed ? t('gateMembershipCollection') : null"
-    >
-      <i class="fa-solid fa-hand-holding-dollar"></i>
-      <span class="nav-text" *ngIf="!collapsed">{{ t('gateMembershipCollection') }}</span>
     </a>
 
     <!-- Gate Selection — Cashiers + Supervisor -->
@@ -231,7 +221,7 @@
       class="nav-item"
       routerLink="/gate-selection"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('gateSelection') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('gateSelection') : null"
     >
       <i class="fa-solid fa-location-dot"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('gateSelection') }}</span>
@@ -243,7 +233,7 @@
       class="nav-item"
       routerLink="/visitor"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('visitor') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('visitor') : null"
     >
       <i class="fa-solid fa-id-card"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('visitor') }}</span>
@@ -255,19 +245,29 @@
       class="nav-item"
       routerLink="/Altaeriffa"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('altaeriffa') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('altaeriffa') : null"
     >
       <i class="fa-solid fa-tags"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('altaeriffa') }}</span>
     </a>
 
-    <!-- Subscription — Admin only -->
+    <!-- Subscription / Membership Management — Admin & EntranceCashier -->
     <a
-      *ngIf="isAdmin"
+      *ngIf="canAccessMemberships && isAdmin"
       class="nav-item"
       routerLink="/registration"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('subscription') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('subscription') : null"
+    >
+      <i class="fa-solid fa-id-badge"></i>
+      <span class="nav-text" *ngIf="!collapsed">{{ t('subscription') }}</span>
+    </a>
+    <a
+      *ngIf="canAccessMemberships && isEntranceCashier"
+      class="nav-item"
+      (click)="onRegistrationClick()"
+      [class.active]="isRegistrationRoute"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('subscription') : null"
     >
       <i class="fa-solid fa-id-badge"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('subscription') }}</span>
@@ -284,7 +284,7 @@
       class="nav-item"
       routerLink="/finance/reconciliation"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('financeReconciliation') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('financeReconciliation') : null"
     >
       <i class="fa-solid fa-scale-balanced"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('financeReconciliation') }}</span>
@@ -297,7 +297,7 @@
       routerLink="/reports"
       routerLinkActive="active"
       [routerLinkActiveOptions]="{ exact: true }"
-      [attr.title]="collapsed ? t('reports') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('reports') : null"
     >
       <i class="fa-solid fa-chart-column"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('reports') }}</span>
@@ -309,7 +309,7 @@
       class="nav-item"
       routerLink="/users/by-role"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('userRoleReports') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('userRoleReports') : null"
     >
       <i class="fa-solid fa-user-tag"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('userRoleReports') }}</span>
@@ -322,7 +322,7 @@
       routerLink="/users"
       routerLinkActive="active"
       [routerLinkActiveOptions]="{ exact: true }"
-      [attr.title]="collapsed ? t('users') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('users') : null"
     >
       <i class="fa-solid fa-users"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('users') }}</span>
@@ -334,7 +334,7 @@
       class="nav-item"
       routerLink="/sanction"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('sanction') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('sanction') : null"
     >
       <i class="fa-solid fa-shield-halved"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('sanction') }}</span>
@@ -346,7 +346,7 @@
       class="nav-item"
       routerLink="/configuration"
       routerLinkActive="active"
-      [attr.title]="collapsed ? t('configuration') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('configuration') : null"
     >
       <i class="fa-solid fa-sliders"></i>
       <span class="nav-text" *ngIf="!collapsed">{{ t('configuration') }}</span>
@@ -359,7 +359,7 @@
       type="button"
       class="sidebar-action sidebar-lang"
       (click)="switchLang()"
-      [attr.title]="collapsed && !isMobile ? t('langButton') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('langButton') : null"
       [attr.aria-label]="t('langButton')"
     >
       <i class="fa-solid fa-language"></i>
@@ -370,7 +370,7 @@
       type="button"
       class="sidebar-action sidebar-logout"
       (click)="logout()"
-      [attr.title]="collapsed && !isMobile ? t('logout') : null"
+      [attr.data-tooltip]="collapsed && !isMobile ? t('logout') : null"
       [attr.aria-label]="t('logout')"
     >
       <i

@@ -292,8 +292,12 @@ export class SupervisorReportsPageComponent implements OnInit, OnDestroy {
     return null;
   }
 
+  get canAccessUnifiedSettlement(): boolean {
+    return this.auth.canAccessUnifiedGateSettlement;
+  }
+
   get canAccessGateMemberships(): boolean {
-    return !!this.auth.canAccessGateMembershipSettlement;
+    return false;
   }
 
   /** Authoritative per-cashier summary from API 26 (/collection-report); API 25 is supervisor-grouped. */

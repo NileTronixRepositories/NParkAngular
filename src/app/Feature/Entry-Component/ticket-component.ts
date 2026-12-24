@@ -85,7 +85,7 @@ import {
 import { EntryTourService } from '../../Services/Entry/entry-tour.service';
 import { GateBalance } from './gate-balance/gate-balance';
 import { SupervisorFinanceV2ModalComponent } from '../Finance/supervisor-finance-v2-modal/supervisor-finance-v2-modal';
-import { ParkingSettlementReceipt } from '../../Domain/finance/finance.models';
+import { GateSettlementReceipt, ParkingSettlementReceipt } from '../../Domain/finance/finance.models';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
@@ -460,11 +460,19 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   get canFinance(): boolean {
-    return !this.isSupervisor || this.auth.hasPermission('CollectTickets');
+    return !this.isSupervisor || this.auth.canAccessUnifiedGateSettlement;
   }
 
   get canReadMemberships(): boolean {
-    return this.isSupervisor && !!this.auth.canAccessGateMembershipSettlement;
+    return false;
+  }
+
+  get canOpenCashierMemberships(): boolean {
+    return (
+      this.auth.role === 'EntranceCashier' &&
+      this.auth.canAccessMembershipManagement &&
+      this.auth.hasActiveEntranceGateSession()
+    );
   }
 
   get supervisorName(): string | null {
@@ -563,6 +571,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       no_gate_devices: 'لم يتم ربط أجهزة بهذه البوابة بعد',
       cardData: 'بيانات الكارت',
       cardNumber: 'رقم الكارت',
+      card_not_assigned: 'غير مرتبط بكارت',
+      subscriber_identity_mismatch: 'بيانات المشترك غير متطابقة بين رقم السيارة ورقم الكارت.',
       readCard: 'قراءة الكارت',
       reading: 'جاري القراءة…',
       readCardTitle: 'قراءة UID من القارئ',
@@ -816,6 +826,8 @@ export class TicketComponent implements OnInit, OnDestroy {
       no_gate_devices: 'No devices are linked to this gate yet',
       cardData: 'Card data',
       cardNumber: 'Card number',
+      card_not_assigned: 'Not assigned',
+      subscriber_identity_mismatch: 'Subscriber vehicle number and NFC card do not match.',
       readCard: 'Read card',
       reading: 'Reading…',
       readCardTitle: 'Read UID from reader',
@@ -1791,12 +1803,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const cachedMembership = this.cardMembershipCache.get(normalizedCard);
-    if (cachedMembership) {
-      this.applyCardMembershipResult(normalizedCard, cachedMembership, showWarnings);
-      return;
-    }
-
+    this.cardMembershipCache.clear();
     this.lastCheckedCardNumber = normalizedCard;
     this.cardMembershipStatus = 'checking';
 
@@ -1811,7 +1818,6 @@ export class TicketComponent implements OnInit, OnDestroy {
             return;
           }
 
-          this.cardMembershipCache.set(normalizedCard, res);
           this.applyCardMembershipResult(normalizedCard, res, showWarnings);
         },
         error: (err) => {
@@ -1851,19 +1857,27 @@ export class TicketComponent implements OnInit, OnDestroy {
 
     this.cardMembershipStatus = 'member';
     this.selectedPricingSchemaId = '';
+    this.cardSummary = membership.summary ?? null;
 
-    if (membership.summary) {
-      this.cardSummary = membership.summary;
+    const resolvedVehicle =
+      membership.vehicleNumber?.trim() ||
+      membership.summary?.vehicleNumber?.trim() ||
+      undefined;
+    const currentPlate = this.manualLprPlate?.trim();
+    if (
+      currentPlate &&
+      resolvedVehicle &&
+      this.vehicleIdentityKey(currentPlate) !== this.vehicleIdentityKey(resolvedVehicle)
+    ) {
+      this.openGateError = this.t('subscriber_identity_mismatch');
+      this.toast.error(this.openGateError);
+      return;
     }
 
     this.startEntryRequest({
       isSubscriber: true,
       cardNumber: membership.cardNumber?.trim() || cardNumber,
-      vehicleNumber:
-        membership.vehicleNumber?.trim() ||
-        membership.summary?.vehicleNumber?.trim() ||
-        this.cardSummary?.vehicleNumber?.trim() ||
-        undefined,
+      vehicleNumber: resolvedVehicle,
     });
   }
 
@@ -1910,13 +1924,33 @@ export class TicketComponent implements OnInit, OnDestroy {
     trigger: PlateLookupTrigger,
   ): void {
     if (membership.isExist) {
-      const cardNumber = membership.cardNumber?.trim() || membership.summary?.cardNumber?.trim();
+      const summaryVehicle = membership.summary?.vehicleNumber?.trim();
+      const summaryMatchesVehicle =
+        !summaryVehicle ||
+        this.vehicleIdentityKey(summaryVehicle) === this.vehicleIdentityKey(vehicleNumber);
+
+      if (!summaryMatchesVehicle) {
+        this.lprMembershipStatus = 'error';
+        this.lprMembershipCardNumber = null;
+        this.cardNumber = '';
+        this.cardSummary = null;
+        this.openGateError = this.t('subscriber_identity_mismatch');
+        this.toast.error(this.openGateError);
+        return;
+      }
+
+      const rawCard =
+        membership.cardNumber?.trim() || membership.summary?.cardNumber?.trim() || '';
+      const cardNumber = rawCard || undefined;
       this.lprMembershipStatus = 'subscriber';
-      this.lprMembershipCardNumber = cardNumber || null;
+      this.lprMembershipCardNumber = cardNumber ?? null;
       this.selectedPricingSchemaId = '';
       this.cardNumber = cardNumber ?? '';
       this.cardSummary = membership.summary ?? null;
-      this.startEntryRequest({ isSubscriber: true, vehicleNumber, cardNumber });
+      const entryPayload: AddTicketRequest = cardNumber
+        ? { isSubscriber: true, vehicleNumber, cardNumber }
+        : { isSubscriber: true, vehicleNumber };
+      this.startEntryRequest(entryPayload);
       return;
     }
 
@@ -2334,6 +2368,7 @@ export class TicketComponent implements OnInit, OnDestroy {
   }
 
   private resetCardLookupState(): void {
+    this.cardMembershipCache.clear();
     this.cardMembershipStatus = 'idle';
     this.cardSummary = null;
   }
@@ -3853,7 +3888,7 @@ export class TicketComponent implements OnInit, OnDestroy {
     this.balance?.refresh();
   }
 
-  onFinanceV2SettlementConfirmed(_receipt: ParkingSettlementReceipt): void {
+  onFinanceV2SettlementConfirmed(_receipt: GateSettlementReceipt | ParkingSettlementReceipt): void {
     this.refreshBalance();
     this.loadEntryTicketsForCurrentMode();
   }
@@ -3866,6 +3901,7 @@ export class TicketComponent implements OnInit, OnDestroy {
       clearTimeout(this.cardMembershipCheckTimer);
     }
 
+    this.cardMembershipCache.clear();
     this.cardSummary = null;
     this.cardNumber = '';
     this.cardMembershipStatus = 'idle';

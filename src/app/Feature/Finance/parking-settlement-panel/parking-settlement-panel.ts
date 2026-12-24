@@ -1,4 +1,3 @@
-import type { FinancialTotals } from '../../../Domain/DashboardV2/contracts';
 import { CommonModule } from '@angular/common';
 import {
   Component,
@@ -18,29 +17,22 @@ import { RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 import {
-  EmployeeBalance,
+  ConfirmGateSettlementRequest,
   FinanceOperationState,
-  FinancePaymentKey,
-  FinancePaymentLine,
   GateOutstandingBalance,
+  GatePayment,
   GatePaymentMetadata,
+  GateSettlementItem,
+  GateSettlementPreview,
+  GateSettlementReceipt,
   MAX_FINANCE_EXPLORER_SPAN_DAYS,
-  MAX_PARKING_SETTLEMENT_ITEMS,
-  ParkingSettlementConfirmation,
-  ParkingSettlementPreview,
   ParkingSettlementReceipt,
-  PaymentCategory,
-  PendingSettlementRecoveryRecord,
-  SettlementExplorerLineRow,
+  PendingGateSettlementRecovery,
   SettlementExplorerReceiptRow,
-  SettlementExplorerView,
-  deriveReceiptBreakdown,
   formatMoney,
-  isPaymentSelectableForParkingSettlement,
   isPositiveMoney,
   isUncertainFinanceHttpOutcome,
-  makePaymentItemKey,
-  sumMoneyAmounts,
+  moneyEquals,
   validateFinanceDateRange,
 } from '../../../Domain/finance/finance.models';
 import { FinanceRequestOptions, FinanceService } from '../../../Services/Finance/finance.service';
@@ -52,6 +44,7 @@ import { TranslatePipePipe } from '../../../Services/i18n/translate-pipe-pipe';
 import { ErrorExtractorService } from '../../../Services/Shared/error-extractor.service';
 import { ToastServices } from '../../../Services/Toster/toast-services';
 import { TicketPrintService } from '../../../Services/Print/ticket-print.service';
+import { DashboardHubService } from '../../../Services/OverView/dashboard-hub.service';
 import { GateType } from '../../../Domain/Auth/auth.models';
 import {
   formatBusinessDate,
@@ -60,7 +53,7 @@ import {
 } from '../../../Services/Membership/membership-date.util';
 import { FINANCE_V2_I18N } from '../finance.i18n';
 
-export type SettlementPanelTab = 'employees' | 'unsettled' | 'history';
+export type SettlementPanelTab = 'drawer' | 'history';
 
 @Component({
   selector: 'app-parking-settlement-panel',
@@ -83,6 +76,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   private readonly errorExtractor = inject(ErrorExtractorService);
   private readonly toast = inject(ToastServices);
   private readonly ticketPrint = inject(TicketPrintService);
+  private readonly dashboardHub = inject(DashboardHubService);
 
   /** Optional temporary supervisor JWT (when launched from Entry/Exit gate modal without touching cashier auth). */
   @Input() supervisorToken: string | null = null;
@@ -104,85 +98,56 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   @Input() printReceiptEnabled = true;
   @Input() autoPrintReceipt = false;
 
-  @Output() receiptConfirmed = new EventEmitter<ParkingSettlementReceipt>();
+  @Output() receiptConfirmed = new EventEmitter<GateSettlementReceipt>();
   @Output() reauthRequired = new EventEmitter<void>();
   @Output() closeRequested = new EventEmitter<void>();
   @Output() stepChanged = new EventEmitter<'review' | 'receipt'>();
   @Output() submittingChange = new EventEmitter<boolean>();
 
-  readonly maxSelectionItems = MAX_PARKING_SETTLEMENT_ITEMS;
   readonly dir = computed(() => this.lang.dir());
   readonly isRTL = computed(() => this.lang.isRTL());
 
-  // ==================== OPERATION STATE MACHINE (WP I) ====================
+  // ==================== OPERATION STATE MACHINE (WP H4, J) ====================
   operationState = signal<FinanceOperationState>('Idle');
-  activeTab = signal<SettlementPanelTab>('employees');
+  activeTab = signal<SettlementPanelTab>('drawer');
 
-  // ==================== EMPLOYEES TAB ====================
-  employeesLoading = signal(false);
-  employeesError = signal<string | null>(null);
-  employees = signal<EmployeeBalance[]>([]);
-  employeesTotals = signal<FinancialTotals | null>(null);
-  employeesPage = signal(1);
-  employeesPageSize = signal(25);
-  employeesTotalItems = signal<number | null>(null);
-  employeesTotalPages = computed(() =>
-    Math.max(1, Math.ceil((this.employeesTotalItems() ?? 0) / this.employeesPageSize())),
-  );
-  // ==================== UNSETTLED PAYMENTS TAB ====================
-  unsettledLoading = signal(false);
-  unsettledError = signal<string | null>(null);
-  unsettledRows = signal<FinancePaymentLine[]>([]);
-  unsettledTotals = signal<FinancialTotals | null>(null);
-  unsettledPage = signal(1);
-  unsettledPageSize = signal(25);
-  unsettledTotalItems = signal<number | null>(null);
-  unsettledTotalPages = computed(() =>
-    Math.max(1, Math.ceil((this.unsettledTotalItems() ?? 0) / this.unsettledPageSize())),
-  );
-
-  // Filters (default to ALL outstanding dates per WP G)
-  filterEmployeeUserId = signal<string>('');
-  filterCategory = signal<PaymentCategory | ''>('');
-  filterFrom = signal<string>('');
-  filterTo = signal<string>('');
-  undatedExcludedWarning = signal(false);
-  private readonly discoveredEmployeeNames = signal<Map<string, string>>(new Map());
-
-  // ==================== CROSS-PAGE SELECTION (WP H) ====================
-  selectedEmployeeId = signal<string | null>(null);
-  selectedEmployeeGateId = signal<string | null>(null);
-  selectedKeysMap = signal<Map<string, FinancePaymentKey>>(new Map());
-  selectedCount = computed(() => this.selectedKeysMap().size);
-  selectedKeysList = computed(() => Array.from(this.selectedKeysMap().values()));
-  hasSelection = computed(() => this.selectedCount() > 0);
-
-  // ==================== PREVIEW & CONFIRMATION (WP H) ====================
+  // ==================== WHOLE-DRAWER PREVIEW (WP H) ====================
   previewLoading = signal(false);
   previewError = signal<string | null>(null);
-  previewResult = signal<ParkingSettlementPreview | null>(null);
-  showPreviewModal = signal(false);
+  previewResult = signal<GateSettlementPreview | null>(null);
+  snapshotRefreshNotice = signal<string | null>(null);
   physicalHandoverConfirmed = signal(false);
   submittingSettlement = signal(false);
   confirmationError = signal<string | null>(null);
-  private activeConfirmationRequestId: string | null = null;
-  private previewRequestSeq = 0;
 
-  // ==================== RECOVERY & RECEIPT (WP I) ====================
-  pendingRecovery = signal<PendingSettlementRecoveryRecord | null>(null);
+  // ==================== DRAWER PAYMENT DETAILS (WP F, G1) ====================
+  detailsLoading = signal(false);
+  detailsError = signal<string | null>(null);
+  drawerBalance = signal<GateOutstandingBalance | null>(null);
+  filterEmployeeUserId = signal<string>('');
+  detailsPage = signal(1);
+  detailsTotalPages = computed(() => {
+    const tx = this.drawerBalance()?.transactions;
+    if (!tx) return 1;
+    return Math.max(1, Math.ceil(tx.totalItems / Math.max(1, tx.pageSize)));
+  });
+
+  // ==================== RECOVERY & UNIFIED RECEIPT (WP I, J) ====================
+  pendingRecovery = signal<PendingGateSettlementRecovery | null>(null);
   checkingPendingRequest = signal(false);
   recoveryInfoMessage = signal<string | null>(null);
-  confirmedReceipt = signal<ParkingSettlementReceipt | null>(null);
+  confirmedReceipt = signal<GateSettlementReceipt | null>(null);
   showReceiptModal = signal(false);
   receiptPrintState = signal<
     'idle' | 'printing' | 'printed' | 'failed' | 'unknown' | 'missing_printer'
   >('idle');
   receiptPrintMessage = signal<string | null>(null);
 
-  // ==================== HISTORY TAB (WP I) ====================
+  // ==================== HISTORY TAB (WP I3 — Unified + Legacy Component Access) ====================
+  historyMode = signal<'unified' | 'legacyReceipts'>('unified');
   historyLoading = signal(false);
   historyError = signal<string | null>(null);
-  historyRows = signal<ParkingSettlementReceipt[]>([]);
+  historyRows = signal<GateSettlementReceipt[]>([]);
   historyTotalAmount = signal<number | null>(null);
   historyTransactionCount = signal<number | null>(null);
   historyPage = signal(1);
@@ -193,68 +158,41 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   );
   historyFrom = signal<string>('');
   historyTo = signal<string>('');
-  historyEmployeeUserId = signal<string>('');
-  historyMode = signal<'batches' | 'explorerReceipts' | 'explorerLines'>('batches');
-  explorerLoading = signal(false);
-  explorerError = signal<string | null>(null);
-  explorerReceiptRows = signal<SettlementExplorerReceiptRow[]>([]);
-  explorerLineRows = signal<SettlementExplorerLineRow[]>([]);
-  explorerTotalAmount = signal<number | null>(null);
-  explorerTotalItems = signal<number | null>(null);
-  explorerPage = signal(1);
-  explorerTotalPages = computed(() =>
-    Math.max(1, Math.ceil((this.explorerTotalItems() ?? 0) / this.historyPageSize())),
+
+  legacyLoading = signal(false);
+  legacyError = signal<string | null>(null);
+  legacyReceipts = signal<SettlementExplorerReceiptRow[]>([]);
+  legacyPage = signal(1);
+  legacyTotalItems = signal<number | null>(null);
+  legacyTotalPages = computed(() =>
+    Math.max(1, Math.ceil((this.legacyTotalItems() ?? 0) / this.historyPageSize())),
   );
-  detailReceipt = signal<ParkingSettlementReceipt | null>(null);
+
+  detailReceipt = signal<GateSettlementReceipt | null>(null);
+  legacyDetailReceipt = signal<ParkingSettlementReceipt | null>(null);
   detailLoading = signal(false);
 
-  // ==================== GATE QUICK MODE UI STATE (Presentation Only) ====================
+  // ==================== QUICK MODE UI STATE ====================
   quickShowItems = signal(false);
-  quickShowFilters = signal(false);
-  quickShowTechRefs = signal(false);
   quickCopiedKey = signal<string | null>(null);
-  private quickAutoSelectPending = false;
   private quickCopyTimer: ReturnType<typeof setTimeout> | null = null;
 
-  inspectableEmployees = computed(() =>
-    this.employees().filter((e) => this.canInspectEmployeeForParking(e)),
-  );
-  activeQuickEmployee = computed(() => {
-    const activeId = (this.filterEmployeeUserId() || this.selectedEmployeeId() || '')
-      .trim()
-      .toLowerCase();
-    if (!activeId) return null;
-    return (
-      this.inspectableEmployees().find(
-        (e) => (e.employeeUserId ?? '').trim().toLowerCase() === activeId,
-      ) ?? null
-    );
-  });
   isQuickReceiptView = computed(
     () => this.gateQuickMode && this.showReceiptModal() && !!this.confirmedReceipt(),
   );
-  quickSelectedPreviewStale = computed(
-    () =>
-      this.gateQuickMode &&
-      this.hasSelection() &&
-      !this.previewLoading() &&
-      !this.previewResult() &&
-      !this.pendingRecovery(),
-  );
 
   private activeContextVersion = 0;
-  private confirmationSub?: Subscription;
-  private statusSub?: Subscription;
-  private employeesSub?: Subscription;
-  private unsettledSub?: Subscription;
   private previewSub?: Subscription;
+  private detailsSub?: Subscription;
+  private confirmationSub?: Subscription;
+  private recoverySub?: Subscription;
   private historySub?: Subscription;
-  private explorerSub?: Subscription;
+  private legacySub?: Subscription;
   private detailSub?: Subscription;
   private printSub?: Subscription;
   private autoPrintedSettlementIds = new Set<string>();
 
-  // ==================== COMPUTED HELPERS ====================
+  // ==================== AUTHORIZATION & BLOCKING COMPUTEDS (WP G3, H5) ====================
 
   effectiveSupervisorUserId(): string {
     if (this.supervisorToken) {
@@ -270,16 +208,12 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     return String(this.auth.getGateId() ?? '').trim();
   }
 
-  get canSubmitParkingSettlement(): boolean {
+  get canSubmitWholeDrawerSettlement(): boolean {
     if (!this.canSettleParking) return false;
     if (this.supervisorToken) {
       return !!this.effectiveSupervisorUserId() && !!this.effectiveGateId();
     }
-    return (
-      this.auth.isSupervisor &&
-      this.auth.hasPermission('CollectTickets') &&
-      !!this.effectiveGateId()
-    );
+    return this.auth.canAccessUnifiedGateSettlement && !!this.effectiveGateId();
   }
 
   get isSelectionFrozen(): boolean {
@@ -291,50 +225,54 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     );
   }
 
-  private matchesSelection(
-    record: ParkingSettlementPreview | ParkingSettlementReceipt,
-    employeeId: string | null,
-    items: FinancePaymentKey[],
-  ): boolean {
-    const keys = new Set(
-      items.map((item) => makePaymentItemKey(item.category, item.sourceRecordId)),
-    );
+  get hasSanctionsInDrawer(): boolean {
+    const p = this.previewResult();
+    const b = this.drawerBalance();
     return (
-      !!employeeId &&
-      Array.isArray(record.items) &&
-      record.employeeUserId?.toLowerCase() === employeeId.toLowerCase() &&
-      record.gateId?.toLowerCase() === this.effectiveGateId().toLowerCase() &&
-      items.length > 0 &&
-      items.length <= MAX_PARKING_SETTLEMENT_ITEMS &&
-      record.transactionCount === items.length &&
-      record.items.length === items.length &&
-      record.items.every((item) =>
-        keys.delete(makePaymentItemKey(item.category, item.sourceRecordId)),
-      ) &&
-      isPositiveMoney(record.totalAmount) &&
-      sumMoneyAmounts(record.items.map((item) => item.amount)) === record.totalAmount
+      (p?.sanctionAmount ?? 0) > 0 ||
+      (p?.sanctionCount ?? 0) > 0 ||
+      (b?.sanctionAmount ?? 0) > 0 ||
+      (b?.sanctionCount ?? 0) > 0 ||
+      Number(this.gateType) === GateType.Exit
     );
+  }
+
+  get previewScopeMismatch(): boolean {
+    const p = this.previewResult();
+    const gid = this.effectiveGateId();
+    if (!p || !gid) return false;
+    return p.gateId.trim().toLowerCase() !== gid.toLowerCase();
+  }
+
+  get isDrawerEmpty(): boolean {
+    const p = this.previewResult();
+    if (!p) return false;
+    return (
+      p.transactionCount === 0 ||
+      p.totalPaymentCount === 0 ||
+      !isPositiveMoney(p.totalOutstandingAmount)
+    );
+  }
+
+  get isDrawerBlockedByReview(): boolean {
+    const p = this.previewResult();
+    if (!p) return false;
+    return p.reviewCount > 0 || p.reviewAmount > 0;
   }
 
   get canConfirmPreview(): boolean {
     const preview = this.previewResult();
-    return (
-      !!preview &&
-      preview.eligible &&
-      !preview.unavailable.length &&
-      !preview.alreadySettled.length &&
-      this.matchesSelection(preview, this.selectedEmployeeId(), this.selectedKeysList()) &&
-      preview.items.every(
-        (item) =>
-          !item.ambiguous &&
-          !item.settled &&
-          item.gateId === preview.gateId &&
-          item.employeeUserId === preview.employeeUserId,
-      ) &&
-      this.physicalHandoverConfirmed() &&
-      !this.submittingSettlement() &&
-      !this.pendingRecovery()
-    );
+    if (!this.canSubmitWholeDrawerSettlement) return false;
+    if (!preview) return false;
+    if (!preview.canSettle) return false;
+    if (this.isDrawerBlockedByReview) return false;
+    if (this.isDrawerEmpty) return false;
+    if (this.previewScopeMismatch) return false;
+    if (!preview.snapshotToken?.trim()) return false;
+    if (!this.physicalHandoverConfirmed()) return false;
+    if (this.submittingSettlement()) return false;
+    if (this.pendingRecovery()) return false;
+    return true;
   }
 
   get activeScopeOptions(): FinanceRequestOptions {
@@ -365,7 +303,7 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   ngOnDestroy(): void {
     this.activeContextVersion++;
     this.confirmationSub?.unsubscribe();
-    this.statusSub?.unsubscribe();
+    this.recoverySub?.unsubscribe();
     this.printSub?.unsubscribe();
     this.supervisorToken = null;
     this.cancelInFlightReads();
@@ -380,552 +318,219 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
   private onScopeChanged(): void {
     this.activeContextVersion += 1;
     this.cancelInFlightReads();
-    this.employees.set([]);
-    this.employeesTotals.set(null);
-    this.employeesTotalItems.set(null);
-    this.unsettledRows.set([]);
-    this.unsettledTotals.set(null);
-    this.unsettledTotalItems.set(null);
-    this.historyRows.set([]);
-    this.historyTotalAmount.set(null);
-    this.historyTotalItems.set(null);
-    this.clearSelectionAndPreview();
+    this.previewResult.set(null);
+    this.previewError.set(null);
+    this.snapshotRefreshNotice.set(null);
+    this.drawerBalance.set(null);
+    this.detailsError.set(null);
+    this.filterEmployeeUserId.set('');
+    this.detailsPage.set(1);
+    this.physicalHandoverConfirmed.set(false);
+    this.confirmationError.set(null);
     this.confirmedReceipt.set(null);
     this.showReceiptModal.set(false);
     this.detailReceipt.set(null);
-    this.resetReceiptPrintState();
+    this.legacyDetailReceipt.set(null);
+    this.historyRows.set([]);
+    this.legacyReceipts.set([]);
     this.recoveryInfoMessage.set(null);
-    this.quickAutoSelectPending = false;
     this.quickShowItems.set(false);
-    this.quickShowFilters.set(false);
-    this.quickShowTechRefs.set(false);
-    this.filterEmployeeUserId.set('');
-    this.undatedExcludedWarning.set(false);
-    this.discoveredEmployeeNames.set(new Map());
-    if (this.gateQuickMode) {
-      this.unsettledPageSize.set(this.maxSelectionItems);
-      this.stepChanged.emit('review');
+    this.resetReceiptPrintState();
+    this.stepChanged.emit('review');
+
+    this.restorePendingRecovery();
+    this.loadPreview();
+    this.loadDrawerBalance();
+    if (!this.gateQuickMode) {
+      this.loadHistory();
     }
-    this.restorePendingSettlementForCurrentScope();
-    this.loadEmployees();
   }
 
   private cancelInFlightReads(): void {
-    this.employeesSub?.unsubscribe();
-    this.unsettledSub?.unsubscribe();
     this.previewSub?.unsubscribe();
+    this.detailsSub?.unsubscribe();
     this.historySub?.unsubscribe();
-    this.explorerSub?.unsubscribe();
+    this.legacySub?.unsubscribe();
     this.detailSub?.unsubscribe();
+    this.previewLoading.set(false);
+    this.detailsLoading.set(false);
+    this.historyLoading.set(false);
+    this.legacyLoading.set(false);
+    this.detailLoading.set(false);
   }
 
-  private restorePendingSettlementForCurrentScope(): void {
-    const actorId = this.effectiveSupervisorUserId();
-    const gateId = this.effectiveGateId();
-    if (!actorId || !gateId) {
+  private restorePendingRecovery(): void {
+    const scope = this.currentActorScope();
+    if (!scope) {
       this.pendingRecovery.set(null);
       this.operationState.set('Idle');
       return;
     }
 
-    const pendingList = this.recoverySvc.getPendingSettlementsForScope({ actorId, gateId });
-    const latest = pendingList[pendingList.length - 1] ?? null;
-    this.pendingRecovery.set(latest);
-
+    const latest = this.recoverySvc.getLatestPendingGateSettlement(scope);
     if (latest) {
+      this.pendingRecovery.set(latest);
       this.operationState.set('OutcomeUnknown');
-      // Freeze the original selection visually for transparency
-      this.selectedEmployeeId.set(latest.employeeUserId);
-      this.selectedEmployeeGateId.set(latest.gateId);
-      const frozenMap = new Map<string, FinancePaymentKey>();
-      for (const item of latest.items) {
-        frozenMap.set(makePaymentItemKey(item.category, item.sourceRecordId), item);
-      }
-      this.selectedKeysMap.set(frozenMap);
     } else {
-      this.operationState.set('Idle');
+      this.pendingRecovery.set(null);
+      this.operationState.set('Reviewing');
     }
   }
 
-  // ==================== TAB NAVIGATION ====================
+  private currentActorScope(): { actorId: string; gateId: string } | null {
+    const actorId = this.effectiveSupervisorUserId();
+    const gateId = this.effectiveGateId();
+    if (!actorId || !gateId) return null;
+    return { actorId, gateId };
+  }
+
+  // ==================== TAB & REFRESH CONTROLS ====================
 
   switchTab(tab: SettlementPanelTab): void {
-    if (tab === 'history' && !this.canSubmitParkingSettlement) return;
     this.activeTab.set(tab);
-    if (tab === 'employees') {
-      this.loadEmployees();
-    } else if (tab === 'unsettled') {
-      this.loadUnsettled();
+    if (tab === 'drawer') {
+      this.loadPreview();
+      this.loadDrawerBalance();
     } else if (tab === 'history') {
-      this.loadHistory();
-    }
-  }
-
-  // ==================== EMPLOYEES TAB ====================
-
-  loadEmployees(): void {
-    const range = validateFinanceDateRange(
-      this.filterFrom(),
-      this.filterTo(),
-      MAX_FINANCE_EXPLORER_SPAN_DAYS,
-    );
-    if (!range.valid) {
-      this.toast.warn(
-        range.reason === 'rangeTooWide' ? this.t('dateRangeMaxSpan') : this.t('invalidDateRange'),
-      );
-      return;
-    }
-
-    this.employeesSub?.unsubscribe();
-    const ctxVer = this.activeContextVersion;
-    this.employeesLoading.set(true);
-    this.employeesError.set(null);
-
-    this.employeesSub = this.financeSvc
-      .getEmployeeBalances(
-        {
-          employeeUserId: this.filterEmployeeUserId().trim() || undefined,
-          gateId: this.effectiveGateId() || undefined,
-          category: this.filterCategory() || undefined,
-          from: this.filterFrom().trim() || undefined,
-          to: this.filterTo().trim() || undefined,
-          pageNumber: this.employeesPage(),
-          pageSize: this.employeesPageSize(),
-        },
-        this.activeScopeOptions,
-      )
-      .pipe(
-        finalize(() => {
-          if (ctxVer === this.activeContextVersion) {
-            this.employeesLoading.set(false);
-          }
-        }),
-      )
-      .subscribe({
-        next: (page) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.employees.set(page.data);
-          this.employeesTotals.set(page.totals);
-          this.employeesTotalItems.set(page.pagination.totalItems);
-          this.undatedExcludedWarning.set(
-            Array.isArray(page.metadata?.warnings) &&
-              page.metadata.warnings.includes('UndatedPaymentsExcluded'),
-          );
-          const nextNames = new Map(this.discoveredEmployeeNames());
-          let namesUpdated = false;
-          for (const emp of page.data) {
-            if (emp.employeeUserId && emp.cashierName?.trim()) {
-              const key = emp.employeeUserId.trim().toLowerCase();
-              const val = emp.cashierName.trim();
-              if (nextNames.get(key) !== val) {
-                nextNames.set(key, val);
-                namesUpdated = true;
-              }
-            }
-          }
-          if (namesUpdated) this.discoveredEmployeeNames.set(nextNames);
-          if (this.gateQuickMode) {
-            this.syncQuickModeEmployeeSelection(page.data);
-          }
-        },
-        error: (err) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.employees.set([]);
-          this.employeesTotals.set(null);
-          this.employeesTotalItems.set(null);
-          this.employeesError.set(this.extractReadableError(err));
-          this.checkReauthNeeded(err);
-        },
-      });
-  }
-
-  inspectEmployee(row: EmployeeBalance): void {
-    if (this.isSelectionFrozen) return;
-    if (!row.employeeUserId || !row.gateId) return;
-
-    this.filterEmployeeUserId.set(row.employeeUserId);
-    this.unsettledPage.set(1);
-
-    if (
-      this.selectedEmployeeId() &&
-      this.selectedEmployeeId()!.toLowerCase() !== row.employeeUserId.toLowerCase()
-    ) {
-      this.clearSelectionAndPreview();
-    }
-
-    this.selectedEmployeeId.set(row.employeeUserId);
-    this.selectedEmployeeGateId.set(row.gateId);
-    this.activeTab.set('unsettled');
-    this.operationState.set('Reviewing');
-    this.loadUnsettled();
-  }
-
-  canInspectEmployeeForParking(row: EmployeeBalance): boolean {
-    if (!row.employeeUserId || !row.gateId) return false;
-    return row.baseCount > 0 || row.sanctionCount > 0;
-  }
-
-  onEmployeesPageChange(nextPage: number): void {
-    if (nextPage < 1 || nextPage > this.employeesTotalPages()) return;
-    this.employeesPage.set(nextPage);
-    this.loadEmployees();
-  }
-
-  // ==================== UNSETTLED PAYMENTS TAB ====================
-
-  loadUnsettled(): void {
-    const range = validateFinanceDateRange(
-      this.filterFrom(),
-      this.filterTo(),
-      MAX_FINANCE_EXPLORER_SPAN_DAYS,
-    );
-    if (!range.valid) {
-      this.toast.warn(
-        range.reason === 'rangeTooWide' ? this.t('dateRangeMaxSpan') : this.t('invalidDateRange'),
-      );
-      return;
-    }
-
-    this.unsettledSub?.unsubscribe();
-    const ctxVer = this.activeContextVersion;
-    this.unsettledLoading.set(true);
-    this.unsettledError.set(null);
-
-    this.unsettledSub = this.financeSvc
-      .getUnsettledPayments(
-        {
-          employeeUserId: this.filterEmployeeUserId().trim() || undefined,
-          gateId: this.effectiveGateId() || undefined,
-          category: this.filterCategory() || undefined,
-          from: this.filterFrom().trim() || undefined,
-          to: this.filterTo().trim() || undefined,
-          pageNumber: this.unsettledPage(),
-          pageSize: this.unsettledPageSize(),
-        },
-        this.activeScopeOptions,
-      )
-      .pipe(
-        finalize(() => {
-          if (ctxVer === this.activeContextVersion) {
-            this.unsettledLoading.set(false);
-          }
-        }),
-      )
-      .subscribe({
-        next: (page) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.unsettledRows.set(page.data);
-          this.unsettledTotals.set(page.totals);
-          this.unsettledTotalItems.set(page.pagination.totalItems);
-          this.undatedExcludedWarning.set(
-            Array.isArray(page.metadata?.warnings) &&
-              page.metadata.warnings.includes('UndatedPaymentsExcluded'),
-          );
-          if (this.gateQuickMode && this.quickAutoSelectPending) {
-            this.quickAutoSelectPending = false;
-            if (!this.isSelectionFrozen && !this.pendingRecovery() && page.data.length > 0) {
-              this.selectEligibleOnCurrentPage();
-              if (this.selectedCount() > 0 && !this.confirmationError()) {
-                this.requestPreview();
-              }
-            }
-          }
-        },
-        error: (err) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.unsettledRows.set([]);
-          this.unsettledTotals.set(null);
-          this.unsettledTotalItems.set(null);
-          this.unsettledError.set(this.extractReadableError(err));
-          this.checkReauthNeeded(err);
-        },
-      });
-  }
-
-  applyUnsettledFilters(): void {
-    this.employeesPage.set(1);
-    this.unsettledPage.set(1);
-    if (this.activeTab() === 'employees') {
-      this.loadEmployees();
-    } else {
-      this.loadUnsettled();
-    }
-  }
-
-  clearUnsettledFilters(): void {
-    this.filterEmployeeUserId.set('');
-    this.filterCategory.set('');
-    this.filterFrom.set('');
-    this.filterTo.set('');
-    this.employeesPage.set(1);
-    this.unsettledPage.set(1);
-    if (this.activeTab() === 'employees') {
-      this.loadEmployees();
-    } else {
-      this.loadUnsettled();
-    }
-  }
-
-  onUnsettledPageChange(nextPage: number): void {
-    if (nextPage < 1 || nextPage > this.unsettledTotalPages()) return;
-    this.unsettledPage.set(nextPage);
-    this.loadUnsettled();
-  }
-
-  onPageSizeChange(size: number): void {
-    const clamped = Math.min(100, Math.max(1, Number(size) || 25));
-    this.employeesPageSize.set(clamped);
-    this.unsettledPageSize.set(clamped);
-    this.historyPageSize.set(clamped);
-    this.employeesPage.set(1);
-    this.unsettledPage.set(1);
-    this.historyPage.set(1);
-    if (this.activeTab() === 'employees') this.loadEmployees();
-    else if (this.activeTab() === 'unsettled') this.loadUnsettled();
-    else this.loadHistory();
-  }
-
-  // ==================== CROSS-PAGE SELECTION (WP H) ====================
-
-  isRowSelectable(row: FinancePaymentLine): boolean {
-    if (!this.canSubmitParkingSettlement || this.isSelectionFrozen) return false;
-    const activeGate = this.effectiveGateId() || this.selectedEmployeeGateId();
-    return isPaymentSelectableForParkingSettlement(
-      row,
-      this.selectedCount() > 0 ? this.selectedEmployeeId() : null,
-      activeGate || null,
-    );
-  }
-
-  isRowSelected(row: FinancePaymentLine): boolean {
-    const key = makePaymentItemKey(row.category, row.sourceRecordId);
-    return this.selectedKeysMap().has(key);
-  }
-
-  toggleRowSelection(row: FinancePaymentLine): void {
-    if (this.isSelectionFrozen || !this.canSubmitParkingSettlement) return;
-    if (row.category === 'Membership') return;
-
-    const mapKey = makePaymentItemKey(row.category, row.sourceRecordId);
-    const next = new Map(this.selectedKeysMap());
-
-    if (next.has(mapKey)) {
-      next.delete(mapKey);
-      this.selectedKeysMap.set(next);
-      if (next.size === 0) {
-        this.selectedEmployeeId.set(null);
-        this.selectedEmployeeGateId.set(null);
-        this.operationState.set('Idle');
+      if (this.historyMode() === 'unified') {
+        this.loadHistory();
       } else {
-        this.operationState.set('Reviewing');
+        this.loadLegacyReceipts();
       }
-      this.invalidatePreview();
-      return;
-    }
-
-    if (!this.isRowSelectable(row)) {
-      if (
-        this.selectedCount() > 0 &&
-        row.employeeUserId &&
-        this.selectedEmployeeId() &&
-        row.employeeUserId.toLowerCase() !== this.selectedEmployeeId()!.toLowerCase()
-      ) {
-        this.toast.warn(this.t('singleEmployeeGateHint'));
-      }
-      return;
-    }
-
-    if (next.size >= this.maxSelectionItems) {
-      this.toast.warn(this.t('maxSelectionWarning'));
-      return;
-    }
-
-    if (next.size === 0) {
-      this.selectedEmployeeId.set(row.employeeUserId);
-      this.selectedEmployeeGateId.set(row.gateId);
-    }
-
-    next.set(mapKey, {
-      category: row.category,
-      sourceRecordId: row.sourceRecordId,
-    });
-    this.selectedKeysMap.set(next);
-    this.operationState.set('Reviewing');
-    this.invalidatePreview();
-  }
-
-  selectEligibleOnCurrentPage(): void {
-    if (this.isSelectionFrozen || !this.canSubmitParkingSettlement) return;
-    const rows = this.unsettledRows();
-    const next = new Map(this.selectedKeysMap());
-    let targetEmployee = this.selectedEmployeeId();
-    let targetGate = this.selectedEmployeeGateId() || this.effectiveGateId();
-
-    for (const row of rows) {
-      if (next.size >= this.maxSelectionItems) {
-        this.toast.warn(this.t('maxSelectionWarning'));
-        break;
-      }
-      if (!isPaymentSelectableForParkingSettlement(row, targetEmployee, targetGate || null)) {
-        continue;
-      }
-      if (!targetEmployee) {
-        targetEmployee = row.employeeUserId;
-        targetGate = row.gateId ?? targetGate;
-      }
-      const key = makePaymentItemKey(row.category, row.sourceRecordId);
-      if (!next.has(key) && (row.category === 'Base' || row.category === 'Sanction')) {
-        next.set(key, { category: row.category, sourceRecordId: row.sourceRecordId });
-      }
-    }
-
-    if (next.size > 0) {
-      this.selectedEmployeeId.set(targetEmployee);
-      this.selectedEmployeeGateId.set(targetGate || null);
-      this.selectedKeysMap.set(next);
-      this.operationState.set('Reviewing');
-      this.invalidatePreview();
     }
   }
 
-  clearSelectionAndPreview(): void {
+  refreshAll(): void {
     if (this.isSelectionFrozen) return;
-    this.selectedKeysMap.set(new Map());
-    this.selectedEmployeeId.set(null);
-    this.selectedEmployeeGateId.set(null);
-    this.invalidatePreview();
-    this.operationState.set('Idle');
+    this.snapshotRefreshNotice.set(null);
+    this.loadPreview();
+    this.loadDrawerBalance();
+    if (this.activeTab() === 'history') {
+      if (this.historyMode() === 'unified') {
+        this.loadHistory();
+      } else {
+        this.loadLegacyReceipts();
+      }
+    }
   }
 
-  private invalidatePreview(): void {
-    this.previewRequestSeq += 1;
-    this.previewSub?.unsubscribe();
-    this.previewLoading.set(false);
-    this.previewResult.set(null);
-    this.previewError.set(null);
-    this.showPreviewModal.set(false);
-    this.physicalHandoverConfirmed.set(false);
-    this.confirmationError.set(null);
-    this.activeConfirmationRequestId = null;
-  }
+  // ==================== PREVIEW & DRAWER DETAILS (WP F, H) ====================
 
-  // ==================== PREVIEW SETTLEMENT (WP H) ====================
-
-  requestPreview(): void {
-    if (this.isSelectionFrozen || !this.canSubmitParkingSettlement) return;
-
-    const employeeUserId = this.selectedEmployeeId()?.trim();
-    const items = this.selectedKeysList();
-    if (!employeeUserId || items.length === 0) return;
-
-    if (items.length > this.maxSelectionItems) {
-      this.toast.warn(this.t('maxSelectionWarning'));
-      return;
-    }
-
-    // Never allow Membership in parking settlement payload
-    if (items.some((i) => i.category !== 'Base' && i.category !== 'Sanction')) {
-      this.toast.error(this.t('membershipSeparateNote'));
-      return;
-    }
+  loadPreview(): void {
+    const gid = this.effectiveGateId();
+    if (!gid) return;
 
     this.previewSub?.unsubscribe();
-    const reqSeq = ++this.previewRequestSeq;
-    const ctxVer = this.activeContextVersion;
-
     this.previewLoading.set(true);
     this.previewError.set(null);
-    this.previewResult.set(null);
     this.physicalHandoverConfirmed.set(false);
-    this.confirmationError.set(null);
-    this.activeConfirmationRequestId = null;
-    this.operationState.set('Previewing');
-    this.showPreviewModal.set(true);
+    if (!this.pendingRecovery()) {
+      this.operationState.set('Previewing');
+    }
 
+    const ver = this.activeContextVersion;
     this.previewSub = this.financeSvc
-      .previewSettlement({ employeeUserId, items }, this.activeScopeOptions)
+      .previewGateSettlement(this.activeScopeOptions)
       .pipe(
         finalize(() => {
-          if (reqSeq === this.previewRequestSeq && ctxVer === this.activeContextVersion) {
+          if (ver === this.activeContextVersion) {
             this.previewLoading.set(false);
           }
         }),
       )
       .subscribe({
         next: (preview) => {
-          // Discard outdated preview responses!
-          if (reqSeq !== this.previewRequestSeq || ctxVer !== this.activeContextVersion) {
-            return;
-          }
+          if (ver !== this.activeContextVersion) return;
           this.previewResult.set(preview);
-          this.operationState.set(
-            preview.eligible ? 'AwaitingConfirmation' : 'DefinitivelyRejected',
-          );
+          if (!this.pendingRecovery()) {
+            this.operationState.set(
+              preview.canSettle && preview.reviewCount === 0 && preview.transactionCount > 0
+                ? 'AwaitingConfirmation'
+                : 'Reviewing',
+            );
+          }
         },
         error: (err) => {
-          if (reqSeq !== this.previewRequestSeq || ctxVer !== this.activeContextVersion) {
-            return;
+          if (ver !== this.activeContextVersion) return;
+          if (this.handleAuthScopeError(err)) return;
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          const msg = this.resolveLocalizedError(err, codes, this.t('loadError'));
+          this.previewError.set(msg);
+          this.previewResult.set(null);
+          if (!this.pendingRecovery()) {
+            this.operationState.set('Reviewing');
           }
-          this.previewError.set(this.extractReadableError(err));
-          this.operationState.set('DefinitivelyRejected');
-          this.checkReauthNeeded(err);
         },
       });
   }
 
-  closePreviewModal(): void {
-    if (this.submittingSettlement()) return;
-    this.showPreviewModal.set(false);
-    this.physicalHandoverConfirmed.set(false);
-    this.confirmationError.set(null);
-    if (!this.pendingRecovery()) {
-      this.operationState.set(this.hasSelection() ? 'Reviewing' : 'Idle');
-    }
+  loadDrawerBalance(): void {
+    const gid = this.effectiveGateId();
+    if (!gid) return;
+
+    this.detailsSub?.unsubscribe();
+    this.detailsLoading.set(true);
+    this.detailsError.set(null);
+
+    const ver = this.activeContextVersion;
+    const empFilter = this.filterEmployeeUserId().trim() || undefined;
+    this.detailsSub = this.financeSvc
+      .getGateOutstandingBalance(gid, this.detailsPage(), empFilter, this.activeScopeOptions)
+      .pipe(
+        finalize(() => {
+          if (ver === this.activeContextVersion) {
+            this.detailsLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (balance) => {
+          if (ver !== this.activeContextVersion) return;
+          this.drawerBalance.set(balance);
+        },
+        error: (err) => {
+          if (ver !== this.activeContextVersion) return;
+          if (this.handleAuthScopeError(err)) return;
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          this.detailsError.set(this.resolveLocalizedError(err, codes, this.t('loadError')));
+          this.drawerBalance.set(null);
+        },
+      });
   }
 
-  // ==================== CONFIRM SETTLEMENT (WP H & I) ====================
+  onEmployeeDetailFilterChange(employeeId: string): void {
+    this.filterEmployeeUserId.set(employeeId || '');
+    this.detailsPage.set(1);
+    this.loadDrawerBalance();
+  }
 
-  confirmSettlement(): void {
+  changeDetailsPage(nextPage: number): void {
+    if (nextPage < 1 || nextPage > this.detailsTotalPages()) return;
+    this.detailsPage.set(nextPage);
+    this.loadDrawerBalance();
+  }
+
+  // ==================== WHOLE-DRAWER CONFIRMATION & RECOVERY (WP H3, J, K) ====================
+
+  confirmWholeDrawerSettlement(): void {
+    if (!this.canConfirmPreview) return;
     const preview = this.previewResult();
-    if (!this.canConfirmPreview || !preview) return;
+    const scope = this.currentActorScope();
+    if (!preview || !scope) return;
 
-    const supervisorUserId = this.effectiveSupervisorUserId();
-    const gateId = this.effectiveGateId();
-    const items = this.selectedKeysList();
-
-    if (!supervisorUserId || !gateId || !items.length) {
-      this.confirmationError.set(this.t('unauthorizedError'));
-      return;
-    }
-
-    // Generate requestId ONCE per confirmation attempt and persist BEFORE HTTP dispatch
-    const requestId = this.activeConfirmationRequestId ?? generateRequestId();
-    this.activeConfirmationRequestId = requestId;
-
-    const payload: ParkingSettlementConfirmation = {
+    const requestId = generateRequestId();
+    const payload: ConfirmGateSettlementRequest = {
       requestId,
-      employeeUserId: preview.employeeUserId,
-      items,
-      expectedTotalAmount: Number(preview.totalAmount.toFixed(2)),
+      expectedTotalAmount: Number(preview.totalOutstandingAmount.toFixed(2)),
+      snapshotToken: preview.snapshotToken,
     };
 
-    this.dispatchSettlementConfirmation(payload, supervisorUserId, gateId);
-  }
-
-  private dispatchSettlementConfirmation(
-    payload: ParkingSettlementConfirmation,
-    supervisorUserId: string,
-    gateId: string,
-  ): void {
-    if (!this.canSubmitParkingSettlement || this.submittingSettlement()) return;
-
-    const persisted = this.recoverySvc.savePendingSettlement({
+    const persisted = this.recoverySvc.savePendingGateSettlement({
       requestId: payload.requestId,
-      employeeUserId: payload.employeeUserId,
-      gateId,
-      supervisorUserId,
-      items: payload.items,
+      supervisorUserId: scope.actorId,
+      gateId: scope.gateId,
       expectedTotalAmount: payload.expectedTotalAmount,
+      snapshotToken: payload.snapshotToken,
       status: 'Submitting',
     });
 
@@ -935,282 +540,344 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
       return;
     }
 
-    const ctxVer = this.activeContextVersion;
-    this.submittingSettlement.set(true);
-    this.submittingChange.emit(true);
-    this.confirmationError.set(null);
-    this.recoveryInfoMessage.set(null);
-    this.operationState.set('Submitting');
-
-    this.confirmationSub = this.financeSvc
-      .confirmSettlement(payload, this.activeScopeOptions)
-      .pipe(
-        finalize(() => {
-          this.submittingSettlement.set(false);
-          this.submittingChange.emit(false);
-        }),
-      )
-      .subscribe({
-        next: (receipt) => this.acceptReceipt(receipt, payload, supervisorUserId, gateId, ctxVer),
-        error: (err) => {
-          this.handleSettlementConfirmationError(err, payload, supervisorUserId, gateId, ctxVer);
-        },
-      });
+    const saved = this.recoverySvc.getLatestPendingGateSettlement(scope);
+    this.pendingRecovery.set(saved);
+    this.dispatchGateSettlement(payload, false);
   }
 
-  private acceptReceipt(
-    receipt: ParkingSettlementReceipt,
-    request: ParkingSettlementConfirmation,
-    supervisorUserId: string,
-    gateId: string,
-    ctxVer: number,
-  ): void {
-    if (ctxVer !== this.activeContextVersion) return;
-    if (
-      !receipt?.settlementId ||
-      !receipt.supervisorUserId ||
-      receipt.requestId !== request.requestId ||
-      receipt.supervisorUserId.toLowerCase() !== supervisorUserId.toLowerCase() ||
-      receipt.totalAmount !== request.expectedTotalAmount ||
-      !this.matchesSelection(receipt, request.employeeUserId, request.items)
-    ) {
-      this.handleSettlementConfirmationError(
-        { status: 200 },
-        request,
-        supervisorUserId,
-        gateId,
-        ctxVer,
-      );
-      return;
-    }
-    this.recoverySvc.clearPendingSettlement(
-      { actorId: supervisorUserId, gateId },
-      request.requestId,
-    );
-    this.pendingRecovery.set(null);
-    this.activeConfirmationRequestId = null;
-    this.showPreviewModal.set(false);
-    this.physicalHandoverConfirmed.set(false);
-    this.previewResult.set(null);
-    this.selectedKeysMap.set(new Map());
-    this.selectedEmployeeId.set(null);
-    this.selectedEmployeeGateId.set(null);
-    this.confirmedReceipt.set(receipt);
-    this.showReceiptModal.set(true);
-    this.operationState.set('Confirmed');
-    if (this.gateQuickMode) {
-      this.stepChanged.emit('receipt');
-    }
+  replayPendingSettlement(): void {
+    const pending = this.pendingRecovery();
+    if (!pending || this.submittingSettlement()) return;
+    if (pending.status === 'RequestConflict') return;
 
-    this.toast.success(this.t('receiptTitle'));
-    this.receiptConfirmed.emit(receipt);
-    this.autoPrintConfirmedReceipt(receipt);
+    const payload: ConfirmGateSettlementRequest = {
+      requestId: pending.requestId,
+      expectedTotalAmount: pending.expectedTotalAmount,
+      snapshotToken: pending.snapshotToken,
+    };
 
-    // Refresh authoritative balances and history
-    this.loadEmployees();
-    if (!this.gateQuickMode) {
-      this.loadUnsettled();
-      if (this.canSubmitParkingSettlement) {
-        this.loadHistory();
-      }
-    }
+    this.dispatchGateSettlement(payload, true);
   }
-
-  private handleSettlementConfirmationError(
-    err: any,
-    payload: ParkingSettlementConfirmation,
-    supervisorUserId: string,
-    gateId: string,
-    ctxVer: number,
-  ): void {
-    const status = Number(err?.status ?? 0);
-    const codes = this.errorExtractor.extractErrorCodes(err);
-    const primaryCode = codes[0] ?? null;
-
-    // 1. Finance.RequestConflict -> STOP, investigate original request, NEVER auto-submit new UUID
-    if (codes.includes('Finance.RequestConflict')) {
-      const msg = this.errorExtractor.extractErrorMessage(err, this.t('requestConflictDesc'));
-      this.recoverySvc.savePendingSettlement({
-        requestId: payload.requestId,
-        employeeUserId: payload.employeeUserId,
-        gateId,
-        supervisorUserId,
-        items: payload.items,
-        expectedTotalAmount: payload.expectedTotalAmount,
-        status: 'RequestConflict',
-        lastErrorCode: 'Finance.RequestConflict',
-        lastErrorMessage: msg,
-      });
-      if (ctxVer === this.activeContextVersion) {
-        this.pendingRecovery.set(
-          this.recoverySvc
-            .getPendingSettlementsForScope({ actorId: supervisorUserId, gateId })
-            .find((r) => r.requestId === payload.requestId) ?? null,
-        );
-        this.showPreviewModal.set(false);
-        this.operationState.set('OutcomeUnknown');
-        this.confirmationError.set(msg);
-        this.toast.error(this.t('requestConflictTitle'));
-      }
-      return;
-    }
-
-    // 2. Uncertain HTTP / 429 / 5xx / timeout / 401 / 403 -> OutcomeUnknown, freeze original request
-    if (isUncertainFinanceHttpOutcome(err) || status === 401 || status === 403) {
-      const msg = this.errorExtractor.extractErrorMessage(err, this.t('outcomeUnknownDesc'));
-      this.recoverySvc.savePendingSettlement({
-        requestId: payload.requestId,
-        employeeUserId: payload.employeeUserId,
-        gateId,
-        supervisorUserId,
-        items: payload.items,
-        expectedTotalAmount: payload.expectedTotalAmount,
-        status: 'OutcomeUnknown',
-        lastErrorCode: primaryCode,
-        lastErrorMessage: msg,
-      });
-      if (ctxVer === this.activeContextVersion) {
-        this.pendingRecovery.set(
-          this.recoverySvc
-            .getPendingSettlementsForScope({ actorId: supervisorUserId, gateId })
-            .find((r) => r.requestId === payload.requestId) ?? null,
-        );
-        this.showPreviewModal.set(false);
-        this.operationState.set('OutcomeUnknown');
-        this.confirmationError.set(msg);
-        this.toast.warn(this.t('outcomeUnknownTitle'));
-        this.checkReauthNeeded(err);
-      }
-      return;
-    }
-
-    // 3. Definitive atomic 4xx rejection (Unavailable / AlreadySettled / TotalChanged / SelectionChanged / 422 / 400)
-    // Batch failed as a whole — NEVER show partial success; clear pending record, invalidate preview, refresh balances
-    this.recoverySvc.clearPendingSettlement(
-      { actorId: supervisorUserId, gateId },
-      payload.requestId,
-    );
-    if (ctxVer !== this.activeContextVersion) return;
-
-    this.pendingRecovery.set(null);
-    this.activeConfirmationRequestId = null;
-    this.physicalHandoverConfirmed.set(false);
-    this.operationState.set('DefinitivelyRejected');
-
-    const msg = this.errorExtractor.extractErrorMessage(err, this.t('batchRejectedAtomicNote'));
-    this.confirmationError.set(msg);
-    this.toast.error(msg);
-
-    if (
-      codes.includes('Finance.Unavailable') ||
-      codes.includes('Finance.AlreadySettled') ||
-      codes.includes('Finance.TotalChanged') ||
-      codes.includes('Finance.SelectionChanged')
-    ) {
-      this.previewResult.set(null);
-      this.loadEmployees();
-      this.loadUnsettled();
-    }
-  }
-
-  // ==================== SETTLEMENT RECOVERY ACTIONS (WP I) ====================
 
   checkPendingSettlementByRequestId(): void {
     const pending = this.pendingRecovery();
-    if (!pending || this.checkingPendingRequest() || this.submittingSettlement()) return;
+    const scope = this.currentActorScope();
+    if (!pending || !scope || this.checkingPendingRequest() || this.submittingSettlement()) return;
 
-    const supervisorUserId = this.effectiveSupervisorUserId();
-    const gateId = this.effectiveGateId();
-    if (
-      !supervisorUserId ||
-      !gateId ||
-      supervisorUserId.toLowerCase() !== pending.supervisorUserId.toLowerCase() ||
-      gateId.toLowerCase() !== pending.gateId.toLowerCase()
-    ) {
-      this.reauthRequired.emit();
-      return;
-    }
-
-    const ctxVer = this.activeContextVersion;
+    this.recoverySub?.unsubscribe();
     this.checkingPendingRequest.set(true);
     this.recoveryInfoMessage.set(null);
 
-    this.statusSub = this.financeSvc
-      .getSettlementByRequestId(pending.requestId, this.activeScopeOptions)
+    const ver = this.activeContextVersion;
+    this.recoverySub = this.financeSvc
+      .getGateSettlementByRequestId(pending.requestId, this.activeScopeOptions)
       .pipe(
         finalize(() => {
-          if (ctxVer === this.activeContextVersion) {
+          if (ver === this.activeContextVersion) {
             this.checkingPendingRequest.set(false);
           }
         }),
       )
       .subscribe({
-        next: (receipt) => this.acceptReceipt(receipt, pending, supervisorUserId, gateId, ctxVer),
-        error: (err) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          const status = Number(err?.status ?? 0);
-          if (status === 404) {
-            // A 404 is NOT proof of failure; keep frozen and guide supervisor to exact replay
-            this.recoveryInfoMessage.set(this.t('byRequestNotFoundHint'));
-            this.toast.warn(this.t('byRequestNotFoundHint'));
+        next: (receipt) => {
+          if (ver !== this.activeContextVersion) return;
+          if (!this.isMatchingUnifiedReceipt(receipt, pending.requestId, pending.gateId)) {
+            this.recoveryInfoMessage.set(this.t('outcomeUnknownDesc'));
             return;
           }
-          const msg = this.extractReadableError(err);
-          this.recoveryInfoMessage.set(msg);
-          this.toast.error(msg);
-          this.checkReauthNeeded(err);
+          this.completeSettlementWithReceipt(receipt, true);
+        },
+        error: (err) => {
+          if (ver !== this.activeContextVersion) return;
+          if (this.handleAuthScopeError(err)) return;
+          const status = Number(err?.status ?? 0);
+          if (status === 404) {
+            // 404 does NOT prove failure; keep recovery active and allow identical replay
+            this.recoveryInfoMessage.set(this.t('byRequestNotFoundHint'));
+            return;
+          }
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          this.recoveryInfoMessage.set(
+            this.resolveLocalizedError(err, codes, this.t('outcomeUnknownDesc')),
+          );
         },
       });
   }
 
-  replayPendingSettlement(): void {
+  dismissConflictAfterInvestigation(): void {
     const pending = this.pendingRecovery();
-    if (!pending || this.submittingSettlement() || pending.status === 'RequestConflict') return;
+    const scope = this.currentActorScope();
+    if (!pending || pending.status !== 'RequestConflict' || !scope) return;
+    this.recoverySvc.clearPendingGateSettlement(scope, pending.requestId);
+    this.pendingRecovery.set(null);
+    this.recoveryInfoMessage.set(null);
+    this.operationState.set('Reviewing');
+    this.loadPreview();
+    this.loadDrawerBalance();
+  }
 
-    const supervisorUserId = this.effectiveSupervisorUserId();
-    const gateId = this.effectiveGateId();
-    if (
-      !supervisorUserId ||
-      !gateId ||
-      supervisorUserId.toLowerCase() !== pending.supervisorUserId.toLowerCase() ||
-      gateId.toLowerCase() !== pending.gateId.toLowerCase()
-    ) {
-      this.toast.error(this.t('unauthorizedError'));
+  private dispatchGateSettlement(
+    payload: ConfirmGateSettlementRequest,
+    isReplay: boolean,
+  ): void {
+    const scope = this.currentActorScope();
+    if (!scope) return;
+
+    this.confirmationSub?.unsubscribe();
+    this.submittingSettlement.set(true);
+    this.submittingChange.emit(true);
+    this.operationState.set('Submitting');
+    this.confirmationError.set(null);
+    this.recoveryInfoMessage.set(null);
+    this.snapshotRefreshNotice.set(null);
+
+    const ver = this.activeContextVersion;
+    this.confirmationSub = this.financeSvc
+      .confirmGateSettlement(payload, this.activeScopeOptions)
+      .pipe(
+        finalize(() => {
+          if (ver === this.activeContextVersion) {
+            this.submittingSettlement.set(false);
+            this.submittingChange.emit(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (receipt) => {
+          if (ver !== this.activeContextVersion) return;
+          if (
+            !this.isMatchingUnifiedReceipt(receipt, payload.requestId, scope.gateId) ||
+            !moneyEquals(receipt.totalAmount, payload.expectedTotalAmount)
+          ) {
+            this.markPendingOutcomeUnknown(
+              payload,
+              null,
+              this.t('outcomeUnknownDesc'),
+            );
+            return;
+          }
+          this.completeSettlementWithReceipt(receipt, isReplay);
+        },
+        error: (err) => {
+          if (ver !== this.activeContextVersion) return;
+          this.handleSettlementConfirmationError(err, payload);
+        },
+      });
+  }
+
+  private handleSettlementConfirmationError(
+    err: any,
+    payload: ConfirmGateSettlementRequest,
+  ): void {
+    const scope = this.currentActorScope();
+    const status = Number(err?.status ?? 0);
+    const codes = this.errorExtractor.extractErrorCodes(err);
+    const localized = this.resolveLocalizedError(err, codes, this.t('outcomeUnknownDesc'));
+
+    // 401/403 or Finance.Forbidden -> preserve recovery, ask for Supervisor re-authentication
+    if (status === 401 || status === 403 || codes.includes('Finance.Forbidden')) {
+      this.markPendingOutcomeUnknown(payload, codes[0] ?? 'Finance.Forbidden', localized);
       this.reauthRequired.emit();
       return;
     }
 
-    // Exact replay ONLY with original requestId, original employeeUserId, original items, original expectedTotalAmount
-    const replayPayload: ParkingSettlementConfirmation = {
-      requestId: pending.requestId,
-      employeeUserId: pending.employeeUserId,
-      items: pending.items.map((i) => ({ category: i.category, sourceRecordId: i.sourceRecordId })),
-      expectedTotalAmount: pending.expectedTotalAmount,
-    };
+    // RequestConflict -> freeze and investigate original request (no automatic replay)
+    if (codes.includes('Finance.RequestConflict')) {
+      if (scope) {
+        this.recoverySvc.savePendingGateSettlement({
+          requestId: payload.requestId,
+          supervisorUserId: scope.actorId,
+          gateId: scope.gateId,
+          expectedTotalAmount: payload.expectedTotalAmount,
+          snapshotToken: payload.snapshotToken,
+          status: 'RequestConflict',
+          lastErrorCode: 'Finance.RequestConflict',
+          lastErrorMessage: localized,
+        });
+        this.pendingRecovery.set(this.recoverySvc.getLatestPendingGateSettlement(scope));
+      }
+      this.operationState.set('OutcomeUnknown');
+      this.confirmationError.set(localized);
+      this.toast.warn(localized);
+      return;
+    }
 
-    this.dispatchSettlementConfirmation(replayPayload, supervisorUserId, pending.gateId);
-  }
+    // Uncertain transport, 5xx, timeout, concurrency conflict, or SettlementFailed -> preserve recovery
+    if (
+      isUncertainFinanceHttpOutcome(err) ||
+      codes.includes('Finance.SettlementConcurrencyConflict') ||
+      codes.includes('Finance.SettlementFailed')
+    ) {
+      this.markPendingOutcomeUnknown(payload, codes[0] ?? null, localized);
+      this.toast.warn(localized);
+      return;
+    }
 
-  dismissConflictAfterInvestigation(): void {
-    const pending = this.pendingRecovery();
-    if (!pending || pending.status !== 'RequestConflict' || this.submittingSettlement()) return;
-
-    this.recoverySvc.clearPendingSettlement(
-      { actorId: this.effectiveSupervisorUserId(), gateId: this.effectiveGateId() },
-      pending.requestId,
-    );
+    // Definitive 4xx rejection -> clear pending recovery and reload authoritative preview
+    if (scope) {
+      this.recoverySvc.clearPendingGateSettlement(scope, payload.requestId);
+    }
     this.pendingRecovery.set(null);
-    this.clearSelectionAndPreview();
-    this.loadEmployees();
-    this.loadUnsettled();
+    this.physicalHandoverConfirmed.set(false);
+    this.operationState.set('DefinitivelyRejected');
+    this.confirmationError.set(localized);
+
+    const isSnapshotDrift =
+      codes.includes('Finance.DrawerSnapshotChanged') ||
+      codes.includes('Finance.DrawerAmountChanged') ||
+      codes.includes('Finance.TotalChanged') ||
+      codes.includes('Finance.SelectionChanged');
+
+    if (isSnapshotDrift) {
+      this.snapshotRefreshNotice.set(this.t('snapshotChangedNotice'));
+    }
+
+    this.toast.error(localized);
+    // Always load fresh authoritative preview & balance after rejection — NEVER silently confirm!
+    this.loadPreview();
+    this.loadDrawerBalance();
   }
+
+  private markPendingOutcomeUnknown(
+    payload: ConfirmGateSettlementRequest,
+    code: string | null,
+    message: string,
+  ): void {
+    const scope = this.currentActorScope();
+    if (scope) {
+      this.recoverySvc.savePendingGateSettlement({
+        requestId: payload.requestId,
+        supervisorUserId: scope.actorId,
+        gateId: scope.gateId,
+        expectedTotalAmount: payload.expectedTotalAmount,
+        snapshotToken: payload.snapshotToken,
+        status: 'OutcomeUnknown',
+        lastErrorCode: code,
+        lastErrorMessage: message,
+      });
+      this.pendingRecovery.set(this.recoverySvc.getLatestPendingGateSettlement(scope));
+    }
+    this.operationState.set('OutcomeUnknown');
+    this.confirmationError.set(message);
+  }
+
+  private isMatchingUnifiedReceipt(
+    receipt: GateSettlementReceipt | null | undefined,
+    expectedRequestId: string,
+    expectedGateId: string,
+  ): boolean {
+    if (!receipt || !receipt.gateSettlementId?.trim()) return false;
+    if (receipt.requestId?.trim().toLowerCase() !== expectedRequestId.trim().toLowerCase()) {
+      return false;
+    }
+    if (receipt.gateId?.trim().toLowerCase() !== expectedGateId.trim().toLowerCase()) {
+      return false;
+    }
+    return isPositiveMoney(receipt.totalAmount);
+  }
+
+  private completeSettlementWithReceipt(
+    receipt: GateSettlementReceipt,
+    isRecovery: boolean,
+  ): void {
+    const scope = this.currentActorScope();
+    if (scope) {
+      this.recoverySvc.clearPendingGateSettlement(scope, receipt.requestId);
+    }
+    this.pendingRecovery.set(null);
+    this.physicalHandoverConfirmed.set(false);
+    this.confirmationError.set(null);
+    this.recoveryInfoMessage.set(null);
+    this.snapshotRefreshNotice.set(null);
+    this.operationState.set('Confirmed');
+    this.confirmedReceipt.set(receipt);
+    this.showReceiptModal.set(true);
+    this.resetReceiptPrintState();
+    this.stepChanged.emit('receipt');
+
+    if (!isRecovery) {
+      this.toast.success(this.t('unifiedReceiptTitle'));
+    }
+
+    this.dashboardHub.notifyGateBalanceChanged();
+    this.receiptConfirmed.emit(receipt);
+
+    // Refresh drawer state & history so post-settlement balance reflects authoritative server state
+    this.loadPreview();
+    this.loadDrawerBalance();
+    if (!this.gateQuickMode) {
+      this.loadHistory();
+    }
+
+    if (
+      this.autoPrintReceipt &&
+      this.printReceiptEnabled &&
+      this.receiptPrinterName?.trim() &&
+      receipt.gateSettlementId &&
+      !this.autoPrintedSettlementIds.has(receipt.gateSettlementId)
+    ) {
+      this.autoPrintedSettlementIds.add(receipt.gateSettlementId);
+      this.printSettlementReceipt(receipt);
+    }
+  }
+
+  // ==================== RECEIPT MODAL & THERMAL PRINTING ====================
 
   closeReceiptModal(): void {
     this.showReceiptModal.set(false);
-    this.resetReceiptPrintState();
+    this.stepChanged.emit('review');
+    if (this.gateQuickMode) {
+      this.closeRequested.emit();
+    }
   }
 
-  // ==================== THERMAL RECEIPT PRINTING ====================
+  printSettlementReceipt(receipt: GateSettlementReceipt | null): void {
+    if (!receipt || this.receiptPrintState() === 'printing') return;
+    if (!this.printReceiptEnabled || !this.receiptPrinterName?.trim()) {
+      this.receiptPrintState.set('missing_printer');
+      this.receiptPrintMessage.set(this.t('receiptPrinterMissing'));
+      return;
+    }
+
+    const job = this.ticketPrint.buildGateSettlementReceiptJob({
+      receipt,
+      receiptPrinterName: this.receiptPrinterName,
+      printReceiptEnabled: this.printReceiptEnabled,
+      gateNumber: this.gateNumber ?? this.resolveGateName(receipt.gateId),
+      gateTypeLabel: this.gateTypeLabel(),
+      supervisorName: receipt.supervisorName || this.supervisorName,
+    });
+
+    if (!job) {
+      this.receiptPrintState.set('missing_printer');
+      this.receiptPrintMessage.set(this.t('receiptPrinterMissing'));
+      return;
+    }
+
+    this.printSub?.unsubscribe();
+    this.receiptPrintState.set('printing');
+    this.receiptPrintMessage.set(null);
+
+    this.printSub = this.ticketPrint.printHtmlJobsDetailed([job]).subscribe({
+      next: (results) => {
+        const first = results?.[0];
+        if (first?.success) {
+          this.receiptPrintState.set('printed');
+          this.receiptPrintMessage.set(this.t('receiptPrintSent'));
+        } else if (first?.outcome === 'unknown') {
+          this.receiptPrintState.set('unknown');
+          this.receiptPrintMessage.set(this.t('receiptPrintUnknown'));
+        } else {
+          this.receiptPrintState.set('failed');
+          this.receiptPrintMessage.set(this.t('receiptPrintFailed'));
+        }
+      },
+      error: () => {
+        this.receiptPrintState.set('failed');
+        this.receiptPrintMessage.set(this.t('receiptPrintFailed'));
+      },
+    });
+  }
 
   private resetReceiptPrintState(): void {
     this.printSub?.unsubscribe();
@@ -1218,573 +885,307 @@ export class ParkingSettlementPanelComponent implements OnInit, OnChanges, OnDes
     this.receiptPrintMessage.set(null);
   }
 
-  private autoPrintConfirmedReceipt(receipt: ParkingSettlementReceipt): void {
-    if (!this.autoPrintReceipt) return;
-    const key = String(receipt.settlementId ?? '')
-      .trim()
-      .toLowerCase();
-    if (key && this.autoPrintedSettlementIds.has(key)) return;
-    if (key) {
-      this.autoPrintedSettlementIds.add(key);
-    }
-    this.printSettlementReceipt(receipt);
-  }
+  // ==================== HISTORY TAB (WP I3) ====================
 
-  printSettlementReceipt(receipt: ParkingSettlementReceipt | null): void {
-    if (!receipt || this.receiptPrintState() === 'printing') return;
-
-    const job = this.ticketPrint.buildParkingSettlementReceiptJob({
-      receipt,
-      receiptPrinterName: this.receiptPrinterName,
-      printReceiptEnabled: this.printReceiptEnabled,
-      gateNumber: this.gateNumber,
-      gateTypeLabel: this.resolvedGateTypeLabel(),
-      employeeName: this.employeeDisplayName(receipt.employeeUserId),
-      supervisorName: this.employeeDisplayName(receipt.supervisorUserId, 'supervisor'),
-    });
-
-    if (!job) {
-      const msg = this.t('receiptPrinterMissing');
-      this.receiptPrintState.set('missing_printer');
-      this.receiptPrintMessage.set(msg);
-      this.toast.warn(msg);
-      return;
-    }
-
-    this.printSub?.unsubscribe();
-    const ctxVer = this.activeContextVersion;
-    this.receiptPrintState.set('printing');
-    this.receiptPrintMessage.set(this.t('printingReceipt'));
-
-    this.printSub = this.ticketPrint.printHtmlJobsDetailed([job]).subscribe({
-      next: (results) => {
-        if (ctxVer !== this.activeContextVersion) return;
-        const result = results[0];
-        if (result?.success) {
-          const msg = this.t('receiptPrintSent');
-          this.receiptPrintState.set('printed');
-          this.receiptPrintMessage.set(msg);
-          this.toast.success(msg);
-          return;
-        }
-        if (result?.outcome === 'unknown' || result?.outcomeUncertain) {
-          const msg = this.t('receiptPrintUnknown');
-          this.receiptPrintState.set('unknown');
-          this.receiptPrintMessage.set(msg);
-          this.toast.warn(msg);
-          return;
-        }
-        const msg = this.t('receiptPrintFailed');
-        this.receiptPrintState.set('failed');
-        this.receiptPrintMessage.set(msg);
-        this.toast.error(msg);
-      },
-      error: () => {
-        if (ctxVer !== this.activeContextVersion) return;
-        const msg = this.t('receiptPrintFailed');
-        this.receiptPrintState.set('failed');
-        this.receiptPrintMessage.set(msg);
-        this.toast.error(msg);
-      },
-    });
-  }
-
-  private resolvedGateTypeLabel(): string | null {
-    const raw = this.gateType;
-    if (raw === null || raw === undefined || raw === '') return null;
-    const numeric = Number(raw);
-    if (
-      numeric === GateType.Entrance ||
-      String(raw).toLowerCase() === 'entrance' ||
-      String(raw).toLowerCase() === 'enter'
-    ) {
-      return this.t('gateTypeEntry');
-    }
-    if (numeric === GateType.Exit || String(raw).toLowerCase() === 'exit') {
-      return this.t('gateTypeExit');
-    }
-    return String(raw);
-  }
-
-  // ==================== GATE QUICK MODE UX HELPERS ====================
-
-  private syncQuickModeEmployeeSelection(rows: EmployeeBalance[]): void {
-    if (this.isSelectionFrozen || this.pendingRecovery() || this.isQuickReceiptView()) {
-      return;
-    }
-
-    const inspectable = rows.filter((e) => this.canInspectEmployeeForParking(e));
-    if (inspectable.length === 0) {
-      this.filterEmployeeUserId.set('');
-      this.unsettledRows.set([]);
-      this.unsettledTotals.set(null);
-      this.unsettledTotalItems.set(0);
-      this.clearSelectionAndPreview();
-      return;
-    }
-
-    const currentId = (this.filterEmployeeUserId() || '').trim().toLowerCase();
-    const stillExists = currentId
-      ? inspectable.find((e) => (e.employeeUserId ?? '').trim().toLowerCase() === currentId)
-      : undefined;
-
-    if (stillExists && this.activeTab() === 'unsettled') {
-      return;
-    }
-
-    const preferredId = (this.preferredEmployeeUserId ?? '').trim().toLowerCase();
-    const preferred = preferredId
-      ? inspectable.find((e) => (e.employeeUserId ?? '').trim().toLowerCase() === preferredId)
-      : undefined;
-
-    this.selectQuickEmployee(preferred ?? inspectable[0], true);
-  }
-
-  selectQuickEmployee(row: EmployeeBalance, autoPreview = true): void {
-    if (this.isSelectionFrozen) return;
-    if (!row.employeeUserId || !row.gateId) return;
-
-    this.clearSelectionAndPreview();
-    this.quickAutoSelectPending = autoPreview;
-    this.inspectEmployee(row);
-  }
-
-  applyQuickFilters(): void {
-    if (this.isSelectionFrozen) return;
-    this.clearSelectionAndPreview();
-    this.unsettledPage.set(1);
-    this.quickAutoSelectPending = true;
-    this.loadUnsettled();
-  }
-
-  clearQuickFilters(): void {
-    if (this.isSelectionFrozen) return;
-    this.filterCategory.set('');
-    this.filterFrom.set('');
-    this.filterTo.set('');
-    this.clearSelectionAndPreview();
-    this.unsettledPage.set(1);
-    this.quickAutoSelectPending = true;
-    this.loadUnsettled();
-  }
-
-  refreshQuickMode(): void {
-    if (this.isSelectionFrozen) return;
-    this.confirmationError.set(null);
-    const active = this.activeQuickEmployee();
-    if (active) {
-      this.selectQuickEmployee(active, true);
-    } else {
-      this.loadEmployees();
-    }
-  }
-
-  continueQuickSettlement(): void {
-    this.closeReceiptModal();
-    this.quickShowTechRefs.set(false);
-    this.quickShowItems.set(false);
-    this.stepChanged.emit('review');
-    const remaining = this.inspectableEmployees();
-    if (remaining.length > 0) {
-      this.selectQuickEmployee(remaining[0], true);
-    } else {
-      this.loadEmployees();
-    }
-  }
-
-  requestClosePanel(): void {
-    this.closeReceiptModal();
-    this.closeRequested.emit();
-  }
-
-  isPreferredEmployee(userId: string | null | undefined): boolean {
-    const pref = (this.preferredEmployeeUserId ?? '').trim().toLowerCase();
-    const target = (userId ?? '').trim().toLowerCase();
-    return !!pref && !!target && pref === target;
-  }
-
-  employeeDisplayName(
-    userId: string | null | undefined,
-    roleHint: 'employee' | 'supervisor' = 'employee',
-  ): string {
-    if (!userId) return this.t('unknownAttribution');
-    const normalized = userId.trim().toLowerCase();
-    const lookup =
-      this.userDirectory.get(normalized) ?? this.discoveredEmployeeNames().get(normalized);
-    if (lookup) return lookup;
-    if (
-      roleHint === 'supervisor' &&
-      this.supervisorName?.trim() &&
-      normalized === this.effectiveSupervisorUserId().trim().toLowerCase()
-    ) {
-      return this.supervisorName.trim();
-    }
-    const prefix =
-      roleHint === 'supervisor' ? this.t('supervisor') : this.t('quickEmployeeCodePrefix');
-    return `${prefix} ${this.shortReference(userId)}`;
-  }
-
-  copyReferenceText(value: string | null | undefined, key: string): void {
-    const text = String(value ?? '').trim();
-    if (!text) return;
-    try {
-      navigator.clipboard?.writeText(text);
-      this.quickCopiedKey.set(key);
-      if (this.quickCopyTimer) clearTimeout(this.quickCopyTimer);
-      this.quickCopyTimer = setTimeout(() => this.quickCopiedKey.set(null), 1800);
-    } catch {
-      // Clipboard unavailable in restricted context
-    }
-  }
-
-  // ==================== SETTLEMENT HISTORY TAB (WP I) ====================
-
-  loadHistory(): void {
-    if (!this.canSubmitParkingSettlement) return;
-    const range = validateFinanceDateRange(this.historyFrom(), this.historyTo());
-    if (!range.valid) {
-      this.toast.warn(this.t('invalidDateRange'));
-      return;
-    }
-
-    this.historySub?.unsubscribe();
-    const ctxVer = this.activeContextVersion;
-    this.historyLoading.set(true);
-    this.historyError.set(null);
-
-    this.historySub = this.financeSvc
-      .getSettlements(
-        {
-          employeeUserId: this.historyEmployeeUserId().trim() || undefined,
-          from: this.historyFrom().trim() || undefined,
-          to: this.historyTo().trim() || undefined,
-          pageNumber: this.historyPage(),
-          pageSize: this.historyPageSize(),
-        },
-        this.activeScopeOptions,
-      )
-      .pipe(
-        finalize(() => {
-          if (ctxVer === this.activeContextVersion) {
-            this.historyLoading.set(false);
-          }
-        }),
-      )
-      .subscribe({
-        next: (res) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.historyRows.set(res.data);
-          this.historyTotalAmount.set(res.totalAmount);
-          this.historyTransactionCount.set(res.transactionCount);
-          this.historyTotalItems.set(res.totalItems);
-        },
-        error: (err) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.historyRows.set([]);
-          this.historyTotalAmount.set(null);
-          this.historyTransactionCount.set(null);
-          this.historyTotalItems.set(null);
-          this.historyError.set(this.extractReadableError(err));
-          this.checkReauthNeeded(err);
-        },
-      });
-  }
-
-  openHistoryDetails(settlementId: string): void {
-    if (!settlementId || !this.canSubmitParkingSettlement) return;
-    this.detailSub?.unsubscribe();
-    this.resetReceiptPrintState();
-    const ctxVer = this.activeContextVersion;
-    this.detailLoading.set(true);
-    this.detailReceipt.set(null);
-
-    this.detailSub = this.financeSvc
-      .getSettlementById(settlementId, this.activeScopeOptions)
-      .pipe(
-        finalize(() => {
-          if (ctxVer === this.activeContextVersion) {
-            this.detailLoading.set(false);
-          }
-        }),
-      )
-      .subscribe({
-        next: (receipt) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.detailReceipt.set(receipt);
-        },
-        error: (err) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.toast.error(this.extractReadableError(err));
-        },
-      });
-  }
-
-  closeHistoryDetails(): void {
-    this.detailReceipt.set(null);
-    this.resetReceiptPrintState();
-  }
-
-  onHistoryPageChange(nextPage: number): void {
-    if (nextPage < 1 || nextPage > this.historyTotalPages()) return;
-    this.historyPage.set(nextPage);
-    this.loadHistory();
-  }
-
-  switchHistoryMode(mode: 'batches' | 'explorerReceipts' | 'explorerLines'): void {
+  switchHistoryMode(mode: 'unified' | 'legacyReceipts'): void {
     this.historyMode.set(mode);
-    if (mode === 'batches') {
+    if (mode === 'unified') {
       this.loadHistory();
-      return;
+    } else {
+      this.loadLegacyReceipts();
     }
-    this.explorerPage.set(1);
-    this.loadSettlementExplorer();
   }
 
   applyHistoryFilters(): void {
-    if (this.historyMode() === 'batches') {
-      this.historyPage.set(1);
+    const check = validateFinanceDateRange(
+      this.historyFrom(),
+      this.historyTo(),
+      this.historyMode() === 'legacyReceipts' ? MAX_FINANCE_EXPLORER_SPAN_DAYS : undefined,
+    );
+    if (!check.valid) {
+      const msg =
+        check.reason === 'rangeTooWide'
+          ? this.t('dateRangeMaxSpan')
+          : this.t('invalidDateRange');
+      this.historyError.set(msg);
+      this.legacyError.set(msg);
+      return;
+    }
+    this.historyPage.set(1);
+    this.legacyPage.set(1);
+    if (this.historyMode() === 'unified') {
       this.loadHistory();
     } else {
-      this.explorerPage.set(1);
-      this.loadSettlementExplorer();
+      this.loadLegacyReceipts();
     }
   }
 
   clearHistoryFilters(): void {
     this.historyFrom.set('');
     this.historyTo.set('');
-    this.applyHistoryFilters();
+    this.historyPage.set(1);
+    this.legacyPage.set(1);
+    if (this.historyMode() === 'unified') {
+      this.loadHistory();
+    } else {
+      this.loadLegacyReceipts();
+    }
   }
 
-  loadSettlementExplorer(): void {
-    if (!this.canSubmitParkingSettlement) return;
-    const range = validateFinanceDateRange(
-      this.historyFrom(),
-      this.historyTo(),
-      MAX_FINANCE_EXPLORER_SPAN_DAYS,
-    );
-    if (!range.valid) {
-      this.toast.warn(
-        range.reason === 'rangeTooWide' ? this.t('dateRangeMaxSpan') : this.t('invalidDateRange'),
-      );
-      return;
-    }
-    const mode = this.historyMode();
-    if (mode === 'batches') {
-      this.loadHistory();
-      return;
-    }
+  loadHistory(): void {
+    this.historySub?.unsubscribe();
+    this.historyLoading.set(true);
+    this.historyError.set(null);
 
-    const view: SettlementExplorerView = mode === 'explorerLines' ? 'Lines' : 'Receipts';
-    this.explorerSub?.unsubscribe();
-    const ctxVer = this.activeContextVersion;
-    this.explorerLoading.set(true);
-    this.explorerError.set(null);
-
-    this.explorerSub = this.financeSvc
-      .getSettlementExplorer(
+    const ver = this.activeContextVersion;
+    this.historySub = this.financeSvc
+      .getGateSettlements(
         {
-          view,
-          parkingOnly: true,
-          paymentGateId: this.effectiveGateId() || undefined,
-          cashierId: this.historyEmployeeUserId().trim() || undefined,
+          pageNumber: this.historyPage(),
+          pageSize: this.historyPageSize(),
           from: this.historyFrom().trim() || undefined,
           to: this.historyTo().trim() || undefined,
-          pageNumber: this.explorerPage(),
+        },
+        this.activeScopeOptions,
+      )
+      .pipe(
+        finalize(() => {
+          if (ver === this.activeContextVersion) {
+            this.historyLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          if (ver !== this.activeContextVersion) return;
+          this.historyRows.set(res.data);
+          this.historyTotalItems.set(res.totalItems);
+          this.historyTotalAmount.set(res.totalAmount);
+          this.historyTransactionCount.set(res.transactionCount);
+        },
+        error: (err) => {
+          if (ver !== this.activeContextVersion) return;
+          if (this.handleAuthScopeError(err)) return;
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          this.historyError.set(this.resolveLocalizedError(err, codes, this.t('loadError')));
+          this.historyRows.set([]);
+        },
+      });
+  }
+
+  changeHistoryPage(page: number): void {
+    if (page < 1 || page > this.historyTotalPages()) return;
+    this.historyPage.set(page);
+    this.loadHistory();
+  }
+
+  openHistoryDetail(receipt: GateSettlementReceipt): void {
+    if (!receipt?.gateSettlementId) return;
+    this.detailSub?.unsubscribe();
+    this.detailLoading.set(true);
+    this.detailReceipt.set(receipt);
+
+    const ver = this.activeContextVersion;
+    this.detailSub = this.financeSvc
+      .getGateSettlementById(receipt.gateSettlementId, this.activeScopeOptions)
+      .pipe(
+        finalize(() => {
+          if (ver === this.activeContextVersion) {
+            this.detailLoading.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (full) => {
+          if (ver !== this.activeContextVersion) return;
+          this.detailReceipt.set(full);
+        },
+        error: () => {
+          // Keep summary receipt open if detail fetch fails
+        },
+      });
+  }
+
+  closeDetailModal(): void {
+    this.detailSub?.unsubscribe();
+    this.detailReceipt.set(null);
+    this.legacyDetailReceipt.set(null);
+  }
+
+  loadLegacyReceipts(): void {
+    const gid = this.effectiveGateId();
+    this.legacySub?.unsubscribe();
+    this.legacyLoading.set(true);
+    this.legacyError.set(null);
+
+    const ver = this.activeContextVersion;
+    this.legacySub = this.financeSvc
+      .getSettlementExplorer<SettlementExplorerReceiptRow>(
+        {
+          view: 'Receipts',
+          paymentGateId: gid || undefined,
+          from: this.historyFrom().trim() || undefined,
+          to: this.historyTo().trim() || undefined,
+          pageNumber: this.legacyPage(),
           pageSize: this.historyPageSize(),
         },
         this.activeScopeOptions,
       )
       .pipe(
         finalize(() => {
-          if (ctxVer === this.activeContextVersion) {
-            this.explorerLoading.set(false);
+          if (ver === this.activeContextVersion) {
+            this.legacyLoading.set(false);
           }
         }),
       )
       .subscribe({
         next: (page) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          if (view === 'Lines') {
-            this.explorerLineRows.set(page.data as SettlementExplorerLineRow[]);
-            this.explorerReceiptRows.set([]);
-          } else {
-            this.explorerReceiptRows.set(page.data as SettlementExplorerReceiptRow[]);
-            this.explorerLineRows.set([]);
-          }
-          this.explorerTotalAmount.set(page.totalAmount);
-          this.explorerTotalItems.set(page.pagination?.totalItems ?? page.data.length);
+          if (ver !== this.activeContextVersion) return;
+          this.legacyReceipts.set(page.data);
+          this.legacyTotalItems.set(page.pagination.totalItems);
         },
         error: (err) => {
-          if (ctxVer !== this.activeContextVersion) return;
-          this.explorerReceiptRows.set([]);
-          this.explorerLineRows.set([]);
-          this.explorerTotalAmount.set(null);
-          this.explorerTotalItems.set(null);
-          this.explorerError.set(this.extractReadableError(err));
-          this.checkReauthNeeded(err);
+          if (ver !== this.activeContextVersion) return;
+          if (this.handleAuthScopeError(err)) return;
+          const codes = this.errorExtractor.extractErrorCodes(err);
+          this.legacyError.set(this.resolveLocalizedError(err, codes, this.t('loadError')));
+          this.legacyReceipts.set([]);
         },
       });
   }
 
-  onExplorerPageChange(nextPage: number): void {
-    if (nextPage < 1 || nextPage > this.explorerTotalPages()) return;
-    this.explorerPage.set(nextPage);
-    this.loadSettlementExplorer();
+  changeLegacyPage(page: number): void {
+    if (page < 1 || page > this.legacyTotalPages()) return;
+    this.legacyPage.set(page);
+    this.loadLegacyReceipts();
   }
 
-  printHistoryReceipt(settlementId: string): void {
-    if (!settlementId || !this.canSubmitParkingSettlement) return;
-    const cached = this.historyRows().find((r) => r.settlementId === settlementId);
-    if (cached && cached.items?.length) {
-      this.printSettlementReceipt(cached);
+  openLegacyReceiptDetail(row: SettlementExplorerReceiptRow): void {
+    const parentId = row.gateSettlementId?.trim();
+    if (parentId) {
+      this.detailSub?.unsubscribe();
+      this.detailLoading.set(true);
+      const ver = this.activeContextVersion;
+      this.detailSub = this.financeSvc
+        .getGateSettlementById(parentId, this.activeScopeOptions)
+        .pipe(finalize(() => ver === this.activeContextVersion && this.detailLoading.set(false)))
+        .subscribe({
+          next: (full) => ver === this.activeContextVersion && this.detailReceipt.set(full),
+          error: (err) => this.toast.fromProblem(err),
+        });
       return;
     }
-    this.financeSvc.getSettlementById(settlementId, this.activeScopeOptions).subscribe({
-      next: (receipt) => this.printSettlementReceipt(receipt),
-      error: (err) => this.toast.error(this.extractReadableError(err)),
-    });
+
+    const legacyId = row.componentSettlementId?.trim() || row.settlementId?.trim();
+    if (!legacyId) return;
+    this.detailSub?.unsubscribe();
+    this.detailLoading.set(true);
+    const ver = this.activeContextVersion;
+    this.detailSub = this.financeSvc
+      .getSettlementById(legacyId, this.activeScopeOptions)
+      .pipe(finalize(() => ver === this.activeContextVersion && this.detailLoading.set(false)))
+      .subscribe({
+        next: (full) => ver === this.activeContextVersion && this.legacyDetailReceipt.set(full),
+        error: (err) => this.toast.fromProblem(err),
+      });
   }
 
-  paymentMeta(sourceRecordId: string | null | undefined): GatePaymentMetadata | null {
-    const key = String(sourceRecordId ?? '')
-      .trim()
-      .toLowerCase();
-    if (!key) return null;
-    return this.paymentMetaDirectory.get(key) ?? null;
-  }
+  // ==================== ERROR & PRESENTATION HELPERS ====================
 
-  get membershipCollectionRoute(): string {
-    return this.effectiveGateId()
-      ? '/supervisor/gate-membership-collection'
-      : '/supervisor/membership-collection';
-  }
-
-  previewBreakdown(preview: ParkingSettlementPreview | null): {
-    baseCount: number;
-    baseAmount: number;
-    sanctionCount: number;
-    sanctionAmount: number;
-  } {
-    if (!preview?.items?.length) {
-      return { baseCount: 0, baseAmount: 0, sanctionCount: 0, sanctionAmount: 0 };
+  private handleAuthScopeError(err: any): boolean {
+    const status = Number(err?.status ?? 0);
+    const codes = this.errorExtractor.extractErrorCodes(err);
+    if (status === 401 || status === 403 || codes.includes('Finance.Forbidden')) {
+      this.reauthRequired.emit();
+      return true;
     }
-    const baseItems = preview.items.filter((i) => i.category === 'Base');
-    const sanctionItems = preview.items.filter((i) => i.category === 'Sanction');
-    return {
-      baseCount: baseItems.length,
-      baseAmount: sumMoneyAmounts(baseItems.map((i) => i.amount)),
-      sanctionCount: sanctionItems.length,
-      sanctionAmount: sumMoneyAmounts(sanctionItems.map((i) => i.amount)),
-    };
+    return false;
   }
 
-  // ==================== DISPLAY FORMATTERS ====================
-
-  formatMoneyValue(amount: number | null | undefined): string {
-    if (amount === null || amount === undefined) return this.t('unavailableValue');
-    return `${formatMoney(amount)} ${this.t('egp')}`;
+  private resolveLocalizedError(err: any, codes: string[], fallback: string): string {
+    for (const code of codes) {
+      const mapped = this.toast.getReasonMessage(code, '');
+      if (mapped && mapped !== code) return mapped;
+    }
+    return this.errorExtractor.extractErrorMessage(err, fallback);
   }
 
-  formatDate(dateOnly: string | null | undefined): string {
-    return formatBusinessDate(dateOnly);
+  formatAmount(val: number | null | undefined): string {
+    return formatMoney(val);
   }
 
   formatUtc(utcIso: string | null | undefined): string {
     return formatUtcInCairo(utcIso, true);
   }
 
-  employeeLabel(userId: string | null | undefined): string {
-    if (!userId) return this.t('unknownAttribution');
-    const normalized = userId.trim().toLowerCase();
-    const lookup =
-      this.userDirectory.get(normalized) ?? this.discoveredEmployeeNames().get(normalized);
-    return lookup || userId;
+  formatDateOnly(date: string | null | undefined): string {
+    return formatBusinessDate(date);
   }
 
-  gateLabel(gateId: string | null | undefined, category?: PaymentCategory): string {
-    if (!gateId) {
-      return category === 'Membership' ? this.t('officeScope') : this.t('unknownGate');
+  resolveGateName(gateId: string | null | undefined): string {
+    const id = String(gateId ?? '').trim();
+    if (!id) return this.t('unknownGate');
+    const fromDir = this.gateDirectory.get(id.toLowerCase());
+    if (fromDir) return fromDir;
+    if (this.gateNumber != null && id.toLowerCase() === this.effectiveGateId().toLowerCase()) {
+      return this.isRTL() ? `البوابة #${this.gateNumber}` : `Gate #${this.gateNumber}`;
     }
-    const lookup = this.gateDirectory.get(gateId.toLowerCase());
-    return lookup || gateId;
+    return id;
   }
 
-  categoryLabel(category: PaymentCategory): string {
-    if (category === 'Base') return this.t('catBase');
-    if (category === 'Sanction') return this.t('catSanction');
-    return this.t('catMembership');
+  gateTypeLabel(): string {
+    if (Number(this.gateType) === GateType.Entrance) return this.t('gateTypeEntry');
+    if (Number(this.gateType) === GateType.Exit) return this.t('gateTypeExit');
+    return '';
   }
 
-  sourceLabel(source: string | null): string {
-    switch (source) {
-      case 'PendingEntry':
-      case 'PendingEntryPayment':
-        return this.t('srcPendingEntry');
-      case 'Ticket':
-        return this.t('srcTicket');
-      case 'Archive':
-      case 'TicketArchive':
-        return this.t('srcArchive');
-      case 'Sanction':
-      case 'TicketExceedTransaction':
-        return this.t('srcSanction');
-      case 'Membership':
-        return this.t('srcMembership');
-      default:
-        return source ?? this.t('unavailableValue');
+  paymentTypeLabel(p: Pick<GatePayment, 'category' | 'membershipAction'>): string {
+    if (p.category === 'Membership') {
+      if (p.membershipAction === 'Renewal') return this.t('catMembershipRenewal');
+      if (p.membershipAction === 'Creation') return this.t('catNewMembership');
+      return this.t('catMembership');
     }
+    if (p.category === 'Sanction') return this.t('catSanction');
+    return this.t('catBase');
   }
 
-  pricingModeLabel(mode: string | null | undefined): string {
-    if (mode === 'Enter') return this.t('modeEnter');
-    if (mode === 'Exit') return this.t('modeExit');
-    return '—';
-  }
-
-  shortReference(id: string | null | undefined): string {
-    const raw = String(id ?? '').trim();
-    if (!raw) return '—';
-    return raw.length > 13 ? `${raw.slice(0, 8)}…${raw.slice(-4)}` : raw;
-  }
-
-  receiptBreakdown(receipt: ParkingSettlementReceipt | null) {
-    return deriveReceiptBreakdown(receipt);
-  }
-
-  operationStateLabel(): string {
-    switch (this.operationState()) {
-      case 'Idle':
-        return this.t('stateIdle');
-      case 'Reviewing':
-        return this.t('stateReviewing');
-      case 'Previewing':
-        return this.t('statePreviewing');
-      case 'AwaitingConfirmation':
-        return this.t('stateAwaitingConfirmation');
-      case 'Submitting':
-        return this.t('stateSubmitting');
-      case 'Confirmed':
-        return this.t('stateConfirmed');
-      case 'DefinitivelyRejected':
-        return this.t('stateDefinitivelyRejected');
-      case 'OutcomeUnknown':
-        return this.t('stateOutcomeUnknown');
+  paymentReferenceLabel(p: GatePayment): string {
+    if (p.category === 'Membership') {
+      return p.memberName || p.vehicleNumber || p.membershipId || '—';
     }
-  }
-
-  private extractReadableError(err: any): string {
-    const status = Number(err?.status ?? 0);
-    if (status === 401 || status === 403) {
-      return this.t('unauthorizedError');
+    if (p.ticketNumber) {
+      return this.isRTL() ? `تذكرة #${p.ticketNumber}` : `Ticket #${p.ticketNumber}`;
     }
-    return this.errorExtractor.extractErrorMessage(err, this.t('loadError'));
+    return p.vehicleNumber || p.ticketId || '—';
   }
 
-  private checkReauthNeeded(err: any): void {
-    const status = Number(err?.status ?? 0);
-    if (status === 401 || status === 403) {
-      this.reauthRequired.emit();
+  receiptItemReferenceLabel(item: GateSettlementItem): string {
+    const p = item.payment;
+    if (p.category === 'Membership') {
+      return p.memberName || p.vehicleNumber || p.membershipId || '—';
+    }
+    if (p.ticketNumber) {
+      return this.isRTL() ? `تذكرة #${p.ticketNumber}` : `Ticket #${p.ticketNumber}`;
+    }
+    return p.vehicleNumber || p.ticketId || p.sourceRecordId || '—';
+  }
+
+  receiptItemTypeLabel(item: GateSettlementItem): string {
+    return this.paymentTypeLabel({
+      category: item.payment.category,
+      membershipAction: item.membershipAction,
+    });
+  }
+
+  copyRef(key: string, value: string | null | undefined): void {
+    const trimmed = String(value ?? '').trim();
+    if (!trimmed) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(trimmed).then(() => {
+        this.quickCopiedKey.set(key);
+        if (this.quickCopyTimer) clearTimeout(this.quickCopyTimer);
+        this.quickCopyTimer = setTimeout(() => this.quickCopiedKey.set(null), 1800);
+      });
     }
   }
 }

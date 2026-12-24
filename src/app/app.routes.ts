@@ -115,11 +115,22 @@ export const routes: Routes = [
           ),
       },
 
-      // Registration
+      // Registration (Membership Management — Admin & EntranceCashier)
       {
         path: 'registration',
         canActivate: [authGuard],
-        data: { roles: ['Admin'] },
+        data: {
+          mode: 'registration',
+          roles: ['Admin', 'EntranceCashier'],
+          anyPermissions: [
+            'ReadMemberships',
+            'CreateMemberships',
+            'UpdateMemberships',
+            'RenewMemberships',
+            'ReadMembershipHistory',
+          ],
+          sessionScope: 'gate-for-non-admin',
+        },
         loadComponent: () =>
           import('./Feature/Registration-component/registration-component').then(
             (m) => m.RegistrationComponent,
@@ -171,16 +182,8 @@ export const routes: Routes = [
       },
       {
         path: 'supervisor/gate-membership-collection',
-        canActivate: [authGuard],
-        data: {
-          roles: ['Supervisor'],
-          permissions: ['SettleMemberships'],
-          sessionScope: 'gate',
-        },
-        loadComponent: () =>
-          import(
-            './Feature/supervisor-membership-collection/supervisor-membership-collection'
-          ).then((m) => m.SupervisorMembershipCollectionComponent),
+        pathMatch: 'full',
+        redirectTo: '/finance/settlement',
       },
       {
         path: 'supervisor/reports',
@@ -196,13 +199,13 @@ export const routes: Routes = [
           ),
       },
 
-      // Finance V2: Gate-scoped Supervisor Parking Settlement & Collection Center
+      // Finance V2: Unified Gate-scoped Supervisor Whole-Drawer Settlement
       {
         path: 'finance/settlement',
         canActivate: [authGuard],
         data: {
           roles: ['Supervisor'],
-          permissions: ['CollectTickets'],
+          permissions: ['CollectTickets', 'SettleMemberships'],
           sessionScope: 'gate',
         },
         loadComponent: () =>

@@ -31,6 +31,13 @@ export const DASHBOARD_PERMISSIONS = [
   'GetTickets',
   'ReadMembershipHistory',
 ];
+export const MEMBERSHIP_PERMISSIONS = [
+  'ReadMemberships',
+  'CreateMemberships',
+  'UpdateMemberships',
+  'RenewMemberships',
+  'ReadMembershipHistory',
+] as const;
 const TOKEN_KEY = 'auth_token';
 export const SESSION_KEY = 'npark_session_revision';
 const USER_KEY = 'auth_user';
@@ -525,7 +532,10 @@ export class AuthService {
     const hasClaimPermission = (permission: string) =>
       claims.permissions.some((p) => p.toLowerCase() === permission.toLowerCase());
     const canRead = hasClaimPermission('GetTickets');
-    const canSettle = supervisor && hasClaimPermission('CollectTickets');
+    const canSettle =
+      supervisor &&
+      hasClaimPermission('CollectTickets') &&
+      hasClaimPermission('SettleMemberships');
     if (!canRead && !canSettle) return null;
     return {
       userId: claims.userId,
@@ -556,7 +566,16 @@ export class AuthService {
   }
 
   get canAccessGateMembershipSettlement(): boolean {
-    return this.canAccessMembershipSettlement && this.hasGateScope();
+    return false;
+  }
+
+  get canAccessUnifiedGateSettlement(): boolean {
+    return (
+      this.isSupervisor &&
+      this.hasGateScope() &&
+      this.hasPermission('CollectTickets') &&
+      this.hasPermission('SettleMemberships')
+    );
   }
 
   get canAccessGateMonitoring(): boolean {
@@ -564,11 +583,51 @@ export class AuthService {
   }
 
   get canAccessParkingSettlement(): boolean {
-    return this.isSupervisor && this.hasPermission('CollectTickets') && this.hasGateScope();
+    return this.canAccessUnifiedGateSettlement;
   }
 
   get canAccessSupervisorReports(): boolean {
     return this.isSupervisor && this.hasPermission('CollectTickets') && this.hasGateScope();
+  }
+
+  get canReadMemberships(): boolean {
+    return this.hasPermission('ReadMemberships');
+  }
+
+  get canCreateMemberships(): boolean {
+    return this.hasPermission('CreateMemberships');
+  }
+
+  get canUpdateMemberships(): boolean {
+    return this.hasPermission('UpdateMemberships');
+  }
+
+  get canRenewMemberships(): boolean {
+    return this.hasPermission('RenewMemberships');
+  }
+
+  get canReadMembershipHistory(): boolean {
+    return this.hasPermission('ReadMembershipHistory');
+  }
+
+  get hasAnyMembershipPermission(): boolean {
+    return this.hasAnyPermission([...MEMBERSHIP_PERMISSIONS]);
+  }
+
+  hasActiveEntranceGateSession(): boolean {
+    return (
+      this.hasActiveGateSession() && Number(this.getGateData()?.gateType) === GateType.Entrance
+    );
+  }
+
+  get canAccessMembershipManagement(): boolean {
+    if (this.role === 'Admin') {
+      return this.hasAnyMembershipPermission;
+    }
+    if (this.role === 'EntranceCashier') {
+      return this.hasPermission('GenerateTicket') && this.hasAnyMembershipPermission;
+    }
+    return false;
   }
 
   get canViewDashboard(): boolean {

@@ -400,4 +400,115 @@ describe('Finance V2 API Service & Strict Customer Payment Contracts', () => {
       });
     expect(failure).toHaveBeenCalledTimes(2);
   });
+
+  it('supports unified whole-drawer gate settlement preview, confirmation, history, by-id, and by-request endpoints (WP H, I)', () => {
+    sessionStorage.setItem('auth_token', 'cashier-jwt-token');
+    const tempToken = 'temp-supervisor-jwt';
+
+    let preview: any = null;
+    financeSvc.previewGateSettlement({ token: tempToken }).subscribe((p) => (preview = p));
+    const prevReq = httpMock.expectOne((r) => r.url.endsWith('/Finance/gate-settlements/preview'));
+    expect(prevReq.request.method).toBe('POST');
+    expect(prevReq.request.body).toEqual({});
+    expect(prevReq.request.headers.get('Authorization')).toBe(`Bearer ${tempToken}`);
+    prevReq.flush({
+      gateId: 'gate-1',
+      currency: 'EGP',
+      totalOutstandingAmount: 5000,
+      totalPaymentCount: 6,
+      transactionCount: 6,
+      baseAmount: 2300,
+      baseCount: 2,
+      sanctionAmount: 0,
+      sanctionCount: 0,
+      membershipAmount: 2700,
+      membershipCount: 4,
+      newMembershipAmount: 1800,
+      newMembershipCount: 2,
+      renewalAmount: 900,
+      renewalCount: 2,
+      settlementEligibleAmount: 5000,
+      settlementEligibleCount: 6,
+      reviewAmount: 0,
+      reviewCount: 0,
+      employees: [],
+      canSettle: true,
+      blockingReasons: [],
+      snapshotToken: 'snap-5000',
+    });
+    expect(preview.canSettle).toBeTrue();
+    expect(preview.snapshotToken).toBe('snap-5000');
+
+    let receipt: any = null;
+    financeSvc
+      .confirmGateSettlement(
+        {
+          requestId: '0c6eecbb-09ef-4375-9208-4e67e5429af2',
+          expectedTotalAmount: 5000,
+          snapshotToken: 'snap-5000',
+        },
+        { token: tempToken },
+      )
+      .subscribe((r) => (receipt = r));
+    const confReq = httpMock.expectOne((r) => r.url.endsWith('/Finance/gate-settlements'));
+    expect(confReq.request.method).toBe('POST');
+    expect(confReq.request.body).toEqual({
+      requestId: '0c6eecbb-09ef-4375-9208-4e67e5429af2',
+      expectedTotalAmount: 5000,
+      snapshotToken: 'snap-5000',
+    });
+    confReq.flush({
+      gateSettlementId: 'gs-1',
+      requestId: '0c6eecbb-09ef-4375-9208-4e67e5429af2',
+      gateId: 'gate-1',
+      supervisorUserId: 'sup-1',
+      supervisorName: 'Ahmed',
+      settledAtUtc: '2026-12-23T10:00:00Z',
+      businessDate: '2026-12-23',
+      currency: 'EGP',
+      totalAmount: 5000,
+      transactionCount: 6,
+      baseAmount: 2300,
+      baseCount: 2,
+      sanctionAmount: 0,
+      sanctionCount: 0,
+      membershipAmount: 2700,
+      membershipCount: 4,
+      newMembershipAmount: 1800,
+      newMembershipCount: 2,
+      renewalAmount: 900,
+      renewalCount: 2,
+      settlementEligibleCount: 6,
+      reviewCount: 0,
+      employees: [],
+      parkingSettlementIds: ['ps-1'],
+      membershipSettlementIds: ['ms-1'],
+      items: [],
+    });
+    expect(receipt.gateSettlementId).toBe('gs-1');
+
+    financeSvc
+      .getGateSettlements({ pageNumber: 1, pageSize: 25, from: '2026-12-01', to: '2026-12-23' }, { token: tempToken })
+      .subscribe();
+    const histReq = httpMock.expectOne((r) => r.url.endsWith('/Finance/gate-settlements'));
+    expect(histReq.request.method).toBe('GET');
+    expect(histReq.request.params.get('from')).toBe('2026-12-01');
+    histReq.flush({ pageNumber: 1, pageSize: 25, totalItems: 1, totalAmount: 5000, transactionCount: 6, data: [] });
+
+    financeSvc.getGateSettlementById('gs-1', { token: tempToken }).subscribe();
+    httpMock
+      .expectOne((r) => r.url.endsWith('/Finance/gate-settlements/gs-1'))
+      .flush({ gateSettlementId: 'gs-1', requestId: '0c6eecbb-09ef-4375-9208-4e67e5429af2', items: [] });
+
+    financeSvc
+      .getGateSettlementByRequestId('0c6eecbb-09ef-4375-9208-4e67e5429af2', { token: tempToken })
+      .subscribe();
+    httpMock
+      .expectOne((r) =>
+        r.url.endsWith('/Finance/gate-settlements/by-request/0c6eecbb-09ef-4375-9208-4e67e5429af2'),
+      )
+      .flush({ gateSettlementId: 'gs-1', requestId: '0c6eecbb-09ef-4375-9208-4e67e5429af2', items: [] });
+
+    expect(authSvc.token).toBe('cashier-jwt-token');
+  });
 });

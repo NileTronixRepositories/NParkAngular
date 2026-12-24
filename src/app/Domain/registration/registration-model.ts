@@ -33,12 +33,24 @@ export interface EnterPriceSchemaSelectionDto {
   pricingSchemeType?: PricingSchemeType | null;
 }
 
+/**
+ * Normalizes an optional NFC card number:
+ * - trims outer whitespace
+ * - converts blank/whitespace-only strings to null
+ * - preserves leading zeros and original casing (never converts to a number)
+ */
+export function normalizeOptionalCardNumber(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export interface MembershipProfile {
   memberName: string;
   phone: string;
   nationalId: string;
   vehicleNumber: string;
-  cardNumber: string;
+  cardNumber: string | null;
   files: readonly File[];
 }
 
@@ -70,7 +82,7 @@ export interface ParkingMembershipDto extends CurrentPricingClassification {
   vehicleImages?: VehicleImageDto[];
   attachments?: VehicleImageDto[];
   vehicleNumber: string;
-  cardNumber: string;
+  cardNumber: string | null;
   pricingSchemeId: string;
   startTime: string | null;
   endTime: string | null;

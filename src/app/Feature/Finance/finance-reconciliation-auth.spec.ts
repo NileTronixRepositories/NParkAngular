@@ -31,7 +31,8 @@ describe('Finance authorization', () => {
         gateType: 2,
       };
 
-      routerSpy = jasmine.createSpyObj<Router>('Router', ['navigate']);
+      routerSpy = jasmine.createSpyObj<Router>('Router', ['navigate', 'createUrlTree']);
+      routerSpy.createUrlTree.and.callFake((commands: any[], extras?: any) => ({ commands, extras }) as any);
       toastSpy = jasmine.createSpyObj<ToastServices>('ToastServices', [
         'success',
         'error',
@@ -44,6 +45,8 @@ describe('Finance authorization', () => {
         get role() {
           return authState.role;
         },
+        hasPermission: (p: string) => authState.permissions.includes(p),
+        hasAnyPermission: (perms: string[]) => perms.some((p) => authState.permissions.includes(p)),
         hasAllPermissions: (perms: string[]) =>
           perms.every((p) => authState.permissions.includes(p)),
         hasGateScope: () => authState.gateScope,
@@ -162,7 +165,11 @@ describe('Finance authorization', () => {
 
       expect(
         runGuard(
-          { roles: ['Supervisor'], permissions: ['CollectTickets'], sessionScope: 'gate' },
+          {
+            roles: ['Supervisor'],
+            permissions: ['CollectTickets', 'SettleMemberships'],
+            sessionScope: 'gate',
+          },
           '/finance/settlement',
         ),
       ).toBeFalse();
@@ -172,6 +179,76 @@ describe('Finance authorization', () => {
           '/finance/reconciliation',
         ),
       ).toBeFalse();
+    });
+
+    it('enforces dual permissions on /finance/settlement and Membership Management access for Admin & EntranceCashier (M01-M04, F16)', () => {
+      const regRouteData = {
+        mode: 'registration',
+        roles: ['Admin', 'EntranceCashier'],
+        anyPermissions: [
+          'ReadMemberships',
+          'CreateMemberships',
+          'UpdateMemberships',
+          'RenewMemberships',
+          'ReadMembershipHistory',
+        ],
+        sessionScope: 'gate-for-non-admin',
+      };
+
+      // M01: Admin opens memberships without gate session
+      authState.role = 'Admin';
+      authState.gateScope = false;
+      authState.permissions = ['ReadMemberships'];
+      expect(runGuard(regRouteData, '/registration')).toBeTrue();
+
+      // M02: EntranceCashier with active entrance gate + GenerateTicket + membership permission
+      authState.role = 'EntranceCashier';
+      authState.gateScope = true;
+      authState.gateType = 1;
+      authState.permissions = ['GenerateTicket', 'ReadMemberships', 'CreateMemberships'];
+      expect(runGuard(regRouteData, '/registration')).toBeTrue();
+
+      // M03: EntranceCashier without selected gate is denied
+      authState.gateScope = false;
+      expect(runGuard(regRouteData, '/registration')).toBeFalse();
+
+      // M04: ExitCashier and Supervisor cannot access /registration
+      authState.role = 'ExitCashier';
+      authState.gateScope = true;
+      authState.gateType = 2;
+      authState.permissions = ['ReadMemberships'];
+      expect(runGuard(regRouteData, '/registration')).toBeFalse();
+
+      authState.role = 'Supervisor';
+      authState.permissions = ['ReadMemberships', 'CollectTickets', 'SettleMemberships'];
+      expect(runGuard(regRouteData, '/registration')).toBeFalse();
+
+      // F16: Supervisor lacking SettleMemberships cannot access unified /finance/settlement
+      authState.role = 'Supervisor';
+      authState.gateScope = true;
+      authState.permissions = ['CollectTickets'];
+      expect(
+        runGuard(
+          {
+            roles: ['Supervisor'],
+            permissions: ['CollectTickets', 'SettleMemberships'],
+            sessionScope: 'gate',
+          },
+          '/finance/settlement',
+        ),
+      ).toBeFalse();
+
+      authState.permissions = ['CollectTickets', 'SettleMemberships'];
+      expect(
+        runGuard(
+          {
+            roles: ['Supervisor'],
+            permissions: ['CollectTickets', 'SettleMemberships'],
+            sessionScope: 'gate',
+          },
+          '/finance/settlement',
+        ),
+      ).toBeTrue();
     });
   });
 });

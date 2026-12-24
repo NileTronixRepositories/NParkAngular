@@ -80,6 +80,44 @@ describe('Registrationservice', () => {
     req.flush(null, { status: 204, statusText: 'No Content' });
   });
 
+  it('omits cardNumber for cardless creation/update, preserves leading zeros & casing, and supports server-side searchText', () => {
+    const purchase = createMembershipPurchase(plan, false);
+    service.addMembership({ ...profile, cardNumber: '   ', ...purchase }).subscribe();
+    const createReq = http.expectOne({ method: 'POST', url: `${url}/Add` });
+    expect((createReq.request.body as FormData).has('cardNumber')).toBeFalse();
+    createReq.flush({ requestId: purchase.requestId });
+
+    const purchase2 = createMembershipPurchase(plan, false);
+    service.addMembership({ ...profile, cardNumber: ' 000017aB ', ...purchase2 }).subscribe();
+    const createWithCard = http.expectOne({ method: 'POST', url: `${url}/Add` });
+    expect((createWithCard.request.body as FormData).get('cardNumber')).toBe('000017aB');
+    createWithCard.flush({ requestId: purchase2.requestId });
+
+    service
+      .updateMembership({ ...profile, cardNumber: null, id: 'member', removeAttachmentIds: [] })
+      .subscribe();
+    const updateReq = http.expectOne({ method: 'PUT', url });
+    expect((updateReq.request.body as FormData).has('cardNumber')).toBeFalse();
+    updateReq.flush(null, { status: 204, statusText: 'No Content' });
+
+    service.getMemberships(1, 10, ' 000017 ').subscribe((res) => {
+      expect(res.data[0].cardNumber).toBeNull();
+    });
+    const searchReq = http.expectOne((r) => r.url === `${url}/GetAll`);
+    expect(searchReq.request.params.get('searchText')).toBe('000017');
+    expect(searchReq.request.params.get('pageNumber')).toBe('1');
+    expect(searchReq.request.params.get('pageSize')).toBe('10');
+    searchReq.flush({
+      currentPage: 1,
+      pageSize: 10,
+      totalItems: 1,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPreviousPage: false,
+      data: [{ id: 'm-1', name: 'Sample', cardNumber: '' }],
+    });
+  });
+
   it('renews with JSON and the exact expiration, rejecting a receipt without requestId', () => {
     const purchase = createMembershipPurchase({ ...plan, price: 125.5 }, true);
     const expectedEndDate = '2026-12-31T12:00:00.1234567';

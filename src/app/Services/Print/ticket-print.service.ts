@@ -6,6 +6,7 @@ import {
   ScanTicketResponse,
 } from '../../Domain/tickets/tickets.model';
 import {
+  GateSettlementReceipt,
   ParkingSettlementReceipt,
   deriveReceiptBreakdown,
 } from '../../Domain/finance/finance.models';
@@ -258,6 +259,85 @@ export class TicketPrintService {
     }
 
     return jobs;
+  }
+
+  buildGateSettlementReceiptJob(opts: {
+    receipt: GateSettlementReceipt;
+    receiptPrinterName: string | null | undefined;
+    printReceiptEnabled?: boolean;
+    gateNumber?: string | number | null;
+    gateTypeLabel?: string | null;
+    supervisorName?: string | null;
+  }): LocalPrintJobRequest | null {
+    const receiptPrinterName = opts.receiptPrinterName?.trim();
+    if (!receiptPrinterName || opts.printReceiptEnabled === false) {
+      return null;
+    }
+
+    const { receipt } = opts;
+    const gateNumber =
+      opts.gateNumber !== null && opts.gateNumber !== undefined && String(opts.gateNumber).trim()
+        ? this.escapeHtml(String(opts.gateNumber).trim())
+        : '---';
+    const gateTypeLabel = opts.gateTypeLabel?.trim()
+      ? this.escapeHtml(opts.gateTypeLabel.trim())
+      : '---';
+    const supervisorName = this.escapeHtml(
+      opts.supervisorName?.trim() || receipt.supervisorName || this.shortReceiptRef(receipt.supervisorUserId),
+    );
+    const businessDate = this.escapeHtml(formatBusinessDate(receipt.businessDate));
+    const settledAt = this.escapeHtml(formatUtcInCairo(receipt.settledAtUtc, true));
+    const shortId = this.escapeHtml(this.shortReceiptRef(receipt.gateSettlementId));
+    const employeeRows = (receipt.employees ?? [])
+      .map(
+        (emp) => `
+          <div style="display:flex;justify-content:space-between;font-size:12px;padding:2px 0;">
+            <span>${this.escapeHtml(emp.employeeName || emp.employeeUserId || 'غير منسوب')}</span>
+            <span dir="ltr">${this.formatReceiptMoney(emp.outstandingAmount)}</span>
+          </div>`,
+      )
+      .join('');
+
+    const htmlContent = `
+    <html dir="rtl" lang="ar">
+      <head>
+        <meta charset="utf-8" />
+        <title>NPark Unified Gate Settlement Receipt</title>
+        <style>
+          * { box-sizing:border-box; margin:0; padding:0; color:#000 !important; font-family:Tahoma,Arial,sans-serif !important; font-weight:700; }
+          body { width:72mm; padding:4px 6px; font-size:12px; }
+          .h { text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px; }
+          .row { display:flex; justify-content:space-between; padding:2px 0; }
+          .sep { border-top:1px dashed #000; margin:6px 0; }
+          .tot { font-size:15px; font-weight:900; padding:4px 0; }
+        </style>
+      </head>
+      <body>
+        <div class="h">
+          <div style="font-size:15px;font-weight:900;">NPark — إيصال تسوية خزينة بوابة</div>
+          <div>البوابة: ${gateNumber} (${gateTypeLabel})</div>
+        </div>
+        <div class="row"><span>رقم الإيصال</span><span dir="ltr">${shortId}</span></div>
+        <div class="row"><span>المشرف</span><span>${supervisorName}</span></div>
+        <div class="row"><span>تاريخ العمل</span><span dir="ltr">${businessDate}</span></div>
+        <div class="row"><span>وقت التسوية</span><span dir="ltr">${settledAt}</span></div>
+        <div class="sep"></div>
+        <div class="row"><span>التذاكر (${receipt.baseCount})</span><span dir="ltr">${this.formatReceiptMoney(receipt.baseAmount)}</span></div>
+        ${receipt.sanctionAmount > 0 || receipt.sanctionCount > 0 ? `<div class="row"><span>الغرامات (${receipt.sanctionCount})</span><span dir="ltr">${this.formatReceiptMoney(receipt.sanctionAmount)}</span></div>` : ''}
+        <div class="row"><span>اشتراكات جديدة (${receipt.newMembershipCount})</span><span dir="ltr">${this.formatReceiptMoney(receipt.newMembershipAmount)}</span></div>
+        <div class="row"><span>تجديدات (${receipt.renewalCount})</span><span dir="ltr">${this.formatReceiptMoney(receipt.renewalAmount)}</span></div>
+        <div class="sep"></div>
+        ${employeeRows}
+        <div class="sep"></div>
+        <div class="row tot"><span>الإجمالي المستلم</span><span dir="ltr">${this.formatReceiptMoney(receipt.totalAmount)} ${this.escapeHtml(receipt.currency || 'EGP')}</span></div>
+      </body>
+    </html>`;
+
+    return {
+      printerName: receiptPrinterName,
+      htmlContent,
+      jobName: `Gate-Settlement-${receipt.gateSettlementId || Date.now()}`,
+    };
   }
 
   buildParkingSettlementReceiptJob(opts: {

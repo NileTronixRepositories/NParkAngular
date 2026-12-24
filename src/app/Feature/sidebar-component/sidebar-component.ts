@@ -68,7 +68,7 @@ export class SidebarComponent implements OnDestroy {
       workspaceSelection: 'اختر نوع العمل',
       membershipCollection: 'تحصيل اشتراكات المكتب',
       gateMembershipCollection: 'تحصيل اشتراكات البوابة',
-      parkingSettlement: 'تسوية مدفوعات المواقف',
+      parkingSettlement: 'تسوية خزينة البوابة',
       supervisorReports: 'تقارير المشرف',
       financeReconciliation: 'المراجعة والمطابقة المالية',
       expandSidebar: 'توسيع القائمة',
@@ -103,7 +103,7 @@ export class SidebarComponent implements OnDestroy {
       workspaceSelection: 'Select Workspace',
       membershipCollection: 'Office Membership Collection',
       gateMembershipCollection: 'Gate Membership Collection',
-      parkingSettlement: 'Parking Settlement',
+      parkingSettlement: 'Gate Cash Settlement',
       supervisorReports: 'Supervisor Reports',
       financeReconciliation: 'Financial Reconciliation',
       expandSidebar: 'Expand sidebar',
@@ -117,6 +117,7 @@ export class SidebarComponent implements OnDestroy {
   isRTL = computed(() => this.i18n.isRTL());
 
   gateOpen = false;
+  private gateHoverTimer?: ReturnType<typeof setTimeout>;
   private sub?: Subscription;
 
   constructor() {
@@ -170,7 +171,15 @@ export class SidebarComponent implements OnDestroy {
   }
 
   get canAccessParkingSettlement(): boolean {
-    return this.auth.canAccessParkingSettlement;
+    return this.auth.canAccessUnifiedGateSettlement;
+  }
+
+  get canAccessUnifiedGateSettlement(): boolean {
+    return this.auth.canAccessUnifiedGateSettlement;
+  }
+
+  get canAccessMemberships(): boolean {
+    return this.auth.canAccessMembershipManagement;
   }
 
   get canAccessSupervisorReports(): boolean {
@@ -185,12 +194,36 @@ export class SidebarComponent implements OnDestroy {
     return this.auth.hasGateScope();
   }
 
+  get isRegistrationRoute(): boolean {
+    return this.router.url.startsWith('/registration');
+  }
+
   get showGateSessionActions(): boolean {
-    return !this.isAdmin && (this.isEntryRoute || this.isExitRoute);
+    return (
+      !this.isAdmin &&
+      (this.isEntryRoute ||
+        this.isExitRoute ||
+        (this.isEntranceCashier && this.isRegistrationRoute))
+    );
   }
 
   toggleGate() {
+    clearTimeout(this.gateHoverTimer);
     this.gateOpen = !this.gateOpen;
+  }
+
+  onGateMouseEnter(): void {
+    if (!this.collapsed || this.isMobile) return;
+    clearTimeout(this.gateHoverTimer);
+    this.gateOpen = true;
+  }
+
+  onGateMouseLeave(): void {
+    if (!this.collapsed || this.isMobile) return;
+    clearTimeout(this.gateHoverTimer);
+    this.gateHoverTimer = setTimeout(() => {
+      this.gateOpen = false;
+    }, 120);
   }
 
   onToggle() {
@@ -249,6 +282,26 @@ export class SidebarComponent implements OnDestroy {
     this.gateOpen = false;
   }
 
+  onRegistrationClick(): void {
+    if (this.isAdmin) {
+      this.router.navigate(['/registration']);
+      return;
+    }
+    const gateData = this.auth.getGateData();
+    if (!this.auth.hasGateScope() || !gateData || Number(gateData.gateType) !== 1) {
+      this.toast.warn(
+        this.i18n.current === 'ar'
+          ? 'يرجى اختيار بوابة دخول نشطة قبل إدارة الاشتراكات'
+          : 'Please select an active entrance gate before managing memberships',
+      );
+      this.router.navigate(['/gate-selection'], {
+        queryParams: { returnUrl: '/registration' },
+      });
+      return;
+    }
+    this.router.navigate(['/registration']);
+  }
+
   onExitGateClick(): void {
     if (this.isSupervisor && !this.canAccessGateMonitoring) {
       this.toast.error(
@@ -275,6 +328,7 @@ export class SidebarComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.gateHoverTimer);
     this.sub?.unsubscribe();
   }
 }

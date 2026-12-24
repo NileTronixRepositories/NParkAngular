@@ -85,7 +85,7 @@ import {
   sumMoneyAmounts,
 } from '../../Domain/finance/finance.models';
 import { SupervisorFinanceV2ModalComponent } from '../Finance/supervisor-finance-v2-modal/supervisor-finance-v2-modal';
-import { ParkingSettlementReceipt } from '../../Domain/finance/finance.models';
+import { GateSettlementReceipt, ParkingSettlementReceipt } from '../../Domain/finance/finance.models';
 import { TicketDetailsModalBlockComponent } from '../Shared/ticket-details-modal-block-component/ticket-details-modal-block-component';
 import { ErrorExtractorService } from '../../Services/Shared/error-extractor.service';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
@@ -371,7 +371,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
   }
 
   get canSettleMemberships(): boolean {
-    return this.isSupervisor && !!this.auth.canAccessGateMembershipSettlement;
+    return false;
   }
 
   get supervisorName(): string | null {
@@ -2714,7 +2714,7 @@ export class ExitgateComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
-  onFinanceV2SettlementConfirmed(_receipt: ParkingSettlementReceipt): void {
+  onFinanceV2SettlementConfirmed(_receipt: GateSettlementReceipt | ParkingSettlementReceipt): void {
     this.balanceRefresh.next();
   }
 

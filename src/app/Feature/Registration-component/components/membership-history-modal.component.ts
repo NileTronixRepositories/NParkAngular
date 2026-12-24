@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MembershipHistoryItem } from '../../../Domain/Membership/membership-finance.models';
-import { ParkingMembershipDto } from '../../../Domain/registration/registration-model';
+import { ParkingMembershipDto, normalizeOptionalCardNumber } from '../../../Domain/registration/registration-model';
 import { LanguageService } from '../../../Services/i18n/language-service';
 import { MembershipFinanceService } from '../../../Services/Membership/membership-finance.service';
 import {
@@ -47,7 +47,9 @@ import { ErrorExtractorService } from '../../../Services/Shared/error-extractor.
               </h5>
               <div class="x-small text-muted text-truncate">
                 {{ membership.name }} ·
-                <span class="mono" dir="ltr">{{ membership.cardNumber }}</span> ·
+                <span [class.mono]="hasAssignedCard" [attr.dir]="hasAssignedCard ? 'ltr' : null">
+                  {{ memberCardDisplay }}
+                </span> ·
                 {{ membership.vehicleNumber }}
               </div>
             </div>
@@ -471,6 +473,17 @@ export class MembershipHistoryModalComponent implements OnInit {
 
   formatPerformedAt(utcIso: string): string {
     return formatUtcInCairo(utcIso, true);
+  }
+
+  get hasAssignedCard(): boolean {
+    return normalizeOptionalCardNumber(this.membership?.cardNumber) !== null;
+  }
+
+  get memberCardDisplay(): string {
+    return (
+      normalizeOptionalCardNumber(this.membership?.cardNumber) ??
+      (this.lang.isRTL() ? 'غير مرتبط بكارت' : 'Not assigned')
+    );
   }
 
   formatWallClock(raw: string): string {

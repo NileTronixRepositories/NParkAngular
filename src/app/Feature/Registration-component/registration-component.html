@@ -1,11 +1,17 @@
 <div
-  class="registration-page container-fluid px-2 px-sm-3 py-2"
+  class="registration-page container-fluid px-2 px-sm-3"
+  [class.py-2]="!isEntranceCashier"
+  [class.registration-page--cashier]="isEntranceCashier"
   [attr.dir]="lang.dir()"
   [class.page-rtl]="lang.isRTL()"
   [class.page-ltr]="!lang.isRTL()"
 >
   <!-- Page Header -->
-  <div class="page-header registration-header mb-3 fade-in-down">
+  <div
+    class="page-header registration-header fade-in-down"
+    [class.mb-2]="isEntranceCashier"
+    [class.mb-3]="!isEntranceCashier"
+  >
     <div
       class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-2"
     >
@@ -14,14 +20,42 @@
           <i class="fa-solid fa-id-badge header-icon"></i>
         </div>
         <div class="min-w-0">
-          <h1 class="page-title mb-0 fw-bold">{{ 'registrationTitle' | t }}</h1>
+          <h1 class="page-title mb-0 fw-bold d-flex align-items-center gap-2 flex-wrap">
+            <span>{{ 'registrationTitle' | t }}</span>
+            <span
+              class="reg-gate-pill x-small"
+              *ngIf="isEntranceCashier && activeGateNumber !== null"
+            >
+              <span>{{ lang.isRTL() ? 'البوابة' : 'Gate' }}</span>
+              <span class="mono">{{ activeGateNumber }}</span>
+            </span>
+          </h1>
           <p class="page-subtitle mb-0 text-truncate">
             {{ 'registrationSubtitle' | t }} — ({{ totalItems() }} {{ 'total' | t }})
           </p>
         </div>
       </div>
 
-      <div class="d-flex align-items-center gap-2 align-self-stretch align-self-md-auto">
+      <div class="d-flex align-items-center gap-2 flex-wrap align-self-stretch align-self-md-auto">
+        <nav
+          *ngIf="isEntranceCashier"
+          class="cashier-mode-switcher"
+          [attr.aria-label]="
+            lang.isRTL()
+              ? 'التنقل بين بوابة الدخول والاشتراكات'
+              : 'Switch between Entry Gate and Memberships'
+          "
+        >
+          <button type="button" class="cashier-mode-tab" (click)="goToEntryGate()">
+            <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'بوابة الدخول' : 'Entry Gate' }}</span>
+          </button>
+          <span class="cashier-mode-tab is-active" aria-current="page">
+            <i class="fa-solid fa-id-badge" aria-hidden="true"></i>
+            <span>{{ lang.isRTL() ? 'إدارة الاشتراكات' : 'Memberships' }}</span>
+          </span>
+        </nav>
+
         <div
           class="header-badge-mini d-none d-sm-flex align-items-center gap-2"
           *ngIf="isEditing()"
@@ -56,6 +90,11 @@
               Request ID: {{ pending.requestId }} · {{ pending.summaryLabel }} ·
               {{ formatAmount(pending.amount) }}
             </div>
+            @if (!canVerifyInGlobalFinance) {
+              <div class="x-small fw-semibold text-secondary mt-1">
+                {{ 'unrecoverableNoFinancePermMsg' | t }}
+              </div>
+            }
             @if (creationVerificationNote()) {
               <div class="x-small fw-semibold text-danger mt-1">
                 {{ creationVerificationNote() }}
@@ -63,20 +102,33 @@
             }
           </div>
         </div>
-        <button
-          type="button"
-          class="btn btn-warning btn-sm fw-bold"
-          [disabled]="verifyingCreation()"
-          (click)="verifyUnresolvedCreation()"
-        >
-          @if (verifyingCreation()) {
-            <span class="spinner-border spinner-border-sm me-1"></span>
-            {{ 'verifyingHistory' | t }}
+        <div class="d-flex flex-wrap gap-2">
+          @if (canVerifyInGlobalFinance) {
+            <button
+              type="button"
+              class="btn btn-warning btn-sm fw-bold"
+              [disabled]="verifyingCreation()"
+              (click)="verifyUnresolvedCreation()"
+            >
+              @if (verifyingCreation()) {
+                <span class="spinner-border spinner-border-sm me-1"></span>
+                {{ 'verifyingHistory' | t }}
+              } @else {
+                <i class="fa-solid fa-magnifying-glass me-1"></i>
+                {{ 'verifyInHistoryBtn' | t }}
+              }
+            </button>
           } @else {
-            <i class="fa-solid fa-magnifying-glass me-1"></i>
-            {{ 'verifyInHistoryBtn' | t }}
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm fw-semibold"
+              (click)="copyPendingRequestId(pending.requestId)"
+            >
+              <i class="fa-regular fa-copy me-1"></i>
+              {{ 'copyRequestIdBtn' | t }}
+            </button>
           }
-        </button>
+        </div>
       </div>
     </div>
   }
@@ -111,15 +163,27 @@
             <i class="fa-solid fa-rotate-right me-1"></i>
             {{ 'replayOriginalBtn' | t }}
           </button>
-          <button
-            type="button"
-            class="btn btn-outline-secondary btn-sm"
-            [disabled]="saving() || verifyingCreation()"
-            (click)="verifyUnresolvedCreation()"
-          >
-            <i class="fa-solid fa-magnifying-glass me-1"></i>
-            {{ verifyingCreation() ? ('verifyingHistory' | t) : ('verifyInHistoryBtn' | t) }}
-          </button>
+          @if (canVerifyInGlobalFinance) {
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm"
+              [disabled]="saving() || verifyingCreation()"
+              (click)="verifyUnresolvedCreation()"
+            >
+              <i class="fa-solid fa-magnifying-glass me-1"></i>
+              {{ verifyingCreation() ? ('verifyingHistory' | t) : ('verifyInHistoryBtn' | t) }}
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm"
+              [disabled]="saving()"
+              (click)="copyPendingRequestId(frozen.requestId)"
+            >
+              <i class="fa-regular fa-copy me-1"></i>
+              {{ 'copyRequestIdBtn' | t }}
+            </button>
+          }
         </div>
       </div>
     </div>
@@ -398,7 +462,9 @@
                 <input
                   class="form-control reg-input mono"
                   formControlName="cardNo"
+                  maxlength="100"
                   [readonly]="isCreateFrozen()"
+                  [placeholder]="'cardPlaceholder' | t"
                   dir="ltr"
                 />
                 <button
@@ -412,8 +478,24 @@
                   <span class="spinner-border spinner-border-sm" *ngIf="readingCard()"></span>
                 </button>
               </div>
-              <div class="invalid-feedback d-block x-small" *ngIf="hasErr('cardNo')">
+              <div class="invalid-feedback d-block x-small" *ngIf="hasErr('cardNo', 'duplicateCard')">
+                {{ 'cardDuplicateError' | t }}
+              </div>
+              <div
+                class="invalid-feedback d-block x-small"
+                *ngIf="hasErr('cardNo') && !hasErr('cardNo', 'duplicateCard')"
+              >
                 {{ 'cardInvalid' | t }}
+              </div>
+              <div class="text-muted x-small mt-1">
+                <i class="fa-solid fa-circle-info me-1"></i>
+                @if (!isEditing()) {
+                  {{ 'cardOptionalHint' | t }}
+                } @else if (hasAssignedCard(editingMembership()?.cardNumber)) {
+                  {{ 'cardEditAssignedHint' | t }}
+                } @else {
+                  {{ 'cardEditUnassignedHint' | t }}
+                }
               </div>
             </div>
           </div>
@@ -651,7 +733,29 @@
           <span class="count-pill count-pill--indigo mono">{{ totalItems() }}</span>
         </div>
 
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <div class="reg-search-box" *ngIf="canRead">
+            <i class="fa-solid fa-magnifying-glass reg-search-icon" aria-hidden="true"></i>
+            <input
+              type="search"
+              class="form-control form-control-sm reg-search-input"
+              [value]="searchText()"
+              (input)="onSearchInput($any($event.target).value)"
+              (keydown.enter)="submitSearch()"
+              [placeholder]="'searchPlaceholder' | t"
+              [attr.aria-label]="'searchPlaceholder' | t"
+            />
+            <button
+              *ngIf="searchText()"
+              type="button"
+              class="reg-search-clear"
+              (click)="clearSearch()"
+              [title]="'clearSearch' | t"
+              [attr.aria-label]="'clearSearch' | t"
+            >
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
           <label class="m-0 x-small text-muted fw-semibold">{{ 'pageSize' | t }}</label>
           <select
             class="form-select form-select-sm w-auto reg-page-size-select"
@@ -667,12 +771,15 @@
       </div>
 
       <div class="card-body p-0">
-        <div *ngIf="loading()" class="p-4 text-center">
+        <div *ngIf="!canRead" class="p-4 text-center text-muted small">
+          <i class="fa-solid fa-lock me-1"></i>{{ 'noReadPermission' | t }}
+        </div>
+        <div *ngIf="canRead && loading()" class="p-4 text-center">
           <div class="spinner-border spinner-border-sm text-primary"></div>
         </div>
 
         <!-- Desktop Table (>= 768px) -->
-        <div class="table-responsive d-none d-md-block" *ngIf="!loading()">
+        <div class="table-responsive d-none d-md-block" *ngIf="canRead && !loading()">
           <table class="table table-sm table-hover align-middle mb-0 reg-table">
             <thead>
               <tr>
@@ -694,7 +801,14 @@
                   <span class="plate-pill">{{ r.vehicleNumber }}</span>
                 </td>
                 <td>
-                  <span class="card-uid-pill mono" dir="ltr">{{ r.cardNumber }}</span>
+                  <span
+                    class="card-uid-pill"
+                    [class.mono]="hasAssignedCard(r.cardNumber)"
+                    [class.text-muted]="!hasAssignedCard(r.cardNumber)"
+                    [attr.dir]="hasAssignedCard(r.cardNumber) ? 'ltr' : null"
+                  >
+                    {{ formatCardDisplay(r.cardNumber) }}
+                  </span>
                 </td>
                 <td class="small fw-semibold">{{ planNameForRow(r) }}</td>
                 <td class="x-small mono text-muted" dir="ltr">
@@ -769,7 +883,7 @@
         </div>
 
         <!-- Mobile Subscriber Cards (< 768px) -->
-        <div class="mobile-members-list d-md-none p-2" *ngIf="!loading()">
+        <div class="mobile-members-list d-md-none p-2" *ngIf="canRead && !loading()">
           <div class="mobile-member-card" *ngFor="let r of rows()">
             <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
               <div class="fw-bold text-dark text-truncate">{{ r.name }}</div>
@@ -790,9 +904,15 @@
                 <span class="meta-k">{{ 'vehicleNumberCol' | t }}</span>
                 <strong>{{ r.vehicleNumber }}</strong>
               </div>
-              <div *ngIf="r.cardNumber">
+              <div>
                 <span class="meta-k">{{ 'cardNoCol' | t }}</span>
-                <strong class="mono" dir="ltr">{{ r.cardNumber }}</strong>
+                <strong
+                  [class.mono]="hasAssignedCard(r.cardNumber)"
+                  [class.text-muted]="!hasAssignedCard(r.cardNumber)"
+                  [attr.dir]="hasAssignedCard(r.cardNumber) ? 'ltr' : null"
+                >
+                  {{ formatCardDisplay(r.cardNumber) }}
+                </strong>
               </div>
               <div *ngIf="r.phone">
                 <span class="meta-k">{{ 'phoneCol' | t }}</span>

@@ -20,8 +20,9 @@ import {
   RenewMembershipRequest,
   SubscriptionPlan,
 } from '../../../Domain/Membership/membership-finance.models';
-import { ParkingMembershipDto } from '../../../Domain/registration/registration-model';
+import { ParkingMembershipDto, normalizeOptionalCardNumber } from '../../../Domain/registration/registration-model';
 import { LanguageService } from '../../../Services/i18n/language-service';
+import { AuthService } from '../../../Services/Auth/auth-service';
 import { createMembershipPurchase } from '../../../Services/Membership/membership-purchase';
 import { MembershipFinanceService } from '../../../Services/Membership/membership-finance.service';
 import {
@@ -47,6 +48,7 @@ import { ToastServices } from '../../../Services/Toster/toast-services';
 })
 export class MembershipRenewModalComponent implements OnInit {
   public readonly lang = inject(LanguageService);
+  private readonly auth = inject(AuthService);
   private readonly financeSvc = inject(MembershipFinanceService);
   private readonly recoverySvc = inject(MembershipRecoveryService);
   private readonly errorExtractor = inject(ErrorExtractorService);
@@ -437,6 +439,21 @@ export class MembershipRenewModalComponent implements OnInit {
     return this.lang.isRTL()
       ? 'تعذر التأكد من نتيجة العملية. لا تقم بتحصيل المبلغ مرة أخرى. يرجى استرجاع العملية الأصلية قبل بدء عملية مالية جديدة.'
       : 'The operation outcome could not be confirmed. Do not collect payment again. Recover the original operation before starting another financial request.';
+  }
+
+  get canViewHistory(): boolean {
+    return this.auth.hasPermission('ReadMembershipHistory');
+  }
+
+  get memberCardDisplay(): string {
+    return (
+      normalizeOptionalCardNumber(this.membership()?.cardNumber) ??
+      (this.lang.isRTL() ? 'غير مرتبط بكارت' : 'Not assigned')
+    );
+  }
+
+  get hasAssignedCard(): boolean {
+    return normalizeOptionalCardNumber(this.membership()?.cardNumber) !== null;
   }
 
   get activeRequestId(): string | null {

@@ -95,16 +95,38 @@
             <span>{{ b.totalOutstandingAmount | number: '1.2-2' }}</span>
             <span class="gb-kpi-unit">{{ cash }}</span>
           </dd>
+          <div class="x-small text-muted">{{ b.totalPaymentCount }} {{ payments }}</div>
         </div>
       </div>
 
       <div class="gb-kpi-cell">
         <span class="gb-kpi-icon gb-kpi-icon--slate" aria-hidden="true">
-          <i class="fa-solid fa-receipt"></i>
+          <i class="fa-solid fa-ticket"></i>
         </span>
         <div class="gb-kpi-content">
-          <dt class="gb-kpi-label">{{ payments }}</dt>
-          <dd class="gb-kpi-value">{{ b.totalPaymentCount }}</dd>
+          <dt class="gb-kpi-label">{{ ar() ? 'مدفوعات التذاكر' : 'Ticket Payments' }}</dt>
+          <dd class="gb-kpi-value">
+            <span>{{ b.baseAmount | number: '1.2-2' }}</span>
+            <span class="gb-kpi-unit">{{ cash }}</span>
+          </dd>
+          <div class="x-small text-muted">{{ b.baseCount }} {{ payments }}</div>
+        </div>
+      </div>
+
+      <div class="gb-kpi-cell">
+        <span class="gb-kpi-icon gb-kpi-icon--navy" aria-hidden="true">
+          <i class="fa-solid fa-id-badge"></i>
+        </span>
+        <div class="gb-kpi-content">
+          <dt class="gb-kpi-label">{{ ar() ? 'مدفوعات الاشتراكات' : 'Membership Payments' }}</dt>
+          <dd class="gb-kpi-value">
+            <span>{{ b.membershipAmount | number: '1.2-2' }}</span>
+            <span class="gb-kpi-unit">{{ cash }}</span>
+          </dd>
+          <div class="x-small text-muted">
+            {{ ar() ? 'جديد' : 'New' }}: {{ b.newMembershipAmount | number: '1.2-2' }} ·
+            {{ ar() ? 'تجديد' : 'Renewals' }}: {{ b.renewalAmount | number: '1.2-2' }}
+          </div>
         </div>
       </div>
 
@@ -118,24 +140,26 @@
             <span>{{ b.settlementEligibleAmount | number: '1.2-2' }}</span>
             <span class="gb-kpi-unit">{{ cash }}</span>
           </dd>
+          <div class="x-small text-muted">{{ b.settlementEligibleCount }} {{ payments }}</div>
         </div>
       </div>
 
-      <div class="gb-kpi-cell" [class.gb-kpi-cell--review-alert]="b.reviewAmount">
+      <div class="gb-kpi-cell" [class.gb-kpi-cell--review-alert]="b.reviewAmount || b.reviewCount">
         <span
           class="gb-kpi-icon"
-          [class.gb-kpi-icon--crimson]="b.reviewAmount"
-          [class.gb-kpi-icon--muted]="!b.reviewAmount"
+          [class.gb-kpi-icon--crimson]="b.reviewAmount || b.reviewCount"
+          [class.gb-kpi-icon--muted]="!(b.reviewAmount || b.reviewCount)"
           aria-hidden="true"
         >
           <i class="fa-solid fa-triangle-exclamation"></i>
         </span>
         <div class="gb-kpi-content">
           <dt class="gb-kpi-label">{{ review }}</dt>
-          <dd class="gb-kpi-value" [class.gb-kpi-value--danger]="b.reviewAmount">
+          <dd class="gb-kpi-value" [class.gb-kpi-value--danger]="b.reviewAmount || b.reviewCount">
             <span>{{ b.reviewAmount | number: '1.2-2' }}</span>
             <span class="gb-kpi-unit">{{ cash }}</span>
           </dd>
+          <div class="x-small text-muted">{{ b.reviewCount }} {{ payments }}</div>
         </div>
       </div>
     </dl>
@@ -158,21 +182,34 @@
                 <tr>
                   <th>{{ cashier }}</th>
                   <th>{{ payments }}</th>
+                  <th>{{ ar() ? 'تذاكر' : 'Tickets' }}</th>
+                  <th>{{ ar() ? 'جديد' : 'New' }}</th>
+                  <th>{{ ar() ? 'تجديد' : 'Renewal' }}</th>
                   <th>{{ ar() ? 'المستحق' : 'Outstanding' }}</th>
                   <th>{{ eligible }}</th>
                   <th>{{ review }}</th>
                 </tr>
               </thead>
               <tbody>
-                @for (row of b.employees; track row.employeeUserId) {
+                @for (row of b.employees; track row.employeeUserId ?? '__unattributed__') {
                   <tr>
-                    <th scope="row" class="fw-bold">{{ row.employeeName || unknown }}</th>
+                    <th scope="row" class="fw-bold">
+                      {{ row.employeeName || unknown }}
+                      @if (!row.employeeUserId) {
+                        <span class="x-small text-danger ms-1">
+                          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                        </span>
+                      }
+                    </th>
                     <td class="gb-mono">{{ row.paymentCount }}</td>
+                    <td class="gb-mono">{{ row.baseAmount | number: '1.2-2' }}</td>
+                    <td class="gb-mono">{{ row.newMembershipAmount | number: '1.2-2' }}</td>
+                    <td class="gb-mono">{{ row.renewalAmount | number: '1.2-2' }}</td>
                     <td class="gb-mono fw-bold">{{ row.outstandingAmount | number: '1.2-2' }}</td>
                     <td class="gb-mono fw-bold text-success">
                       {{ row.settlementEligibleAmount | number: '1.2-2' }}
                     </td>
-                    <td class="gb-mono" [class.text-danger]="row.reviewAmount">
+                    <td class="gb-mono" [class.text-danger]="row.reviewAmount || row.reviewCount">
                       {{ row.reviewAmount | number: '1.2-2' }}
                     </td>
                   </tr>
@@ -223,45 +260,61 @@
               </caption>
               <thead>
                 <tr>
-                  <th>{{ ar() ? 'التذكرة' : 'Ticket' }}</th>
-                  <th>{{ ar() ? 'المركبة' : 'Vehicle' }}</th>
-                  <th>{{ ar() ? 'البطاقة' : 'Card' }}</th>
-                  <th>{{ cashier }}</th>
                   <th>{{ ar() ? 'وقت الدفع بالقاهرة' : 'Paid (Cairo)' }}</th>
+                  <th>{{ cashier }}</th>
+                  <th>{{ ar() ? 'نوع الدفع' : 'Payment Type' }}</th>
+                  <th>{{ ar() ? 'المرجع' : 'Reference' }}</th>
+                  <th>{{ ar() ? 'المركبة / الكارت' : 'Vehicle / Card' }}</th>
                   <th>{{ ar() ? 'يوم العمل' : 'Business date' }}</th>
                   <th>{{ ar() ? 'بوابة الدفع' : 'Payment gate' }}</th>
                   <th>{{ cash }}</th>
                   <th>{{ ar() ? 'الحالة' : 'Status' }}</th>
-                  <th>{{ ar() ? 'المصدر' : 'Source' }}</th>
                   <th>{{ ar() ? 'التسوية' : 'Settlement' }}</th>
                 </tr>
               </thead>
               <tbody>
-                @for (p of page.data; track p.sourceRecordId) {
+                @for (p of page.data; track p.category + ':' + p.sourceRecordId) {
                   <tr>
-                    <td class="gb-mono fw-semibold">{{ p.ticketNumber || '—' }}</td>
-                    <td class="gb-mono">{{ p.vehicleNumber || '—' }}</td>
-                    <td class="gb-mono">{{ p.cardNumber || '—' }}</td>
-                    <td>{{ p.employeeName || unknown }}</td>
-                    <td class="gb-mono">{{ time(p.paymentConfirmedAtUtc, ar()) || '—' }}</td>
+                    <td class="gb-mono">
+                      @if (p.paymentConfirmedAtUtc) {
+                        {{ time(p.paymentConfirmedAtUtc, ar()) }}
+                      } @else {
+                        <span class="text-danger x-small">
+                          <i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>
+                          {{ ar() ? 'وقت غير مسجل' : 'Missing timestamp' }}
+                        </span>
+                      }
+                    </td>
+                    <td>
+                      @if (p.employeeUserId || p.employeeName) {
+                        {{ p.employeeName || p.employeeUserId }}
+                      } @else {
+                        <span class="text-danger x-small">
+                          <i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>
+                          {{ unknown }}
+                        </span>
+                      }
+                    </td>
+                    <td>
+                      <span class="gb-badge-source">
+                        {{ paymentTypeLabel(p) }}
+                      </span>
+                    </td>
+                    <td class="fw-semibold">{{ paymentReferenceLabel(p) }}</td>
+                    <td class="gb-mono x-small">
+                      {{ p.vehicleNumber || '—' }}
+                      @if (p.cardNumber) {
+                        · <span dir="ltr">{{ p.cardNumber }}</span>
+                      }
+                    </td>
                     <td class="gb-mono" dir="ltr">{{ p.businessDate || '—' }}</td>
                     <td class="gb-mono">
                       {{ p.paymentGateId === b.gateId ? gateLabel : p.paymentGateId }}
                     </td>
                     <td class="gb-mono fw-bold">{{ p.amount | number: '1.2-2' }}</td>
-                    <td>{{ statusLabel(p.lifecycleStatus) }}</td>
                     <td>
-                      <span class="gb-badge-source">
-                        {{
-                          ar()
-                            ? { PendingEntry: 'طلب دخول', Ticket: 'تذكرة', Archive: 'أرشيف', Sanction: 'غرامة' }[
-                                p.source
-                              ]
-                            : p.source === 'PendingEntry'
-                              ? 'Pending entry'
-                              : p.source
-                        }}
-                      </span>
+                      <span>{{ statusLabel(p.lifecycleStatus) }}</span>
+                      <span class="x-small text-muted ms-1">({{ sourceLabel(p) }})</span>
                     </td>
                     <td>
                       <span

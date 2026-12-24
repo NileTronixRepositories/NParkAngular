@@ -14,9 +14,18 @@ import { LanguageService } from '../i18n/language-service';
 import { AuthResponse, GateType } from '../../Domain/Auth/auth.models';
 import { mergePermissions, readJwtClaims } from '../../Domain/Auth/jwt-claims';
 import {
+  ConfirmGateSettlementRequest,
   DEFAULT_FINANCE_PAGE_SIZE,
   EmployeeBalance,
+  GateCategoryTotals,
+  GateEmployeeBalance,
   GateOutstandingBalance,
+  GatePayment,
+  GateSettlementHistory,
+  GateSettlementItem,
+  GateSettlementPaymentLine,
+  GateSettlementPreview,
+  GateSettlementReceipt,
   FinanceFilter,
   FinancePage,
   FinancePaymentFilter,
@@ -27,6 +36,7 @@ import {
   MAX_FINANCE_PAGE_SIZE,
   MAX_INT32,
   MAX_PARKING_SETTLEMENT_ITEMS,
+  MembershipAction,
   ParkingPaymentCategory,
   ParkingSettlementConfirmation,
   ParkingSettlementHistory,
@@ -44,6 +54,7 @@ import {
   SettlementItemSource,
   TemporarySupervisorSession,
   isPositiveMoney,
+  sumMoneyAmounts,
   validateFinanceDateRange,
 } from '../../Domain/finance/finance.models';
 
@@ -147,30 +158,122 @@ export class FinanceService {
       .set('pageNumber', pageNumber)
       .set('pageSize', 25);
     if (employeeUserId) params = params.set('employeeUserId', employeeUserId);
-    return this.requestGet<GateOutstandingBalance>(
+    return this.requestGet<any>(
       `${this.financeBase}/gate-outstanding-balance`,
       params,
       { skipErrorToast: true, ...options },
     ).pipe(
-      map((balance) => {
+      map((raw) => {
+        const resGateId = this.str(raw, 'gateId', 'GateId');
+        const employeesRaw = this.pick(raw, 'employees', 'Employees');
+        const txRaw = this.pick(raw, 'transactions', 'Transactions');
+        const txDataRaw = this.pick(txRaw, 'data', 'Data');
         if (
-          balance?.gateId?.toLowerCase() !== gateId.toLowerCase() ||
-          !Array.isArray(balance.employees) ||
-          !Array.isArray(balance.transactions?.data) ||
+          resGateId.toLowerCase() !== gateId.toLowerCase() ||
+          !Array.isArray(employeesRaw) ||
+          !Array.isArray(txDataRaw) ||
           ![
-            balance.totalOutstandingAmount,
-            balance.totalPaymentCount,
-            balance.reviewAmount,
-            balance.settlementEligibleAmount,
-            balance.transactions.filteredOutstandingAmount,
-            balance.transactions.totalItems,
-          ].every(Number.isFinite)
+            this.pick(raw, 'totalOutstandingAmount', 'TotalOutstandingAmount'),
+            this.pick(raw, 'totalPaymentCount', 'TotalPaymentCount'),
+            this.pick(raw, 'reviewAmount', 'ReviewAmount'),
+            this.pick(raw, 'settlementEligibleAmount', 'SettlementEligibleAmount'),
+            this.pick(txRaw, 'filteredOutstandingAmount', 'FilteredOutstandingAmount'),
+            this.pick(txRaw, 'totalItems', 'TotalItems'),
+          ].every((v) => typeof v === 'number' && Number.isFinite(v))
         ) {
           throw new Error('Invalid gate balance');
         }
-        return balance;
+        return this.normalizeGateOutstandingBalance(raw);
       }),
     );
+  }
+
+  // ==================== UNIFIED WHOLE-DRAWER GATE SETTLEMENT (WP H, I) ====================
+
+  previewGateSettlement(
+    options: FinanceRequestOptions = { skipErrorToast: true },
+  ): Observable<GateSettlementPreview> {
+    return this.requestPost<any>(
+      `${this.financeBase}/gate-settlements/preview`,
+      {},
+      { skipErrorToast: true, ...options },
+    ).pipe(map((res) => this.normalizeGateSettlementPreview(res)));
+  }
+
+  confirmGateSettlement(
+    confirmation: ConfirmGateSettlementRequest,
+    options: FinanceRequestOptions = { skipErrorToast: true },
+  ): Observable<GateSettlementReceipt> {
+    const requestId = String(confirmation?.requestId ?? '').trim();
+    const snapshotToken = String(confirmation?.snapshotToken ?? '').trim();
+    const expectedTotalAmount = confirmation?.expectedTotalAmount;
+
+    if (!requestId || !snapshotToken || !isPositiveMoney(expectedTotalAmount)) {
+      return throwError(
+        () =>
+          new Error(
+            'Invalid gate settlement confirmation: requestId, snapshotToken, and positive expectedTotalAmount are required.',
+          ),
+      );
+    }
+
+    const body: ConfirmGateSettlementRequest = {
+      requestId,
+      expectedTotalAmount: Number(expectedTotalAmount.toFixed(2)),
+      snapshotToken,
+    };
+
+    return this.requestPost<any>(
+      `${this.financeBase}/gate-settlements`,
+      body,
+      { skipErrorToast: true, ...options },
+    ).pipe(map((res) => this.normalizeGateSettlementReceipt(res)));
+  }
+
+  getGateSettlements(
+    filter: Pick<FinanceFilter, 'pageNumber' | 'pageSize' | 'from' | 'to'> = {},
+    options: FinanceRequestOptions = {},
+  ): Observable<GateSettlementHistory> {
+    const validationErr = this.validateFilterError(filter);
+    if (validationErr) return throwError(() => validationErr);
+
+    const params = this.buildBaseFilterParams({
+      pageNumber: filter.pageNumber,
+      pageSize: filter.pageSize,
+      from: filter.from,
+      to: filter.to,
+    });
+    return this.requestGet<any>(`${this.financeBase}/gate-settlements`, params, options).pipe(
+      map((res) => this.normalizeGateSettlementHistory(res)),
+    );
+  }
+
+  getGateSettlementById(
+    id: string,
+    options: FinanceRequestOptions = {},
+  ): Observable<GateSettlementReceipt> {
+    const trimmed = String(id ?? '').trim();
+    if (!trimmed) return throwError(() => new Error('Gate settlement ID is required.'));
+
+    return this.requestGet<any>(
+      `${this.financeBase}/gate-settlements/${encodeURIComponent(trimmed)}`,
+      new HttpParams(),
+      options,
+    ).pipe(map((res) => this.normalizeGateSettlementReceipt(res)));
+  }
+
+  getGateSettlementByRequestId(
+    requestId: string,
+    options: FinanceRequestOptions = { skipErrorToast: true },
+  ): Observable<GateSettlementReceipt> {
+    const trimmed = String(requestId ?? '').trim();
+    if (!trimmed) return throwError(() => new Error('Request ID is required.'));
+
+    return this.requestGet<any>(
+      `${this.financeBase}/gate-settlements/by-request/${encodeURIComponent(trimmed)}`,
+      new HttpParams(),
+      { skipErrorToast: true, ...options },
+    ).pipe(map((res) => this.normalizeGateSettlementReceipt(res)));
   }
 
   getUnsettledPayments(
@@ -411,6 +514,12 @@ export class FinanceService {
             ? rows.map(
                 (r): SettlementExplorerReceiptRow => ({
                   settlementId: this.str(r, 'settlementId', 'SettlementId'),
+                  gateSettlementId: this.nullableStr(r, 'gateSettlementId', 'GateSettlementId'),
+                  componentSettlementId: this.nullableStr(
+                    r,
+                    'componentSettlementId',
+                    'ComponentSettlementId',
+                  ),
                   settledAtUtc: this.nullableStr(r, 'settledAtUtc', 'SettledAtUtc'),
                   supervisorId: this.nullableStr(r, 'supervisorId', 'SupervisorId'),
                   lineCount: this.num(r, 'lineCount', 'LineCount'),
@@ -421,6 +530,12 @@ export class FinanceService {
             : rows.map(
                 (r): SettlementExplorerLineRow => ({
                   settlementId: this.nullableStr(r, 'settlementId', 'SettlementId'),
+                  gateSettlementId: this.nullableStr(r, 'gateSettlementId', 'GateSettlementId'),
+                  componentSettlementId: this.nullableStr(
+                    r,
+                    'componentSettlementId',
+                    'ComponentSettlementId',
+                  ),
                   settledAtUtc: this.nullableStr(r, 'settledAtUtc', 'SettledAtUtc'),
                   supervisorId: this.nullableStr(r, 'supervisorId', 'SupervisorId'),
                   cashierId: this.nullableStr(r, 'cashierId', 'CashierId'),
@@ -555,6 +670,291 @@ export class FinanceService {
       result.push({ category, sourceRecordId });
     }
     return result;
+  }
+
+  // ==================== UNIFIED GATE BALANCE & SETTLEMENT NORMALIZERS ====================
+
+  private normalizeGateCategoryTotals(raw: any): GateCategoryTotals {
+    const newMembershipAmount = this.num(raw, 'newMembershipAmount', 'NewMembershipAmount');
+    const newMembershipCount = this.num(raw, 'newMembershipCount', 'NewMembershipCount');
+    const renewalAmount = this.num(raw, 'renewalAmount', 'RenewalAmount');
+    const renewalCount = this.num(raw, 'renewalCount', 'RenewalCount');
+    const hasExplicitMembershipAmt =
+      this.pick(raw, 'membershipAmount', 'MembershipAmount') !== undefined;
+    const hasExplicitMembershipCnt =
+      this.pick(raw, 'membershipCount', 'MembershipCount') !== undefined;
+
+    return {
+      baseAmount: this.num(raw, 'baseAmount', 'BaseAmount'),
+      baseCount: this.num(raw, 'baseCount', 'BaseCount'),
+      sanctionAmount: this.num(raw, 'sanctionAmount', 'SanctionAmount'),
+      sanctionCount: this.num(raw, 'sanctionCount', 'SanctionCount'),
+      membershipAmount: hasExplicitMembershipAmt
+        ? this.num(raw, 'membershipAmount', 'MembershipAmount')
+        : sumMoneyAmounts([newMembershipAmount, renewalAmount]),
+      membershipCount: hasExplicitMembershipCnt
+        ? this.num(raw, 'membershipCount', 'MembershipCount')
+        : newMembershipCount + renewalCount,
+      newMembershipAmount,
+      newMembershipCount,
+      renewalAmount,
+      renewalCount,
+      settlementEligibleCount: this.num(
+        raw,
+        'settlementEligibleCount',
+        'SettlementEligibleCount',
+      ),
+      reviewCount: this.num(raw, 'reviewCount', 'ReviewCount'),
+    };
+  }
+
+  private normalizeGateEmployeeBalance(raw: any): GateEmployeeBalance {
+    return {
+      ...this.normalizeGateCategoryTotals(raw),
+      employeeUserId: this.nullableStr(raw, 'employeeUserId', 'EmployeeUserId'),
+      employeeName: this.nullableStr(raw, 'employeeName', 'EmployeeName'),
+      paymentCount: this.num(raw, 'paymentCount', 'PaymentCount'),
+      outstandingAmount: this.num(raw, 'outstandingAmount', 'OutstandingAmount'),
+      settlementEligibleAmount: this.num(
+        raw,
+        'settlementEligibleAmount',
+        'SettlementEligibleAmount',
+      ),
+      reviewAmount: this.num(raw, 'reviewAmount', 'ReviewAmount'),
+    };
+  }
+
+  private normalizeMembershipAction(raw: unknown): MembershipAction | null {
+    if (raw === null || raw === undefined || raw === '') return null;
+    const val = String(raw).trim().toLowerCase();
+    if (val === 'creation' || val === 'new' || val === '1') return 'Creation';
+    if (val === 'renewal' || val === 'renew' || val === '2') return 'Renewal';
+    return null;
+  }
+
+  private normalizeGatePayment(raw: any): GatePayment {
+    const source = this.normalizePaymentSource(this.pick(raw, 'source', 'Source'));
+    const rawCat = this.pick(raw, 'category', 'Category');
+    const category: PaymentCategory =
+      rawCat !== undefined && rawCat !== null && String(rawCat).trim() !== ''
+        ? this.normalizeCategory(rawCat)
+        : source === 'Membership'
+          ? 'Membership'
+          : source === 'Sanction'
+            ? 'Sanction'
+            : 'Base';
+
+    return {
+      sourceRecordId: this.str(raw, 'sourceRecordId', 'SourceRecordId'),
+      ticketId: this.nullableStr(raw, 'ticketId', 'TicketId'),
+      entryRequestId: this.nullableStr(raw, 'entryRequestId', 'EntryRequestId'),
+      ticketNumber: this.nullableStr(raw, 'ticketNumber', 'TicketNumber'),
+      vehicleNumber: this.nullableStr(raw, 'vehicleNumber', 'VehicleNumber'),
+      cardNumber: this.nullableStr(raw, 'cardNumber', 'CardNumber'),
+      employeeUserId: this.nullableStr(raw, 'employeeUserId', 'EmployeeUserId'),
+      employeeName: this.nullableStr(raw, 'employeeName', 'EmployeeName'),
+      paymentGateId: this.str(raw, 'paymentGateId', 'PaymentGateId'),
+      paymentConfirmedAtUtc: this.nullableStr(
+        raw,
+        'paymentConfirmedAtUtc',
+        'PaymentConfirmedAtUtc',
+      ),
+      businessDate: this.nullableStr(raw, 'businessDate', 'BusinessDate'),
+      legacyDate: this.bool(raw, 'legacyDate', 'LegacyDate'),
+      amount: this.num(raw, 'amount', 'Amount'),
+      pricingMode: this.nullableStr(raw, 'pricingMode', 'PricingMode'),
+      category,
+      source,
+      lifecycleStatus: this.nullableStr(raw, 'lifecycleStatus', 'LifecycleStatus'),
+      settled: this.bool(raw, 'settled', 'Settled'),
+      ambiguous: this.bool(raw, 'ambiguous', 'Ambiguous'),
+      settlementEligible: this.bool(raw, 'settlementEligible', 'SettlementEligible'),
+      membershipId: this.nullableStr(raw, 'membershipId', 'MembershipId'),
+      membershipTransactionId: this.nullableStr(
+        raw,
+        'membershipTransactionId',
+        'MembershipTransactionId',
+      ),
+      membershipAction: this.normalizeMembershipAction(
+        this.pick(raw, 'membershipAction', 'MembershipAction'),
+      ),
+      memberName: this.nullableStr(raw, 'memberName', 'MemberName'),
+    };
+  }
+
+  private normalizeGateOutstandingBalance(raw: any): GateOutstandingBalance {
+    const txRaw = this.pick(raw, 'transactions', 'Transactions') ?? {};
+    return {
+      ...this.normalizeGateCategoryTotals(raw),
+      gateId: this.str(raw, 'gateId', 'GateId'),
+      currency: this.str(raw, 'currency', 'Currency') || 'EGP',
+      totalOutstandingAmount: this.num(raw, 'totalOutstandingAmount', 'TotalOutstandingAmount'),
+      totalPaymentCount: this.num(raw, 'totalPaymentCount', 'TotalPaymentCount'),
+      settlementEligibleAmount: this.num(
+        raw,
+        'settlementEligibleAmount',
+        'SettlementEligibleAmount',
+      ),
+      reviewAmount: this.num(raw, 'reviewAmount', 'ReviewAmount'),
+      employees: this.arr(raw, 'employees', 'Employees').map((e) =>
+        this.normalizeGateEmployeeBalance(e),
+      ),
+      transactions: {
+        pageNumber: this.num(txRaw, 'pageNumber', 'PageNumber') || 1,
+        pageSize: this.num(txRaw, 'pageSize', 'PageSize') || DEFAULT_FINANCE_PAGE_SIZE,
+        employeeUserId: this.nullableStr(txRaw, 'employeeUserId', 'EmployeeUserId'),
+        totalItems: this.num(txRaw, 'totalItems', 'TotalItems'),
+        filteredOutstandingAmount: this.num(
+          txRaw,
+          'filteredOutstandingAmount',
+          'FilteredOutstandingAmount',
+        ),
+        data: this.arr(txRaw, 'data', 'Data').map((p) => this.normalizeGatePayment(p)),
+      },
+    };
+  }
+
+  private normalizeGateSettlementPreview(raw: any): GateSettlementPreview {
+    const blockingRaw = this.arr(raw, 'blockingReasons', 'BlockingReasons');
+    const blockingReasons = blockingRaw
+      .map((item) =>
+        typeof item === 'string'
+          ? item
+          : String(item?.message ?? item?.Message ?? item?.code ?? item?.Code ?? ''),
+      )
+      .filter((s) => s.trim().length > 0);
+
+    return {
+      ...this.normalizeGateCategoryTotals(raw),
+      gateId: this.str(raw, 'gateId', 'GateId'),
+      currency: this.str(raw, 'currency', 'Currency') || 'EGP',
+      totalOutstandingAmount: this.num(raw, 'totalOutstandingAmount', 'TotalOutstandingAmount'),
+      totalPaymentCount: this.num(
+        raw,
+        'totalPaymentCount',
+        'TotalPaymentCount',
+        'transactionCount',
+        'TransactionCount',
+      ),
+      transactionCount: this.num(
+        raw,
+        'transactionCount',
+        'TransactionCount',
+        'totalPaymentCount',
+        'TotalPaymentCount',
+      ),
+      settlementEligibleAmount: this.num(
+        raw,
+        'settlementEligibleAmount',
+        'SettlementEligibleAmount',
+      ),
+      reviewAmount: this.num(raw, 'reviewAmount', 'ReviewAmount'),
+      employees: this.arr(raw, 'employees', 'Employees').map((e) =>
+        this.normalizeGateEmployeeBalance(e),
+      ),
+      canSettle: this.bool(raw, 'canSettle', 'CanSettle'),
+      blockingReasons,
+      snapshotToken: this.str(raw, 'snapshotToken', 'SnapshotToken'),
+    };
+  }
+
+  private normalizeGateSettlementPaymentLine(raw: any): GateSettlementPaymentLine {
+    const source = this.normalizePaymentSource(this.pick(raw, 'source', 'Source'));
+    const rawCat = this.pick(raw, 'category', 'Category');
+    const category: PaymentCategory =
+      rawCat !== undefined && rawCat !== null && String(rawCat).trim() !== ''
+        ? this.normalizeCategory(rawCat)
+        : source === 'Membership'
+          ? 'Membership'
+          : source === 'Sanction'
+            ? 'Sanction'
+            : 'Base';
+
+    return {
+      category,
+      sourceRecordId: this.str(raw, 'sourceRecordId', 'SourceRecordId'),
+      source,
+      ticketId: this.nullableStr(raw, 'ticketId', 'TicketId'),
+      entryRequestId: this.nullableStr(raw, 'entryRequestId', 'EntryRequestId'),
+      ticketNumber: this.nullableStr(raw, 'ticketNumber', 'TicketNumber'),
+      vehicleNumber: this.nullableStr(raw, 'vehicleNumber', 'VehicleNumber'),
+      cardNumber: this.nullableStr(raw, 'cardNumber', 'CardNumber'),
+      membershipId: this.nullableStr(raw, 'membershipId', 'MembershipId'),
+      membershipTransactionId: this.nullableStr(
+        raw,
+        'membershipTransactionId',
+        'MembershipTransactionId',
+      ),
+      memberName: this.nullableStr(raw, 'memberName', 'MemberName'),
+      employeeUserId: this.nullableStr(raw, 'employeeUserId', 'EmployeeUserId'),
+      employeeName: this.nullableStr(raw, 'employeeName', 'EmployeeName'),
+      paymentGateId: this.str(raw, 'paymentGateId', 'PaymentGateId'),
+      paymentConfirmedAtUtc: this.nullableStr(
+        raw,
+        'paymentConfirmedAtUtc',
+        'PaymentConfirmedAtUtc',
+      ),
+      businessDate: this.nullableStr(raw, 'businessDate', 'BusinessDate'),
+      legacyDate: this.bool(raw, 'legacyDate', 'LegacyDate'),
+      amount: this.num(raw, 'amount', 'Amount'),
+      pricingMode: this.normalizePricingMode(this.pick(raw, 'pricingMode', 'PricingMode')),
+      lifecycleStatus: this.nullableStr(raw, 'lifecycleStatus', 'LifecycleStatus'),
+    };
+  }
+
+  private normalizeGateSettlementItem(raw: any): GateSettlementItem {
+    const paymentRaw = this.pick(raw, 'payment', 'Payment') ?? raw ?? {};
+    return {
+      componentSettlementId: this.str(raw, 'componentSettlementId', 'ComponentSettlementId'),
+      membershipAction: this.normalizeMembershipAction(
+        this.pick(raw, 'membershipAction', 'MembershipAction') ??
+          this.pick(paymentRaw, 'membershipAction', 'MembershipAction'),
+      ),
+      payment: this.normalizeGateSettlementPaymentLine(paymentRaw),
+    };
+  }
+
+  private normalizeGateSettlementReceipt(raw: any): GateSettlementReceipt {
+    return {
+      ...this.normalizeGateCategoryTotals(raw),
+      gateSettlementId: this.str(raw, 'gateSettlementId', 'GateSettlementId'),
+      requestId: this.str(raw, 'requestId', 'RequestId'),
+      gateId: this.str(raw, 'gateId', 'GateId'),
+      supervisorUserId: this.str(raw, 'supervisorUserId', 'SupervisorUserId'),
+      supervisorName: this.str(raw, 'supervisorName', 'SupervisorName'),
+      settledAtUtc: this.str(raw, 'settledAtUtc', 'SettledAtUtc'),
+      businessDate: this.str(raw, 'businessDate', 'BusinessDate'),
+      currency: this.str(raw, 'currency', 'Currency') || 'EGP',
+      totalAmount: this.num(raw, 'totalAmount', 'TotalAmount'),
+      transactionCount: this.num(raw, 'transactionCount', 'TransactionCount'),
+      employees: this.arr(raw, 'employees', 'Employees').map((e) =>
+        this.normalizeGateEmployeeBalance(e),
+      ),
+      parkingSettlementIds: this.arr(raw, 'parkingSettlementIds', 'ParkingSettlementIds').map(
+        (id) => String(id),
+      ),
+      membershipSettlementIds: this.arr(
+        raw,
+        'membershipSettlementIds',
+        'MembershipSettlementIds',
+      ).map((id) => String(id)),
+      items: this.arr(raw, 'items', 'Items').map((item) =>
+        this.normalizeGateSettlementItem(item),
+      ),
+    };
+  }
+
+  private normalizeGateSettlementHistory(raw: any): GateSettlementHistory {
+    return {
+      pageNumber: this.num(raw, 'pageNumber', 'PageNumber') || 1,
+      pageSize: this.num(raw, 'pageSize', 'PageSize') || DEFAULT_FINANCE_PAGE_SIZE,
+      totalItems: this.num(raw, 'totalItems', 'TotalItems'),
+      totalAmount: this.num(raw, 'totalAmount', 'TotalAmount'),
+      transactionCount: this.num(raw, 'transactionCount', 'TransactionCount'),
+      data: this.arr(raw, 'data', 'Data').map((item) =>
+        this.normalizeGateSettlementReceipt(item),
+      ),
+    };
   }
 
   // ==================== DTO NORMALIZERS ====================

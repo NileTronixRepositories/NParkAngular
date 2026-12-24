@@ -83,13 +83,17 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       return { router };
     }
 
-    it('TC-04: blocks Supervisor without CollectTickets from /finance/settlement and /supervisor/reports', () => {
+    it('TC-04: blocks Supervisor without CollectTickets + SettleMemberships from /finance/settlement and without CollectTickets from /supervisor/reports', () => {
       setupGuard('Supervisor', ['GetTickets'], 'gate-1', 1);
 
       const settlement = TestBed.runInInjectionContext(() =>
         authGuard(
           {
-            data: { roles: ['Supervisor'], permissions: ['CollectTickets'], sessionScope: 'gate' },
+            data: {
+              roles: ['Supervisor'],
+              permissions: ['CollectTickets', 'SettleMemberships'],
+              sessionScope: 'gate',
+            },
           } as unknown as ActivatedRouteSnapshot,
           { url: '/finance/settlement' } as RouterStateSnapshot,
         ),
@@ -107,7 +111,7 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       expect(reports).toBeFalse();
     });
 
-    it('TC-05: blocks Supervisor without SettleMemberships from both office and gate membership collection', () => {
+    it('TC-05: blocks Supervisor without SettleMemberships from office membership collection and unified gate settlement', () => {
       setupGuard('Supervisor', ['GetTickets', 'CollectTickets'], null, null);
       const office = TestBed.runInInjectionContext(() =>
         authGuard(
@@ -124,23 +128,23 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       expect(office).toBeFalse();
 
       setupGuard('Supervisor', ['GetTickets', 'CollectTickets'], 'gate-1', 1);
-      const gateMem = TestBed.runInInjectionContext(() =>
+      const gateUnified = TestBed.runInInjectionContext(() =>
         authGuard(
           {
             data: {
               roles: ['Supervisor'],
-              permissions: ['SettleMemberships'],
+              permissions: ['CollectTickets', 'SettleMemberships'],
               sessionScope: 'gate',
             },
           } as unknown as ActivatedRouteSnapshot,
-          { url: '/supervisor/gate-membership-collection' } as RouterStateSnapshot,
+          { url: '/finance/settlement' } as RouterStateSnapshot,
         ),
       );
-      expect(gateMem).toBeFalse();
+      expect(gateUnified).toBeFalse();
     });
 
-    it('TC-06: blocks Supervisor without GetTickets from /tickets/entry and redirects to /finance/settlement when CollectTickets is present', () => {
-      setupGuard('Supervisor', ['CollectTickets'], 'gate-1', 1);
+    it('TC-06: blocks Supervisor without GetTickets from /tickets/entry and redirects to /finance/settlement when both settlement permissions are present', () => {
+      setupGuard('Supervisor', ['CollectTickets', 'SettleMemberships'], 'gate-1', 1);
       const entryResult = TestBed.runInInjectionContext(() =>
         authGuard(
           {
@@ -157,7 +161,7 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       expect(String(entryResult)).toContain('/finance/settlement');
     });
 
-    it('TC-24 & TC-25: enforces strict office (gateless) vs gate membership collection scopes', () => {
+    it('TC-24 & TC-25: enforces strict office (gateless) membership collection vs unified gate settlement scopes', () => {
       setupGuard('Supervisor', ['SettleMemberships'], null, null);
       expect(
         TestBed.runInInjectionContext(() =>
@@ -180,27 +184,27 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
             {
               data: {
                 roles: ['Supervisor'],
-                permissions: ['SettleMemberships'],
+                permissions: ['CollectTickets', 'SettleMemberships'],
                 sessionScope: 'gate',
               },
             } as unknown as ActivatedRouteSnapshot,
-            { url: '/supervisor/gate-membership-collection' } as RouterStateSnapshot,
+            { url: '/finance/settlement' } as RouterStateSnapshot,
           ),
         ),
       ).toBeFalse();
 
-      setupGuard('Supervisor', ['SettleMemberships'], 'gate-2', 2);
+      setupGuard('Supervisor', ['CollectTickets', 'SettleMemberships'], 'gate-2', 2);
       expect(
         TestBed.runInInjectionContext(() =>
           authGuard(
             {
               data: {
                 roles: ['Supervisor'],
-                permissions: ['SettleMemberships'],
+                permissions: ['CollectTickets', 'SettleMemberships'],
                 sessionScope: 'gate',
               },
             } as unknown as ActivatedRouteSnapshot,
-            { url: '/supervisor/gate-membership-collection' } as RouterStateSnapshot,
+            { url: '/finance/settlement' } as RouterStateSnapshot,
           ),
         ),
       ).toBeTrue();
@@ -256,7 +260,7 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       expect(cmp.authError()).toBeTruthy();
       expect(auth.token).toBe(cashierJwt);
 
-      // TC-08: Valid temporary supervisor login isolates token and keeps cashier token intact
+      // TC-08: Valid temporary supervisor login requires CollectTickets + SettleMemberships and keeps cashier token intact
       cmp.username = 'supervisor.demo';
       cmp.password = 'secret';
       cmp.authenticateSupervisor();
@@ -266,10 +270,10 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
           sub: 'sup-1',
           role: 'Supervisor',
           gateId: 'gate-2',
-          permission: ['CollectTickets'],
+          permission: ['CollectTickets', 'SettleMemberships'],
         }),
         roleName: 'Supervisor',
-        permissions: ['CollectTickets'],
+        permissions: ['CollectTickets', 'SettleMemberships'],
       });
       // Optional cashier-name enrichment call uses isolated temp token
       const balReq = http.expectOne((r) => r.url.endsWith('/Finance/gate-outstanding-balance'));
@@ -338,7 +342,7 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       http.verify();
     });
 
-    it('enforces 366-day max explorer span, resolves cashierName from balances, and surfaces UndatedPaymentsExcluded warning', () => {
+    it('enforces 366-day max explorer span and loads unified whole-drawer preview and balance', () => {
       expect(
         validateFinanceDateRange('2025-01-01', '2026-01-01', MAX_FINANCE_EXPLORER_SPAN_DAYS).valid,
       ).toBeTrue();
@@ -353,7 +357,7 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
           userId: 'sup-1',
           role: 'Supervisor',
           gateId: 'gate-1',
-          permission: ['CollectTickets'],
+          permission: ['CollectTickets', 'SettleMemberships'],
         }),
       );
       sessionStorage.setItem(
@@ -361,7 +365,7 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
         JSON.stringify({
           role: 'Supervisor',
           userName: 'sup.one',
-          permissions: ['CollectTickets'],
+          permissions: ['CollectTickets', 'SettleMemberships'],
           gateId: 'gate-1',
           gateDevicePeripheral: { gateNumber: 1, gateType: 1 },
         }),
@@ -379,42 +383,64 @@ describe('Supervisor Module — Complete Business Logic & API Integration (TC-01
       cmp.supervisorUserId = 'sup-1';
       fixture.detectChanges();
 
-      const balReq = http.expectOne((r) => r.url.endsWith('/Finance/balances'));
-      balReq.flush({
-        data: [
+      http.expectOne((r) => r.url.endsWith('/Finance/gate-settlements/preview')).flush({
+        gateId: 'gate-1',
+        currency: 'EGP',
+        totalOutstandingAmount: 60,
+        totalPaymentCount: 2,
+        transactionCount: 2,
+        baseAmount: 60,
+        baseCount: 2,
+        sanctionAmount: 0,
+        sanctionCount: 0,
+        membershipAmount: 0,
+        membershipCount: 0,
+        newMembershipAmount: 0,
+        newMembershipCount: 0,
+        renewalAmount: 0,
+        renewalCount: 0,
+        settlementEligibleAmount: 60,
+        settlementEligibleCount: 2,
+        reviewAmount: 0,
+        reviewCount: 0,
+        employees: [
           {
-            cashierId: 'cashier-from-balance',
-            cashierName: 'Mona Cashier',
-            paymentGateId: 'gate-1',
-            gateNumber: 1,
-            baseCount: 2,
+            employeeUserId: 'cashier-from-balance',
+            employeeName: 'Mona Cashier',
+            paymentCount: 2,
+            outstandingAmount: 60,
+            settlementEligibleAmount: 60,
+            reviewAmount: 0,
             baseAmount: 60,
-            sanctionCount: 0,
-            sanctionAmount: 0,
-            membershipCount: 0,
-            membershipAmount: 0,
-            totalAmount: 60,
-            transactionCount: 2,
+            baseCount: 2,
           },
         ],
-        pagination: { pageNumber: 1, pageSize: 25, totalItems: 1 },
-        totals: { unsettledAmount: 60, baseAmount: 60, baseCount: 2, sanctionAmount: 0, sanctionCount: 0, transactionCount: 2 },
-        metadata: {
-          accessScope: 'Gate',
-          scopeGateId: 'gate-1',
-          dataStatus: 'Partial',
-          warnings: ['UndatedPaymentsExcluded'],
-        },
+        canSettle: true,
+        blockingReasons: [],
+        snapshotToken: 'snap-60',
       });
+      http.expectOne((r) => r.url.endsWith('/Finance/gate-outstanding-balance')).flush({
+        gateId: 'gate-1',
+        currency: 'EGP',
+        totalOutstandingAmount: 60,
+        totalPaymentCount: 2,
+        settlementEligibleAmount: 60,
+        reviewAmount: 0,
+        employees: [],
+        transactions: { pageNumber: 1, pageSize: 25, employeeUserId: null, totalItems: 0, filteredOutstandingAmount: 60, data: [] },
+      });
+      http
+        .expectOne((r) => r.url.endsWith('/Finance/gate-settlements') && r.method === 'GET')
+        .flush({ pageNumber: 1, pageSize: 25, totalItems: 0, totalAmount: 0, transactionCount: 0, data: [] });
 
-      expect(cmp.employeeLabel('cashier-from-balance')).toBe('Mona Cashier');
-      expect(cmp.undatedExcludedWarning()).toBeTrue();
+      expect(cmp.previewResult()?.employees[0]?.employeeName).toBe('Mona Cashier');
 
-      // > 366 days blocked without HTTP request
-      cmp.filterFrom.set('2025-01-01');
-      cmp.filterTo.set('2026-01-02');
-      cmp.loadEmployees();
-      http.expectNone((r) => r.url.endsWith('/Finance/balances'));
+      // > 366 days blocked in legacy explorer without HTTP request
+      cmp.historyMode.set('legacyReceipts');
+      cmp.historyFrom.set('2025-01-01');
+      cmp.historyTo.set('2026-01-02');
+      cmp.applyHistoryFilters();
+      http.expectNone((r) => r.url.endsWith('/Finance/settlements/explorer'));
       http.verify();
     });
   });

@@ -15,7 +15,7 @@
           </span>
           <div class="min-w-0">
             <h5 class="mb-0 fw-bold text-truncate">
-              {{ isRTL() ? 'تسوية وتحصيل البوابة' : 'Gate Parking Settlement' }}
+              {{ isRTL() ? 'تسوية خزينة البوابة الموحدة' : 'Unified Gate Cash Settlement' }}
             </h5>
             <div class="fin-sup-subtitle-row">
               <span class="fin-sup-subtitle" *ngIf="gateNumber != null">
@@ -92,8 +92,8 @@
           <div>
             {{
               isRTL()
-                ? 'يرجى تسجيل دخول المشرف للمتابعة إلى تسوية مدفوعات المواقف. لن يتم تغيير جلسة الكاشير الحالية.'
-                : 'Authenticate as an authorized gate Supervisor to review and settle parking payments. The active cashier session will remain untouched.'
+                ? 'يرجى تسجيل دخول المشرف (بصلاحيتي CollectTickets و SettleMemberships) لتسوية كامل خزينة البوابة. لن يتم تغيير جلسة الكاشير الحالية.'
+                : 'Authenticate as an authorized gate Supervisor (CollectTickets + SettleMemberships) to settle the entire gate cash drawer. The active cashier session will remain untouched.'
             }}
           </div>
           <div class="fin-sup-cashier-note" *ngIf="activeCashierName">

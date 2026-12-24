@@ -1,2308 +1,984 @@
 <div
   class="fin-panel"
   [class.fin-panel--compact]="compact"
-  [class.fin-panel--quick]="gateQuickMode"
   [attr.dir]="dir()"
-  [class.fin-rtl]="isRTL()"
 >
-  <ng-container *ngIf="!gateQuickMode">
-  <!-- Toolbar Row: Segmented Tabs + Operation State & Scope Chips -->
-  <div class="fin-toolbar-row">
-    <div class="segmented-tabs" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        class="seg-tab"
-        [class.is-active]="activeTab() === 'employees'"
-        [attr.aria-selected]="activeTab() === 'employees'"
-        (click)="switchTab('employees')"
-      >
-        <i class="fa-solid fa-users"></i>
-        <span>{{ 'tabEmployees' | t }}</span>
-        <span class="seg-count mono" *ngIf="employeesTotalItems() !== null">
-          {{ employeesTotalItems() }}
+  <!-- ==================== TOOLBAR (Full Mode Only) ==================== -->
+  @if (!gateQuickMode) {
+    <div class="fin-toolbar-row">
+      <div class="segmented-tabs" role="tablist">
+        <button
+          type="button"
+          class="seg-tab"
+          role="tab"
+          [class.is-active]="activeTab() === 'drawer'"
+          [attr.aria-selected]="activeTab() === 'drawer'"
+          (click)="switchTab('drawer')"
+        >
+          <i class="fa-solid fa-cash-register" aria-hidden="true"></i>
+          <span>{{ 'tabDrawer' | t }}</span>
+          @if (previewResult(); as p) {
+            <span class="seg-count mono">{{ p.transactionCount }}</span>
+          }
+        </button>
+
+        <button
+          type="button"
+          class="seg-tab"
+          role="tab"
+          [class.is-active]="activeTab() === 'history'"
+          [attr.aria-selected]="activeTab() === 'history'"
+          (click)="switchTab('history')"
+        >
+          <i class="fa-solid fa-receipt" aria-hidden="true"></i>
+          <span>{{ 'tabHistory' | t }}</span>
+          @if (historyTotalItems() !== null) {
+            <span class="seg-count mono">{{ historyTotalItems() }}</span>
+          }
+        </button>
+      </div>
+
+      <div class="fin-scope-group">
+        <span class="fin-state-badge" [attr.data-state]="operationState()">
+          {{ ('state' + operationState()) | t }}
         </span>
-      </button>
-
-      <button
-        type="button"
-        role="tab"
-        class="seg-tab"
-        [class.is-active]="activeTab() === 'unsettled'"
-        [attr.aria-selected]="activeTab() === 'unsettled'"
-        (click)="switchTab('unsettled')"
-      >
-        <i class="fa-solid fa-file-invoice-dollar"></i>
-        <span>{{ 'tabUnsettled' | t }}</span>
-        <span class="seg-count mono" *ngIf="selectedCount() > 0">{{ selectedCount() }}</span>
-      </button>
-
-      <button
-        *ngIf="canSubmitParkingSettlement"
-        type="button"
-        role="tab"
-        class="seg-tab"
-        [class.is-active]="activeTab() === 'history'"
-        [attr.aria-selected]="activeTab() === 'history'"
-        (click)="switchTab('history')"
-      >
-        <i class="fa-solid fa-clock-rotate-left"></i>
-        <span>{{ 'tabHistory' | t }}</span>
-      </button>
+        <button
+          type="button"
+          class="us-btn-outline"
+          [disabled]="previewLoading() || detailsLoading() || isSelectionFrozen"
+          (click)="refreshAll()"
+        >
+          <i class="fa-solid fa-rotate" [class.fa-spin]="previewLoading() || detailsLoading()"></i>
+          <span>{{ 'refresh' | t }}</span>
+        </button>
+      </div>
     </div>
+  }
 
-    <div class="fin-scope-group">
-      <span class="fin-state-badge" [attr.data-state]="operationState()">
-        <i class="fa-solid fa-circle-dot"></i>
-        <span>{{ operationStateLabel() }}</span>
-      </span>
-      <span class="fin-scope-chip" *ngIf="gateNumber != null || effectiveGateId()">
-        <i class="fa-solid fa-door-open"></i>
-        <span>{{ t('gate') }}: {{ gateNumber != null ? gateNumber : gateLabel(effectiveGateId()) }}</span>
-      </span>
-      <span class="fin-scope-chip" *ngIf="supervisorName">
-        <i class="fa-solid fa-user-shield"></i>
-        <span>{{ supervisorName }}</span>
-      </span>
-    </div>
-  </div>
-
-  <!-- Outcome Unknown / RequestConflict Recovery Banner (WP I) -->
-  <div
-    class="sc-recovery-banner"
-    [class.sc-recovery-banner--conflict]="pending.status === 'RequestConflict'"
-    *ngIf="pendingRecovery() as pending"
-    role="alert"
-  >
-    <div class="sc-recovery-banner__content">
-      <span class="sc-recovery-banner__icon">
-        <i class="fa-solid fa-triangle-exclamation"></i>
-      </span>
-      <div class="min-w-0 flex-grow-1">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
-          <div class="sc-recovery-banner__title">
+  <!-- ==================== PENDING RECOVERY BANNER (WP J1) ==================== -->
+  @if (pendingRecovery(); as pending) {
+    <div class="us-banner us-banner--warning" role="alert">
+      <div class="us-banner__content">
+        <div class="fw-bold d-flex align-items-center gap-2">
+          <i class="fa-solid fa-triangle-exclamation text-warning" aria-hidden="true"></i>
+          <span>
             {{
               pending.status === 'RequestConflict'
                 ? ('requestConflictTitle' | t)
                 : ('outcomeUnknownTitle' | t)
             }}
-          </div>
-          <span class="amount-pill amount-pill--amber mono num-isolate" dir="ltr">
-            {{ formatMoneyValue(pending.expectedTotalAmount) }}
           </span>
         </div>
-
-        <p class="sc-recovery-banner__msg mb-1">
+        <div class="x-small text-secondary mt-1">
           {{
             pending.status === 'RequestConflict'
               ? ('requestConflictDesc' | t)
               : ('outcomeUnknownDesc' | t)
           }}
-        </p>
-
-        <div class="sc-recovery-banner__meta mono" dir="ltr">
-          <span>{{ 'requestId' | t }}: {{ pending.requestId }}</span>
-          <span>· {{ 'employee' | t }}: {{ employeeLabel(pending.employeeUserId) }}</span>
-          <span>· {{ 'selectedCountLabel' | t }}: {{ pending.items.length }}</span>
         </div>
-
-        <div class="sc-recovery-banner__info mt-2" *ngIf="recoveryInfoMessage() as infoMsg">
-          <i class="fa-solid fa-circle-info"></i>
-          <span>{{ infoMsg }}</span>
+        <div class="x-small mono text-muted mt-1" dir="ltr">
+          {{ 'requestId' | t }}: {{ pending.requestId }} · {{ formatAmount(pending.expectedTotalAmount) }} {{ 'egp' | t }}
         </div>
+        @if (recoveryInfoMessage(); as note) {
+          <div class="x-small fw-semibold text-danger mt-1">{{ note }}</div>
+        }
       </div>
-    </div>
 
-    <div class="sc-recovery-banner__actions">
-      <button
-        type="button"
-        class="btn btn-fin-outline"
-        [disabled]="checkingPendingRequest() || submittingSettlement()"
-        (click)="checkPendingSettlementByRequestId()"
-      >
-        <span *ngIf="checkingPendingRequest()" class="spinner-border spinner-border-sm"></span>
-        <i *ngIf="!checkingPendingRequest()" class="fa-solid fa-magnifying-glass"></i>
-        <span>
-          {{ checkingPendingRequest() ? ('checkingOriginalRequest' | t) : ('checkOriginalRequestBtn' | t) }}
-        </span>
-      </button>
-
-      <button
-        *ngIf="pending.status !== 'RequestConflict'"
-        type="button"
-        class="btn btn-fin-warning"
-        [disabled]="submittingSettlement() || checkingPendingRequest()"
-        (click)="replayPendingSettlement()"
-      >
-        <span *ngIf="submittingSettlement()" class="spinner-border spinner-border-sm"></span>
-        <i *ngIf="!submittingSettlement()" class="fa-solid fa-rotate-right"></i>
-        <span>{{ 'replayOriginalSettlementBtn' | t }}</span>
-      </button>
-
-      <button
-        *ngIf="pending.status === 'RequestConflict'"
-        type="button"
-        class="btn btn-fin-danger-outline"
-        [disabled]="submittingSettlement()"
-        (click)="dismissConflictAfterInvestigation()"
-      >
-        {{ 'dismissConflictBtn' | t }}
-      </button>
-    </div>
-  </div>
-
-  <!-- Terminology & Scope Hints -->
-  <div class="fin-hints-row" *ngIf="activeTab() !== 'history'">
-    <div class="terminology-hint">
-      <i class="fa-solid fa-calendar-check"></i>
-      <span>{{ 'allDatesDefaultHint' | t }}</span>
-    </div>
-    <div class="terminology-hint" *ngIf="undatedExcludedWarning()" role="status">
-      <i class="fa-solid fa-circle-info"></i>
-      <span>{{ 'undatedPaymentsExcludedWarning' | t }}</span>
-    </div>
-    <div class="terminology-hint" *ngIf="canReadMemberships">
-      <i class="fa-solid fa-id-badge"></i>
-      <span>{{ 'membershipSeparateNote' | t }}</span>
-      <a [routerLink]="membershipCollectionRoute" class="fin-inline-link">
-        {{ 'openMembershipCollection' | t }}
-      </a>
-    </div>
-  </div>
-
-  <!-- Financial Overview Strip from Gate Outstanding Balance (API 11) -->
-  <div class="kpi-strip kpi-strip--3 mb-2" *ngIf="gateOverview as ov">
-    <div class="kpi-cell kpi-cell--navy">
-      <div class="kpi-cell__head">
-        <span class="kpi-cell__label">{{ 'totalOutstanding' | t }}</span>
-        <span class="kpi-icon kpi-icon--navy"><i class="fa-solid fa-wallet"></i></span>
-      </div>
-      <div class="kpi-cell__value-row kpi-cell__value-row--split">
-        <strong class="kpi-cell__value kpi-cell__value--navy num-isolate" dir="ltr">
-          {{ formatMoneyValue(ov.totalOutstandingAmount) }}
-        </strong>
-        <span class="quota-pill mono">{{ ov.totalPaymentCount }} {{ 'txUnit' | t }}</span>
-      </div>
-    </div>
-
-    <div class="kpi-cell">
-      <div class="kpi-cell__head">
-        <span class="kpi-cell__label">{{ 'settlementEligibleTotal' | t }}</span>
-        <span class="kpi-icon kpi-icon--green"><i class="fa-solid fa-circle-check"></i></span>
-      </div>
-      <div class="kpi-cell__value-row kpi-cell__value-row--split">
-        <strong class="kpi-cell__value kpi-cell__value--emerald num-isolate" dir="ltr">
-          {{ formatMoneyValue(ov.settlementEligibleAmount) }}
-        </strong>
-        <span class="fin-pill fin-pill--indigo mono" *ngIf="ov.baseCount != null">
-          {{ 'catBase' | t }}: {{ formatMoneyValue(ov.baseAmount) }} ({{ ov.baseCount }})
-        </span>
-      </div>
-    </div>
-
-    <div class="kpi-cell">
-      <div class="kpi-cell__head">
-        <span class="kpi-cell__label">{{ 'reviewTotal' | t }}</span>
-        <span class="kpi-icon kpi-icon--amber"><i class="fa-solid fa-triangle-exclamation"></i></span>
-      </div>
-      <div class="kpi-cell__value-row kpi-cell__value-row--split">
-        <strong class="kpi-cell__value num-isolate" dir="ltr">
-          {{ formatMoneyValue(ov.reviewAmount) }}
-        </strong>
-        <span class="fin-pill fin-pill--amber mono" *ngIf="ov.sanctionCount != null">
-          {{ 'catSanction' | t }}: {{ formatMoneyValue(ov.sanctionAmount) }} ({{ ov.sanctionCount }})
-        </span>
-      </div>
-    </div>
-  </div>
-
-  <!-- Filters Card (Employees & Unsettled tabs) -->
-  <div class="card fin-card fin-filters-card" *ngIf="activeTab() !== 'history'">
-    <div class="card-header d-flex align-items-center justify-content-between gap-2">
-      <div class="d-flex align-items-center gap-2">
-        <span class="panel-icon panel-icon--indigo">
-          <i class="fa-solid fa-sliders"></i>
-        </span>
-        <h6 class="mb-0 fw-bold">{{ 'filtersTitle' | t }}</h6>
-      </div>
-    </div>
-
-    <div class="card-body">
-      <div class="filters-grid">
-        <div>
-          <label class="form-label field-label mb-1">{{ 'paymentFromDate' | t }}</label>
-          <input
-            type="date"
-            class="form-control form-control-sm fin-input"
-            dir="ltr"
-            [ngModel]="filterFrom()"
-            (ngModelChange)="filterFrom.set($event)"
-          />
-        </div>
-
-        <div>
-          <label class="form-label field-label mb-1">{{ 'paymentToDate' | t }}</label>
-          <input
-            type="date"
-            class="form-control form-control-sm fin-input"
-            dir="ltr"
-            [ngModel]="filterTo()"
-            (ngModelChange)="filterTo.set($event)"
-          />
-        </div>
-
-        <div>
-          <label class="form-label field-label mb-1">{{ 'category' | t }}</label>
-          <select
-            class="form-select form-select-sm fin-input"
-            [ngModel]="filterCategory()"
-            (ngModelChange)="filterCategory.set($event)"
-          >
-            <option value="">{{ 'allCategories' | t }}</option>
-            <option value="Base">{{ 'catBase' | t }}</option>
-            <option value="Sanction">{{ 'catSanction' | t }}</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="form-label field-label mb-1">{{ 'rowsPerPage' | t }}</label>
-          <select
-            class="form-select form-select-sm fin-input"
-            [ngModel]="unsettledPageSize()"
-            (ngModelChange)="onPageSizeChange($event)"
-          >
-            <option [value]="10">10</option>
-            <option [value]="25">25</option>
-            <option [value]="50">50</option>
-            <option [value]="100">100</option>
-          </select>
-        </div>
-
-        <div class="filter-action-btns">
-          <button type="button" class="btn btn-fin-primary" (click)="applyUnsettledFilters()">
+      <div class="d-flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="us-btn-amber"
+          [disabled]="checkingPendingRequest() || submittingSettlement()"
+          (click)="checkPendingSettlementByRequestId()"
+        >
+          @if (checkingPendingRequest()) {
+            <span class="spinner-border spinner-border-sm"></span>
+            {{ 'checkingOriginalRequest' | t }}
+          } @else {
             <i class="fa-solid fa-magnifying-glass"></i>
-            <span>{{ 'applyFilters' | t }}</span>
-          </button>
-          <button
-            type="button"
-            class="btn btn-fin-clear"
-            (click)="clearUnsettledFilters()"
-            [title]="'clearFilters' | t"
-            [attr.aria-label]="'clearFilters' | t"
-          >
-            <i class="fa-solid fa-rotate-left"></i>
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ==================== TAB 1: EMPLOYEE OUTSTANDING BALANCES ==================== -->
-  <section *ngIf="activeTab() === 'employees'" class="fin-section">
-    <div class="kpi-strip kpi-strip--3" *ngIf="employeesTotals() as totals">
-      <div class="kpi-cell kpi-cell--navy">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'totalOutstanding' | t }}</span>
-          <span class="kpi-icon kpi-icon--navy"><i class="fa-solid fa-wallet"></i></span>
-        </div>
-        <div class="kpi-cell__value-row kpi-cell__value-row--split">
-          <strong class="kpi-cell__value kpi-cell__value--navy num-isolate" dir="ltr">
-            {{ formatMoneyValue(totals.unsettledAmount) }}
-          </strong>
-          <span class="quota-pill mono">{{ totals.transactionCount }} {{ 'txUnit' | t }}</span>
-        </div>
-      </div>
-
-      <div class="kpi-cell">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'baseTotal' | t }}</span>
-          <span class="kpi-icon kpi-icon--blue"><i class="fa-solid fa-ticket"></i></span>
-        </div>
-        <div class="kpi-cell__value-row kpi-cell__value-row--split">
-          <strong class="kpi-cell__value num-isolate" dir="ltr">
-            {{ formatMoneyValue(totals.baseAmount) }}
-          </strong>
-          <span class="fin-pill fin-pill--indigo mono">{{ totals.baseCount }}</span>
-        </div>
-      </div>
-
-      <div class="kpi-cell">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'sanctionTotal' | t }}</span>
-          <span class="kpi-icon kpi-icon--amber"><i class="fa-solid fa-gavel"></i></span>
-        </div>
-        <div class="kpi-cell__value-row kpi-cell__value-row--split">
-          <strong class="kpi-cell__value num-isolate" dir="ltr">
-            {{ formatMoneyValue(totals.sanctionAmount) }}
-          </strong>
-          <span class="fin-pill fin-pill--amber mono">{{ totals.sanctionCount }}</span>
-        </div>
-      </div>
-
-    </div>
-
-    <div class="card fin-card fin-table-card">
-      <div class="card-header d-flex align-items-center justify-content-between gap-2 flex-wrap">
-        <div class="d-flex align-items-center gap-2">
-          <span class="panel-icon panel-icon--emerald">
-            <i class="fa-solid fa-users"></i>
-          </span>
-          <h6 class="mb-0 fw-bold">{{ 'tabEmployees' | t }}</h6>
-          <span class="count-pill count-pill--indigo mono" *ngIf="employeesTotalItems() !== null">
-            {{ employeesTotalItems() }}
-          </span>
-        </div>
-      </div>
-
-      <div *ngIf="employeesLoading()" class="fin-loading-state">
-        <span class="spinner-border spinner-border-sm text-dark me-2"></span>
-        <span>{{ 'loading' | t }}</span>
-      </div>
-
-      <div *ngIf="employeesError() as errMsg" class="fin-error-banner m-3" role="alert">
-        <div><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ errMsg }}</div>
-        <button type="button" class="btn btn-fin-danger-outline" (click)="loadEmployees()">
-          <i class="fa-solid fa-rotate-right"></i>
-          <span>{{ 'retry' | t }}</span>
+            {{ 'checkOriginalRequestBtn' | t }}
+          }
         </button>
-      </div>
 
-      <div class="table-responsive" *ngIf="!employeesLoading() && !employeesError()">
-        <table class="table fin-table align-middle mb-0">
-          <thead>
-            <tr>
-              <th>{{ 'colEmployee' | t }}</th>
-              <th>{{ 'colGate' | t }}</th>
-              <th class="text-end">{{ 'colBase' | t }}</th>
-              <th class="text-end">{{ 'colSanction' | t }}</th>
-              <th class="text-end">{{ 'colTotal' | t }}</th>
-              <th class="text-center">{{ 'colActions' | t }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let emp of employees()" class="fin-tx-row">
-              <td>
-                <div class="d-inline-flex align-items-center gap-2">
-                  <span class="avatar-sm"><i class="fa-solid fa-user"></i></span>
-                  <span class="fw-semibold" [class.text-warning-emphasis]="!emp.employeeUserId">
-                    {{ employeeLabel(emp.employeeUserId) }}
-                  </span>
-                  <span *ngIf="!emp.employeeUserId" class="fin-pill fin-pill--amber">
-                    {{ 'badgeUnknownOwner' | t }}
-                  </span>
-                </div>
-              </td>
-              <td>{{ gateLabel(emp.gateId) }}</td>
-              <td class="text-end mono num-isolate" dir="ltr">
-                {{ formatMoneyValue(emp.baseAmount) }}
-                <small class="text-muted d-block">({{ emp.baseCount }})</small>
-              </td>
-              <td class="text-end mono num-isolate" dir="ltr">
-                {{ formatMoneyValue(emp.sanctionAmount) }}
-                <small class="text-muted d-block">({{ emp.sanctionCount }})</small>
-              </td>
-              <td class="text-end">
-                <span class="amount-pill mono num-isolate" dir="ltr">
-                  {{ formatMoneyValue(emp.totalAmount) }}
-                </span>
-              </td>
-              <td class="text-center">
-                <button
-                  type="button"
-                  class="btn btn-fin-soft btn-fin-soft--sm"
-                  [disabled]="!canInspectEmployeeForParking(emp) || isSelectionFrozen"
-                  (click)="inspectEmployee(emp)"
-                >
-                  <i class="fa-solid fa-list-check"></i>
-                  <span>{{ 'selectEmployee' | t }}</span>
-                </button>
-              </td>
-            </tr>
-            <tr *ngIf="employees().length === 0">
-              <td colspan="6">
-                <div class="fin-empty-state">
-                  <span class="fin-empty-icon"><i class="fa-regular fa-user"></i></span>
-                  <span>{{ 'noEmployees' | t }}</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div
-        class="fin-card-footer d-flex justify-content-end"
-        *ngIf="(employeesTotalItems() ?? 0) > 0"
-      >
-        <div class="fin-pager">
+        @if (pending.status !== 'RequestConflict') {
           <button
             type="button"
-            class="fin-page-btn"
-            [disabled]="employeesPage() <= 1 || employeesLoading()"
-            (click)="onEmployeesPageChange(employeesPage() - 1)"
+            class="us-btn-navy"
+            [disabled]="submittingSettlement() || checkingPendingRequest()"
+            (click)="replayPendingSettlement()"
           >
-            {{ 'prev' | t }}
-          </button>
-          <span class="fin-page-indicator mono">
-            {{ 'page' | t }} {{ employeesPage() }} {{ 'of' | t }} {{ employeesTotalPages() }}
-          </span>
-          <button
-            type="button"
-            class="fin-page-btn"
-            [disabled]="employeesPage() >= employeesTotalPages() || employeesLoading()"
-            (click)="onEmployeesPageChange(employeesPage() + 1)"
-          >
-            {{ 'next' | t }}
-          </button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==================== TAB 2: OUTSTANDING PAYMENTS & SELECTION ==================== -->
-  <section *ngIf="activeTab() === 'unsettled'" class="fin-section">
-    <div class="kpi-strip kpi-strip--2" *ngIf="unsettledTotals() as totals">
-      <div class="kpi-cell kpi-cell--navy">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'totalOutstanding' | t }}</span>
-          <span class="kpi-icon kpi-icon--navy"><i class="fa-solid fa-coins"></i></span>
-        </div>
-        <div class="kpi-cell__value-row kpi-cell__value-row--split">
-          <strong class="kpi-cell__value kpi-cell__value--navy num-isolate" dir="ltr">
-            {{ formatMoneyValue(totals.unsettledAmount) }}
-          </strong>
-          <span class="quota-pill mono">{{ totals.transactionCount }} {{ 'txUnit' | t }}</span>
-        </div>
-      </div>
-
-      <div class="kpi-cell" [class.kpi-cell--active-batch]="selectedCount() > 0">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">
-            {{ 'selectedCountLabel' | t }}
-            <span class="text-emerald fw-bold" *ngIf="selectedEmployeeId() as selEmp">
-              · {{ employeeLabel(selEmp) }}
-            </span>
-          </span>
-          <span class="kpi-icon kpi-icon--green"><i class="fa-solid fa-list-check"></i></span>
-        </div>
-        <div class="kpi-cell__value-row kpi-cell__value-row--split">
-          <strong class="kpi-cell__value num-isolate" dir="ltr">
-            {{ selectedCount() }}
-          </strong>
-          <span class="quota-pill mono">
-            / {{ maxSelectionItems }}
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <div class="card fin-card fin-table-card">
-      <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
-        <div class="d-flex align-items-center gap-2">
-          <span class="panel-icon panel-icon--emerald">
-            <i class="fa-solid fa-file-invoice-dollar"></i>
-          </span>
-          <h6 class="mb-0 fw-bold">{{ 'tabUnsettled' | t }}</h6>
-          <span class="count-pill count-pill--indigo mono" *ngIf="unsettledTotalItems() !== null">
-            {{ unsettledTotalItems() }}
-          </span>
-        </div>
-
-        <div class="d-flex flex-wrap align-items-center gap-2" *ngIf="canSubmitParkingSettlement">
-          <button
-            type="button"
-            class="btn btn-fin-outline"
-            [disabled]="isSelectionFrozen || unsettledRows().length === 0"
-            (click)="selectEligibleOnCurrentPage()"
-          >
-            <i class="fa-solid fa-check-double"></i>
-            <span>{{ 'selectPageEligible' | t }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="btn btn-fin-outline"
-            [disabled]="isSelectionFrozen || !hasSelection()"
-            (click)="clearSelectionAndPreview()"
-          >
-            <span>{{ 'clearSelection' | t }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="btn btn-fin-emerald"
-            [disabled]="isSelectionFrozen || !hasSelection() || previewLoading()"
-            (click)="requestPreview()"
-          >
-            <span *ngIf="previewLoading()" class="spinner-border spinner-border-sm"></span>
-            <i *ngIf="!previewLoading()" class="fa-solid fa-magnifying-glass-dollar"></i>
-            <span>{{ previewLoading() ? ('previewing' | t) : ('previewSettlement' | t) }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div *ngIf="unsettledLoading()" class="fin-loading-state">
-        <span class="spinner-border spinner-border-sm text-dark me-2"></span>
-        <span>{{ 'loading' | t }}</span>
-      </div>
-
-      <div *ngIf="unsettledError() as errMsg" class="fin-error-banner m-3" role="alert">
-        <div><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ errMsg }}</div>
-        <button type="button" class="btn btn-fin-danger-outline" (click)="loadUnsettled()">
-          <i class="fa-solid fa-rotate-right"></i>
-          <span>{{ 'retry' | t }}</span>
-        </button>
-      </div>
-
-      <div class="table-responsive" *ngIf="!unsettledLoading() && !unsettledError()">
-        <table class="table fin-table align-middle mb-0">
-          <thead>
-            <tr>
-              <th *ngIf="canSubmitParkingSettlement" class="text-center">{{ 'colSelect' | t }}</th>
-              <th>{{ 'colCategory' | t }}</th>
-              <th>{{ 'colSource' | t }}</th>
-              <th>{{ 'colReference' | t }}</th>
-              <th>{{ 'colEmployee' | t }}</th>
-              <th>{{ 'colPaymentDate' | t }}</th>
-              <th>{{ 'colPricingMode' | t }}</th>
-              <th class="text-end">{{ 'colAmount' | t }}</th>
-              <th>{{ 'colFlags' | t }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              *ngFor="let row of unsettledRows()"
-              class="fin-tx-row"
-              [class.row-selected]="isRowSelected(row)"
-              [class.fin-row-ambiguous]="row.ambiguous"
-              [class.row-dimmed]="canSubmitParkingSettlement && !isRowSelected(row) && !isRowSelectable(row)"
-            >
-              <td *ngIf="canSubmitParkingSettlement" class="text-center">
-                <input
-                  type="checkbox"
-                  class="form-check-input fin-checkbox"
-                  [checked]="isRowSelected(row)"
-                  [disabled]="!isRowSelected(row) && !isRowSelectable(row)"
-                  (change)="toggleRowSelection(row)"
-                  [attr.aria-label]="row.sourceRecordId"
-                />
-              </td>
-              <td>
-                <span
-                  class="fin-pill"
-                  [class.fin-pill--indigo]="row.category === 'Base'"
-                  [class.fin-pill--amber]="row.category === 'Sanction'"
-                  [class.fin-pill--emerald]="row.category === 'Membership'"
-                >
-                  {{ categoryLabel(row.category) }}
-                </span>
-              </td>
-              <td><span class="source-chip">{{ sourceLabel(row.source) }}</span></td>
-              <td>
-                <span
-                  class="ref-chip mono"
-                  dir="ltr"
-                  [title]="row.referenceId || row.sourceRecordId"
-                >
-                  {{ paymentMeta(row.sourceRecordId)?.ticketNumber || shortReference(row.referenceId || row.sourceRecordId) }}
-                </span>
-                <div
-                  class="x-small text-muted mono mt-1"
-                  *ngIf="paymentMeta(row.sourceRecordId)?.vehicleNumber || paymentMeta(row.sourceRecordId)?.cardNumber"
-                >
-                  {{ paymentMeta(row.sourceRecordId)?.vehicleNumber || '' }}
-                  <span *ngIf="paymentMeta(row.sourceRecordId)?.vehicleNumber && paymentMeta(row.sourceRecordId)?.cardNumber"> · </span>
-                  {{ paymentMeta(row.sourceRecordId)?.cardNumber || '' }}
-                </div>
-              </td>
-              <td>
-                <div class="d-inline-flex align-items-center gap-2">
-                  <span class="avatar-sm"><i class="fa-solid fa-user"></i></span>
-                  <span class="fw-semibold">{{ employeeLabel(row.employeeUserId) }}</span>
-                </div>
-              </td>
-              <td>
-                <div class="date-stack" dir="ltr">
-                  <span class="mono fw-semibold text-dark">{{ formatDate(row.businessDate) }}</span>
-                  <span class="x-small text-muted mono" *ngIf="row.paymentConfirmedAtUtc">
-                    {{ formatUtc(row.paymentConfirmedAtUtc) }}
-                  </span>
-                </div>
-              </td>
-              <td>{{ pricingModeLabel(row.pricingMode) }}</td>
-              <td class="text-end">
-                <span class="amount-pill mono num-isolate" dir="ltr">
-                  {{ formatMoneyValue(row.amount) }}
-                </span>
-              </td>
-              <td>
-                <div class="d-flex flex-wrap gap-1">
-                  <span *ngIf="row.ambiguous" class="fin-pill fin-pill--danger">
-                    {{ 'badgeAmbiguous' | t }}
-                  </span>
-                  <span *ngIf="!row.paymentConfirmedAtUtc" class="fin-pill fin-pill--amber">
-                    {{ 'missingConfirmation' | t }}
-                  </span>
-                  <span *ngIf="row.category === 'Membership'" class="fin-pill fin-pill--indigo">
-                    {{ 'badgeMembershipExcluded' | t }}
-                  </span>
-                  <span *ngIf="!row.employeeUserId || !row.gateId" class="fin-pill fin-pill--amber">
-                    {{ 'badgeUnknownOwner' | t }}
-                  </span>
-                  <span
-                    *ngIf="!row.ambiguous && row.paymentConfirmedAtUtc && row.category !== 'Membership' && row.employeeUserId && row.gateId"
-                    class="clean-flag"
-                  >
-                    <i class="fa-solid fa-check"></i>
-                    <span>{{ 'cleanFlag' | t }}</span>
-                  </span>
-                </div>
-              </td>
-            </tr>
-            <tr *ngIf="unsettledRows().length === 0">
-              <td [attr.colspan]="canSubmitParkingSettlement ? 9 : 8">
-                <div class="fin-empty-state">
-                  <span class="fin-empty-icon"><i class="fa-regular fa-circle-check"></i></span>
-                  <span>{{ 'noUnsettled' | t }}</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div
-        class="fin-card-footer d-flex justify-content-end"
-        *ngIf="(unsettledTotalItems() ?? 0) > 0"
-      >
-        <div class="fin-pager">
-          <button
-            type="button"
-            class="fin-page-btn"
-            [disabled]="unsettledPage() <= 1 || unsettledLoading()"
-            (click)="onUnsettledPageChange(unsettledPage() - 1)"
-          >
-            {{ 'prev' | t }}
-          </button>
-          <span class="fin-page-indicator mono">
-            {{ 'page' | t }} {{ unsettledPage() }} {{ 'of' | t }} {{ unsettledTotalPages() }}
-          </span>
-          <button
-            type="button"
-            class="fin-page-btn"
-            [disabled]="unsettledPage() >= unsettledTotalPages() || unsettledLoading()"
-            (click)="onUnsettledPageChange(unsettledPage() + 1)"
-          >
-            {{ 'next' | t }}
-          </button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==================== TAB 3: SETTLEMENT HISTORY & EXPLORER (SUPERVISOR ONLY) ==================== -->
-  <section *ngIf="activeTab() === 'history' && canSubmitParkingSettlement" class="fin-section">
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-      <div class="segmented-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          class="seg-tab"
-          [class.is-active]="historyMode() === 'batches'"
-          (click)="switchHistoryMode('batches')"
-        >
-          <i class="fa-solid fa-receipt"></i>
-          <span>{{ 'historyModeBatches' | t }}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="seg-tab"
-          [class.is-active]="historyMode() === 'explorerReceipts'"
-          (click)="switchHistoryMode('explorerReceipts')"
-        >
-          <i class="fa-solid fa-layer-group"></i>
-          <span>{{ 'historyModeExplorerReceipts' | t }}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="seg-tab"
-          [class.is-active]="historyMode() === 'explorerLines'"
-          (click)="switchHistoryMode('explorerLines')"
-        >
-          <i class="fa-solid fa-list-ul"></i>
-          <span>{{ 'historyModeExplorerLines' | t }}</span>
-        </button>
-      </div>
-      <span class="x-small text-muted" *ngIf="historyMode() !== 'batches'">
-        <i class="fa-solid fa-circle-info me-1"></i>{{ 'explorerFilteredNote' | t }}
-      </span>
-    </div>
-
-    <div class="card fin-card fin-filters-card">
-      <div class="card-body">
-        <div class="filters-grid filters-grid--history">
-          <div>
-            <label class="form-label field-label mb-1">{{ 'settlementFromDate' | t }}</label>
-            <input
-              type="date"
-              class="form-control form-control-sm fin-input"
-              dir="ltr"
-              [ngModel]="historyFrom()"
-              (ngModelChange)="historyFrom.set($event)"
-            />
-          </div>
-
-          <div>
-            <label class="form-label field-label mb-1">{{ 'settlementToDate' | t }}</label>
-            <input
-              type="date"
-              class="form-control form-control-sm fin-input"
-              dir="ltr"
-              [ngModel]="historyTo()"
-              (ngModelChange)="historyTo.set($event)"
-            />
-          </div>
-
-          <div class="filter-action-btns">
-            <button
-              type="button"
-              class="btn btn-fin-primary"
-              (click)="applyHistoryFilters()"
-            >
-              <i class="fa-solid fa-magnifying-glass"></i>
-              <span>{{ 'applyFilters' | t }}</span>
-            </button>
-            <button
-              type="button"
-              class="btn btn-fin-clear"
-              (click)="clearHistoryFilters()"
-              [title]="'clearFilters' | t"
-              [attr.aria-label]="'clearFilters' | t"
-            >
-              <i class="fa-solid fa-rotate-left"></i>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <ng-container *ngIf="historyMode() === 'batches'">
-    <div class="kpi-strip kpi-strip--2" *ngIf="historyTotalAmount() !== null">
-      <div class="kpi-cell kpi-cell--emerald">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'colTotal' | t }}</span>
-          <span class="kpi-icon kpi-icon--green"><i class="fa-solid fa-circle-check"></i></span>
-        </div>
-        <strong class="kpi-cell__value kpi-cell__value--emerald num-isolate" dir="ltr">
-          {{ formatMoneyValue(historyTotalAmount()) }}
-        </strong>
-      </div>
-      <div class="kpi-cell">
-        <div class="kpi-cell__head">
-          <span class="kpi-cell__label">{{ 'transactionsCount' | t }}</span>
-          <span class="kpi-icon kpi-icon--navy"><i class="fa-solid fa-receipt"></i></span>
-        </div>
-        <strong class="kpi-cell__value mono">{{ historyTransactionCount() }}</strong>
-      </div>
-    </div>
-
-    <div class="card fin-card fin-table-card">
-      <div class="card-header d-flex align-items-center justify-content-between gap-2">
-        <div class="d-flex align-items-center gap-2">
-          <span class="panel-icon panel-icon--emerald">
-            <i class="fa-solid fa-clock-rotate-left"></i>
-          </span>
-          <h6 class="mb-0 fw-bold">{{ 'tabHistory' | t }}</h6>
-          <span class="count-pill count-pill--indigo mono" *ngIf="historyTotalItems() !== null">
-            {{ historyTotalItems() }}
-          </span>
-        </div>
-      </div>
-
-      <div *ngIf="historyLoading()" class="fin-loading-state">
-        <span class="spinner-border spinner-border-sm text-dark me-2"></span>
-        <span>{{ 'loading' | t }}</span>
-      </div>
-
-      <div *ngIf="historyError() as errMsg" class="fin-error-banner m-3" role="alert">
-        <div><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ errMsg }}</div>
-        <button type="button" class="btn btn-fin-danger-outline" (click)="loadHistory()">
-          <i class="fa-solid fa-rotate-right"></i>
-          <span>{{ 'retry' | t }}</span>
-        </button>
-      </div>
-
-      <div class="table-responsive" *ngIf="!historyLoading() && !historyError()">
-        <table class="table fin-table align-middle mb-0">
-          <thead>
-            <tr>
-              <th>{{ 'settlementId' | t }}</th>
-              <th>{{ 'colEmployee' | t }}</th>
-              <th>{{ 'supervisor' | t }}</th>
-              <th>{{ 'colGate' | t }}</th>
-              <th>{{ 'settlementBusinessDate' | t }}</th>
-              <th>{{ 'settledAtUtc' | t }}</th>
-              <th class="text-center">{{ 'transactionsCount' | t }}</th>
-              <th class="text-end">{{ 'colTotal' | t }}</th>
-              <th class="text-center">{{ 'colActions' | t }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let batch of historyRows()" class="fin-tx-row">
-              <td>
-                <span class="ref-chip mono" dir="ltr" [title]="batch.settlementId">
-                  {{ shortReference(batch.settlementId) }}
-                </span>
-              </td>
-              <td>
-                <div class="d-inline-flex align-items-center gap-2">
-                  <span class="avatar-sm"><i class="fa-solid fa-user"></i></span>
-                  <span class="fw-semibold">{{ employeeLabel(batch.employeeUserId) }}</span>
-                </div>
-              </td>
-              <td>{{ employeeDisplayName(batch.supervisorUserId, 'supervisor') }}</td>
-              <td>{{ gateLabel(batch.gateId) }}</td>
-              <td class="mono num-isolate" dir="ltr">{{ formatDate(batch.businessDate) }}</td>
-              <td class="mono x-small text-muted num-isolate" dir="ltr">{{ formatUtc(batch.settledAtUtc) }}</td>
-              <td class="text-center mono fw-bold">{{ batch.transactionCount }}</td>
-              <td class="text-end">
-                <span class="amount-pill mono num-isolate" dir="ltr">
-                  {{ formatMoneyValue(batch.totalAmount) }}
-                </span>
-              </td>
-              <td class="text-center">
-                <div class="d-inline-flex align-items-center gap-1">
-                  <button
-                    type="button"
-                    class="btn btn-fin-soft btn-fin-soft--sm"
-                    (click)="openHistoryDetails(batch.settlementId)"
-                  >
-                    <i class="fa-solid fa-receipt"></i>
-                    <span>{{ 'viewDetails' | t }}</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-fin-outline btn-fin-soft--sm"
-                    [disabled]="receiptPrintState() === 'printing'"
-                    [title]="'printReceiptBtn' | t"
-                    (click)="printHistoryReceipt(batch.settlementId)"
-                  >
-                    <i class="fa-solid fa-print"></i>
-                  </button>
-                </div>
-              </td>
-            </tr>
-            <tr *ngIf="historyRows().length === 0">
-              <td colspan="9">
-                <div class="fin-empty-state">
-                  <span class="fin-empty-icon"><i class="fa-regular fa-clock"></i></span>
-                  <span>{{ 'noHistory' | t }}</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div
-        class="fin-card-footer d-flex justify-content-end"
-        *ngIf="(historyTotalItems() ?? 0) > 0"
-      >
-        <div class="fin-pager">
-          <button
-            type="button"
-            class="fin-page-btn"
-            [disabled]="historyPage() <= 1 || historyLoading()"
-            (click)="onHistoryPageChange(historyPage() - 1)"
-          >
-            {{ 'prev' | t }}
-          </button>
-          <span class="fin-page-indicator mono">
-            {{ 'page' | t }} {{ historyPage() }} {{ 'of' | t }} {{ historyTotalPages() }}
-          </span>
-          <button
-            type="button"
-            class="fin-page-btn"
-            [disabled]="historyPage() >= historyTotalPages() || historyLoading()"
-            (click)="onHistoryPageChange(historyPage() + 1)"
-          >
-            {{ 'next' | t }}
-          </button>
-        </div>
-      </div>
-    </div>
-    </ng-container>
-
-    <!-- API 19: Settlement Explorer (Receipts / Lines) -->
-    <ng-container *ngIf="historyMode() !== 'batches'">
-      <div class="card fin-card fin-table-card">
-        <div class="card-header d-flex align-items-center justify-content-between gap-2">
-          <div class="d-flex align-items-center gap-2">
-            <span class="panel-icon panel-icon--indigo">
-              <i class="fa-solid fa-magnifying-glass-chart"></i>
-            </span>
-            <h6 class="mb-0 fw-bold">
-              {{
-                historyMode() === 'explorerLines'
-                  ? ('historyModeExplorerLines' | t)
-                  : ('historyModeExplorerReceipts' | t)
-              }}
-            </h6>
-            <span class="count-pill count-pill--indigo mono" *ngIf="explorerTotalItems() !== null">
-              {{ explorerTotalItems() }}
-            </span>
-          </div>
-          <span class="amount-pill mono num-isolate" dir="ltr" *ngIf="explorerTotalAmount() !== null">
-            {{ formatMoneyValue(explorerTotalAmount()) }}
-          </span>
-        </div>
-
-        <div *ngIf="explorerLoading()" class="fin-loading-state">
-          <span class="spinner-border spinner-border-sm text-dark me-2"></span>
-          <span>{{ 'loading' | t }}</span>
-        </div>
-
-        <div *ngIf="explorerError() as errMsg" class="fin-error-banner m-3" role="alert">
-          <div><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ errMsg }}</div>
-          <button type="button" class="btn btn-fin-danger-outline" (click)="loadSettlementExplorer()">
             <i class="fa-solid fa-rotate-right"></i>
-            <span>{{ 'retry' | t }}</span>
+            {{ 'replayOriginalSettlementBtn' | t }}
           </button>
-        </div>
+        } @else {
+          <button
+            type="button"
+            class="us-btn-outline"
+            (click)="dismissConflictAfterInvestigation()"
+          >
+            {{ 'dismissConflictBtn' | t }}
+          </button>
+        }
+      </div>
+    </div>
+  }
 
-        <!-- Receipts Explorer View -->
-        <div class="table-responsive" *ngIf="historyMode() === 'explorerReceipts' && !explorerLoading() && !explorerError()">
-          <table class="table fin-table align-middle mb-0">
-            <thead>
-              <tr>
-                <th>{{ 'settlementId' | t }}</th>
-                <th>{{ 'supervisor' | t }}</th>
-                <th>{{ 'settledAtUtc' | t }}</th>
-                <th class="text-center">{{ 'explorerLineCount' | t }}</th>
-                <th class="text-end">{{ 'colTotal' | t }}</th>
-                <th class="text-center">{{ 'colActions' | t }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let rec of explorerReceiptRows()" class="fin-tx-row">
-                <td><span class="ref-chip mono" dir="ltr" [title]="rec.settlementId">{{ shortReference(rec.settlementId) }}</span></td>
-                <td>{{ employeeDisplayName(rec.supervisorId, 'supervisor') }}</td>
-                <td class="mono x-small text-muted num-isolate" dir="ltr">{{ formatUtc(rec.settledAtUtc) }}</td>
-                <td class="text-center mono fw-bold">{{ rec.lineCount }}</td>
-                <td class="text-end"><span class="amount-pill mono num-isolate" dir="ltr">{{ formatMoneyValue(rec.amount) }}</span></td>
-                <td class="text-center">
-                  <button type="button" class="btn btn-fin-soft btn-fin-soft--sm" (click)="openHistoryDetails(rec.settlementId)">
-                    <i class="fa-solid fa-receipt"></i>
-                    <span>{{ 'viewDetails' | t }}</span>
-                  </button>
-                </td>
-              </tr>
-              <tr *ngIf="explorerReceiptRows().length === 0">
-                <td colspan="6"><div class="fin-empty-state"><span>{{ 'noHistory' | t }}</span></div></td>
-              </tr>
-            </tbody>
-          </table>
+  <!-- ==================== INLINE QUICK RECEIPT VIEW (Modal Step 3) ==================== -->
+  @if (isQuickReceiptView() && confirmedReceipt(); as receipt) {
+    <section class="us-surface">
+      <div class="us-receipt-hero">
+        <div>
+          <span class="us-pill us-pill--success">
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+            {{ 'settlementCompletedStatus' | t }}
+          </span>
+          <h5 class="mb-0 mt-1 fw-bold">{{ 'unifiedReceiptTitle' | t }}</h5>
+          <div class="x-small text-muted">{{ 'unifiedReceiptSubtitle' | t }}</div>
         </div>
-
-        <!-- Lines Explorer View -->
-        <div class="table-responsive" *ngIf="historyMode() === 'explorerLines' && !explorerLoading() && !explorerError()">
-          <table class="table fin-table align-middle mb-0">
-            <thead>
-              <tr>
-                <th>{{ 'settlementId' | t }}</th>
-                <th>{{ 'colCategory' | t }}</th>
-                <th>{{ 'colReference' | t }}</th>
-                <th>{{ 'colEmployee' | t }}</th>
-                <th>{{ 'settlementBusinessDate' | t }}</th>
-                <th class="text-end">{{ 'colAmount' | t }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let line of explorerLineRows()" class="fin-tx-row">
-                <td><span class="ref-chip mono" dir="ltr">{{ shortReference(line.settlementId) }}</span></td>
-                <td><span class="fin-pill" [class.fin-pill--indigo]="line.category === 'Base'" [class.fin-pill--amber]="line.category === 'Sanction'">{{ categoryLabel(line.category) }}</span></td>
-                <td><span class="ref-chip mono" dir="ltr">{{ shortReference(line.referenceId || line.sourceRecordId) }}</span></td>
-                <td>{{ employeeLabel(line.cashierId) }}</td>
-                <td class="mono num-isolate" dir="ltr">{{ formatDate(line.businessDate) }}</td>
-                <td class="text-end"><span class="amount-pill mono num-isolate" dir="ltr">{{ formatMoneyValue(line.amount) }}</span></td>
-              </tr>
-              <tr *ngIf="explorerLineRows().length === 0">
-                <td colspan="6"><div class="fin-empty-state"><span>{{ 'noHistory' | t }}</span></div></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="fin-card-footer d-flex justify-content-end" *ngIf="(explorerTotalItems() ?? 0) > 0">
-          <div class="fin-pager">
-            <button type="button" class="fin-page-btn" [disabled]="explorerPage() <= 1 || explorerLoading()" (click)="onExplorerPageChange(explorerPage() - 1)">{{ 'prev' | t }}</button>
-            <span class="fin-page-indicator mono">{{ 'page' | t }} {{ explorerPage() }} {{ 'of' | t }} {{ explorerTotalPages() }}</span>
-            <button type="button" class="fin-page-btn" [disabled]="explorerPage() >= explorerTotalPages() || explorerLoading()" (click)="onExplorerPageChange(explorerPage() + 1)">{{ 'next' | t }}</button>
+        <div class="text-end">
+          <div class="x-small text-muted">{{ 'receivedAmountLabel' | t }}</div>
+          <div class="fs-4 fw-bold mono text-emerald" dir="ltr">
+            {{ formatAmount(receipt.totalAmount) }} {{ receipt.currency }}
           </div>
         </div>
       </div>
-    </ng-container>
-  </section>
 
-  <!-- ==================== PREVIEW & CONFIRMATION DIALOG (WP H) ==================== -->
-  <div class="fin-modal-backdrop" *ngIf="showPreviewModal()" role="dialog" aria-modal="true">
-    <div class="fin-modal-dialog">
-      <div class="fin-modal-header">
-        <div>
-          <h5 class="mb-0 fw-bold">{{ 'previewTitle' | t }}</h5>
-          <small class="fin-modal-sub">{{ 'previewSubtitle' | t }}</small>
-        </div>
-        <button
-          type="button"
-          class="fin-modal-close"
-          [disabled]="submittingSettlement()"
-          (click)="closePreviewModal()"
-          [attr.aria-label]="'close' | t"
-        >
-          <i class="fa-solid fa-xmark"></i>
-        </button>
+      <div class="us-kv-grid">
+        <div><span>{{ 'gate' | t }}</span><strong>{{ resolveGateName(receipt.gateId) }}</strong></div>
+        <div><span>{{ 'supervisor' | t }}</span><strong>{{ receipt.supervisorName || supervisorName || receipt.supervisorUserId }}</strong></div>
+        <div><span>{{ 'settlementBusinessDate' | t }}</span><strong class="mono" dir="ltr">{{ formatDateOnly(receipt.businessDate) }}</strong></div>
+        <div><span>{{ 'settledAtUtc' | t }}</span><strong class="mono" dir="ltr">{{ formatUtc(receipt.settledAtUtc) }}</strong></div>
       </div>
 
-      <div class="fin-modal-body">
-        <div *ngIf="previewLoading()" class="fin-loading-state">
-          <span class="spinner-border spinner-border-sm text-dark me-2"></span>
+      <div class="us-kpi-strip">
+        <div class="us-kpi-cell">
+          <div class="us-kpi-label">{{ 'ticketPayments' | t }}</div>
+          <div class="us-kpi-val mono" dir="ltr">{{ formatAmount(receipt.baseAmount) }} <span class="x-small text-muted">({{ receipt.baseCount }})</span></div>
+        </div>
+        @if (receipt.sanctionAmount > 0 || receipt.sanctionCount > 0) {
+          <div class="us-kpi-cell">
+            <div class="us-kpi-label">{{ 'sanctionPayments' | t }}</div>
+            <div class="us-kpi-val mono" dir="ltr">{{ formatAmount(receipt.sanctionAmount) }} <span class="x-small text-muted">({{ receipt.sanctionCount }})</span></div>
+          </div>
+        }
+        <div class="us-kpi-cell">
+          <div class="us-kpi-label">{{ 'newMemberships' | t }}</div>
+          <div class="us-kpi-val mono" dir="ltr">{{ formatAmount(receipt.newMembershipAmount) }} <span class="x-small text-muted">({{ receipt.newMembershipCount }})</span></div>
+        </div>
+        <div class="us-kpi-cell">
+          <div class="us-kpi-label">{{ 'membershipRenewals' | t }}</div>
+          <div class="us-kpi-val mono" dir="ltr">{{ formatAmount(receipt.renewalAmount) }} <span class="x-small text-muted">({{ receipt.renewalCount }})</span></div>
+        </div>
+      </div>
+
+      @if (receipt.employees.length) {
+        <div class="table-responsive mt-2">
+          <table class="table table-sm align-middle mb-0 us-table">
+            <thead>
+              <tr>
+                <th>{{ 'colEmployee' | t }}</th>
+                <th>{{ 'colBase' | t }}</th>
+                @if (receipt.sanctionAmount > 0) { <th>{{ 'colSanction' | t }}</th> }
+                <th>{{ 'colNewMemberships' | t }}</th>
+                <th>{{ 'colRenewals' | t }}</th>
+                <th class="text-end">{{ 'colTotal' | t }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (emp of receipt.employees; track emp.employeeUserId ?? '__unattributed__') {
+                <tr>
+                  <td class="fw-semibold">{{ emp.employeeName || ('unknownAttribution' | t) }}</td>
+                  <td class="mono" dir="ltr">{{ formatAmount(emp.baseAmount) }}</td>
+                  @if (receipt.sanctionAmount > 0) {
+                    <td class="mono" dir="ltr">{{ formatAmount(emp.sanctionAmount) }}</td>
+                  }
+                  <td class="mono" dir="ltr">{{ formatAmount(emp.newMembershipAmount) }}</td>
+                  <td class="mono" dir="ltr">{{ formatAmount(emp.renewalAmount) }}</td>
+                  <td class="mono fw-bold text-end" dir="ltr">{{ formatAmount(emp.outstandingAmount) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <details class="us-details mt-2">
+        <summary class="x-small fw-semibold text-secondary">{{ 'componentSettlementsLabel' | t }} ({{ receipt.items.length }})</summary>
+        <div class="us-tech-refs x-small mono mt-2" dir="ltr">
+          <div>{{ 'gateSettlementIdLabel' | t }}: {{ receipt.gateSettlementId }}</div>
+          <div>{{ 'requestId' | t }}: {{ receipt.requestId }}</div>
+          @if (receipt.parkingSettlementIds.length) {
+            <div>{{ 'parkingComponentsLabel' | t }}: {{ receipt.parkingSettlementIds.join(', ') }}</div>
+          }
+          @if (receipt.membershipSettlementIds.length) {
+            <div>{{ 'membershipComponentsLabel' | t }}: {{ receipt.membershipSettlementIds.join(', ') }}</div>
+          }
+        </div>
+      </details>
+
+      @if (receiptPrintMessage(); as pm) {
+        <div class="x-small mt-2 fw-semibold" [class.text-success]="receiptPrintState() === 'printed'" [class.text-danger]="receiptPrintState() === 'failed'" [class.text-warning]="receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'">
+          {{ pm }}
+        </div>
+      }
+
+      <div class="d-flex flex-wrap justify-content-end gap-2 mt-3 pt-2 border-top">
+        @if (printReceiptEnabled && receiptPrinterName) {
+          <button
+            type="button"
+            class="us-btn-outline"
+            [disabled]="receiptPrintState() === 'printing'"
+            (click)="printSettlementReceipt(receipt)"
+          >
+            <i class="fa-solid fa-print"></i>
+            {{ receiptPrintState() === 'printed' ? ('reprintReceiptBtn' | t) : ('printReceiptBtn' | t) }}
+          </button>
+        }
+        <button type="button" class="us-btn-navy" (click)="closeReceiptModal()">
+          {{ 'quickDoneReturnGate' | t }}
+        </button>
+      </div>
+    </section>
+  } @else if (activeTab() === 'drawer' || gateQuickMode) {
+    <!-- ==================== TAB 1: WHOLE-DRAWER PREVIEW & CONFIRMATION ==================== -->
+    @if (snapshotRefreshNotice(); as notice) {
+      <div class="us-banner us-banner--warning" role="alert">
+        <div class="d-flex align-items-center gap-2 x-small fw-semibold">
+          <i class="fa-solid fa-arrows-rotate text-warning" aria-hidden="true"></i>
+          <span>{{ notice }}</span>
+        </div>
+      </div>
+    }
+
+    @if (confirmationError(); as err) {
+      <div class="us-banner us-banner--danger" role="alert">
+        <div class="d-flex align-items-center gap-2 x-small fw-semibold text-danger">
+          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+          <span>{{ err }}</span>
+        </div>
+      </div>
+    }
+
+    <section class="us-surface">
+      @if (previewLoading() && !previewResult()) {
+        <div class="py-4 text-center text-muted">
+          <div class="spinner-border spinner-border-sm text-primary me-2"></div>
           <span>{{ 'previewing' | t }}</span>
         </div>
+      } @else if (previewError(); as pErr) {
+        <div class="us-banner us-banner--danger" role="alert">
+          <div class="d-flex align-items-center justify-content-between gap-2 w-100">
+            <span class="x-small fw-semibold text-danger">{{ pErr }}</span>
+            <button type="button" class="btn btn-outline-secondary btn-sm" (click)="loadPreview()">
+              {{ 'retry' | t }}
+            </button>
+          </div>
+        </div>
+      } @else if (previewResult(); as preview) {
+        <!-- Header & Authoritative Total -->
+        <div class="us-preview-header">
+          <div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <h5 class="mb-0 fw-bold">{{ 'wholeDrawerTitle' | t }}</h5>
+              @if (isDrawerEmpty) {
+                <span class="us-pill us-pill--neutral">{{ 'wholeDrawerEmpty' | t }}</span>
+              } @else if (preview.canSettle && !isDrawerBlockedByReview && !previewScopeMismatch) {
+                <span class="us-pill us-pill--success">{{ 'wholeDrawerReady' | t }}</span>
+              } @else {
+                <span class="us-pill us-pill--danger">{{ 'wholeDrawerBlocked' | t }}</span>
+              }
+            </div>
+            <div class="x-small text-muted mt-1">
+              {{ 'allOutstandingPayments' | t }} · {{ resolveGateName(preview.gateId) }}
+              · {{ preview.transactionCount }} {{ 'txUnit' | t }}
+            </div>
+          </div>
 
-        <div *ngIf="previewError() as pErr" class="fin-error-banner">
-          <span>{{ pErr }}</span>
+          <div class="text-end">
+            <div class="x-small text-muted">{{ 'totalAmountToReceive' | t }}</div>
+            <div class="fs-3 fw-bold mono text-dark" dir="ltr">
+              {{ formatAmount(preview.totalOutstandingAmount) }}
+              <span class="fs-6 text-muted">{{ preview.currency }}</span>
+            </div>
+          </div>
         </div>
 
-        <ng-container *ngIf="previewResult() as preview">
-          <div class="fin-preview-summary">
-            <div>
-              <div class="x-small text-muted fw-bold">{{ 'authoritativeServerTotal' | t }}</div>
-              <div class="fs-4 fw-bold mono text-emerald num-isolate" dir="ltr">
-                {{ formatMoneyValue(preview.totalAmount) }}
-              </div>
-              <div class="x-small text-muted mt-1">
-                {{ 'employee' | t }}: <strong class="text-dark">{{ employeeLabel(preview.employeeUserId) }}</strong>
-                · {{ 'gate' | t }}: <strong class="text-dark">{{ gateLabel(preview.gateId) }}</strong>
-                · {{ 'transactionsCount' | t }}: <strong class="mono text-dark">{{ preview.transactionCount }}</strong>
-              </div>
-              <div class="d-flex flex-wrap gap-2 mt-2" *ngIf="previewBreakdown(preview) as pbd">
-                <span class="fin-pill fin-pill--indigo mono num-isolate" dir="ltr">
-                  {{ 'catBase' | t }}: {{ formatMoneyValue(pbd.baseAmount) }} ({{ pbd.baseCount }})
-                </span>
-                <span class="fin-pill fin-pill--amber mono num-isolate" dir="ltr">
-                  {{ 'catSanction' | t }}: {{ formatMoneyValue(pbd.sanctionAmount) }} ({{ pbd.sanctionCount }})
-                </span>
+        <!-- Unified Category KPI Strip (No nested cards, neutral hairlines) -->
+        <div class="us-kpi-strip">
+          <div class="us-kpi-cell">
+            <div class="us-kpi-label">{{ 'ticketPayments' | t }}</div>
+            <div class="us-kpi-val mono" dir="ltr">
+              {{ formatAmount(preview.baseAmount) }}
+              <span class="x-small text-muted">({{ preview.baseCount }})</span>
+            </div>
+          </div>
+
+          @if (hasSanctionsInDrawer) {
+            <div class="us-kpi-cell">
+              <div class="us-kpi-label">{{ 'sanctionPayments' | t }}</div>
+              <div class="us-kpi-val mono" dir="ltr">
+                {{ formatAmount(preview.sanctionAmount) }}
+                <span class="x-small text-muted">({{ preview.sanctionCount }})</span>
               </div>
             </div>
-            <span
-              class="fin-pill"
-              [class.fin-pill--emerald]="preview.eligible"
-              [class.fin-pill--danger]="!preview.eligible"
+          }
+
+          <div class="us-kpi-cell">
+            <div class="us-kpi-label">{{ 'membershipPayments' | t }}</div>
+            <div class="us-kpi-val mono" dir="ltr">
+              {{ formatAmount(preview.membershipAmount) }}
+              <span class="x-small text-muted">({{ preview.membershipCount }})</span>
+            </div>
+            <div class="x-small text-muted mono" dir="ltr">
+              {{ 'colNewMemberships' | t }}: {{ formatAmount(preview.newMembershipAmount) }} ·
+              {{ 'colRenewals' | t }}: {{ formatAmount(preview.renewalAmount) }}
+            </div>
+          </div>
+
+          <div class="us-kpi-cell">
+            <div class="us-kpi-label">{{ 'settlementEligibleTotal' | t }}</div>
+            <div class="us-kpi-val mono text-emerald" dir="ltr">
+              {{ formatAmount(preview.settlementEligibleAmount) }}
+              <span class="x-small text-muted">({{ preview.settlementEligibleCount }})</span>
+            </div>
+          </div>
+
+          <div class="us-kpi-cell">
+            <div class="us-kpi-label">{{ 'reviewTotal' | t }}</div>
+            <div
+              class="us-kpi-val mono"
+              [class.text-danger]="isDrawerBlockedByReview"
+              dir="ltr"
             >
-              {{ preview.eligible ? ('eligibleBadge' | t) : ('ineligibleBadge' | t) }}
-            </span>
-          </div>
-
-          <div class="mt-3" *ngIf="preview.items.length > 0">
-            <h6 class="mb-2 fw-bold x-small text-muted">{{ 'previewItemsTitle' | t }}</h6>
-            <div class="table-responsive" style="max-height: 200px">
-              <table class="table table-sm fin-table align-middle mb-0">
-                <thead>
-                  <tr>
-                    <th>{{ 'colCategory' | t }}</th>
-                    <th>{{ 'colReference' | t }}</th>
-                    <th class="text-end">{{ 'colAmount' | t }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let item of preview.items">
-                    <td>{{ categoryLabel(item.category) }}</td>
-                    <td class="mono x-small" dir="ltr">
-                      {{ paymentMeta(item.sourceRecordId)?.ticketNumber || shortReference(item.sourceRecordId) }}
-                    </td>
-                    <td class="text-end mono fw-bold num-isolate" dir="ltr">
-                      {{ formatMoneyValue(item.amount) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              {{ formatAmount(preview.reviewAmount) }}
+              <span class="x-small text-muted">({{ preview.reviewCount }})</span>
             </div>
           </div>
+        </div>
 
-          <div *ngIf="!preview.eligible" class="sc-recovery-banner mt-3">
-            <span class="small fw-semibold">
-              <i class="fa-solid fa-triangle-exclamation me-1"></i>
-              {{ 'previewIneligibleHint' | t }}
-            </span>
-          </div>
-
-          <div *ngIf="preview.unavailable.length > 0" class="fin-error-banner mt-2">
+        <!-- Blocking Reasons (WP H5) -->
+        @if (!preview.canSettle || isDrawerBlockedByReview || previewScopeMismatch) {
+          <div class="us-banner us-banner--danger mt-2" role="alert">
             <div>
-              <strong>{{ 'previewUnavailableTitle' | t }} ({{ preview.unavailable.length }}):</strong>
-              <div class="mono x-small mt-1" dir="ltr" *ngFor="let u of preview.unavailable">
-                {{ u.category }}: {{ u.sourceRecordId }}
-              </div>
+              @if (isDrawerBlockedByReview) {
+                <div class="x-small fw-bold text-danger">
+                  <i class="fa-solid fa-ban me-1" aria-hidden="true"></i>
+                  {{ 'blockingReviewBanner' | t }}
+                </div>
+              }
+              @if (preview.blockingReasons.length) {
+                <ul class="mb-0 mt-1 ps-3 x-small text-danger">
+                  @for (reason of preview.blockingReasons; track reason) {
+                    <li>{{ reason }}</li>
+                  }
+                </ul>
+              }
             </div>
           </div>
+        } @else if (!isDrawerEmpty) {
+          <div class="x-small text-emerald fw-semibold mt-2 d-flex align-items-center gap-1">
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+            <span>{{ 'noReviewPaymentsNote' | t }}</span>
+          </div>
+        }
 
-          <div *ngIf="preview.alreadySettled.length > 0" class="sc-recovery-banner mt-2">
-            <div>
-              <strong>{{ 'previewAlreadySettledTitle' | t }} ({{ preview.alreadySettled.length }}):</strong>
-              <div class="mono x-small mt-1" dir="ltr" *ngFor="let s of preview.alreadySettled">
-                {{ s.category }}: {{ s.sourceRecordId }}
-              </div>
-            </div>
-          </div>
-
-          <div *ngIf="confirmationError() as cErr" class="fin-error-banner mt-2">
-            <span><i class="fa-solid fa-circle-exclamation me-1"></i>{{ cErr }}</span>
-          </div>
-
-          <label *ngIf="preview.eligible" class="fin-confirm-checkbox mt-3">
-            <input
-              type="checkbox"
-              class="form-check-input fin-checkbox"
-              [ngModel]="physicalHandoverConfirmed()"
-              (ngModelChange)="physicalHandoverConfirmed.set($event)"
-              [disabled]="submittingSettlement()"
-            />
-            <span class="fw-bold">{{ 'confirmCashHandoverLabel' | t }}</span>
-          </label>
-        </ng-container>
-      </div>
-
-      <div class="fin-modal-footer">
-        <button
-          type="button"
-          class="btn btn-fin-outline"
-          [disabled]="submittingSettlement()"
-          (click)="closePreviewModal()"
-        >
-          {{ 'cancel' | t }}
-        </button>
-
-        <button
-          *ngIf="previewResult()?.eligible"
-          type="button"
-          class="btn btn-fin-emerald"
-          [disabled]="!canConfirmPreview"
-          (click)="confirmSettlement()"
-        >
-          <span *ngIf="submittingSettlement()" class="spinner-border spinner-border-sm"></span>
-          <i *ngIf="!submittingSettlement()" class="fa-solid fa-circle-check"></i>
-          <span>{{ submittingSettlement() ? ('submittingSettlement' | t) : ('confirmSettlementBtn' | t) }}</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ==================== CONFIRMED RECEIPT / HISTORY DETAIL DIALOG ==================== -->
-  <div
-    class="fin-modal-backdrop"
-    *ngIf="(showReceiptModal() && confirmedReceipt()) || detailReceipt()"
-    role="dialog"
-    aria-modal="true"
-  >
-    <div class="fin-modal-dialog" *ngIf="(detailReceipt() || confirmedReceipt()) as receipt">
-      <div class="fin-modal-header fin-modal-header--emerald">
-        <div>
-          <h5 class="mb-0 fw-bold">
-            <i class="fa-solid fa-circle-check me-1 text-emerald-light"></i>
-            {{ detailReceipt() ? ('detailsTitle' | t) : ('receiptTitle' | t) }}
-          </h5>
-          <small class="fin-modal-sub">{{ 'receiptSubtitle' | t }}</small>
-        </div>
-        <button
-          type="button"
-          class="fin-modal-close"
-          (click)="detailReceipt() ? closeHistoryDetails() : closeReceiptModal()"
-          [attr.aria-label]="'close' | t"
-        >
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-
-      <div class="fin-modal-body">
-        <div
-          *ngIf="receiptPrintState() !== 'idle'"
-          class="fin-print-status mb-3"
-          [class.fin-print-status--printing]="receiptPrintState() === 'printing'"
-          [class.fin-print-status--printed]="receiptPrintState() === 'printed'"
-          [class.fin-print-status--warn]="
-            receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'
-          "
-          [class.fin-print-status--error]="receiptPrintState() === 'failed'"
-          role="status"
-        >
-          <span
-            *ngIf="receiptPrintState() === 'printing'"
-            class="spinner-border spinner-border-sm flex-shrink-0"
-          ></span>
-          <i
-            *ngIf="receiptPrintState() === 'printed'"
-            class="fa-solid fa-print flex-shrink-0"
-          ></i>
-          <i
-            *ngIf="receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'"
-            class="fa-solid fa-triangle-exclamation flex-shrink-0"
-          ></i>
-          <i
-            *ngIf="receiptPrintState() === 'failed'"
-            class="fa-solid fa-circle-exclamation flex-shrink-0"
-          ></i>
-          <span>{{ receiptPrintMessage() }}</span>
-        </div>
-
-        <div class="fin-receipt-grid">
-          <div>
-            <span class="text-muted x-small fw-bold">{{ 'settlementId' | t }}</span>
-            <strong class="mono d-block x-small" dir="ltr">{{ receipt.settlementId }}</strong>
-          </div>
-          <div>
-            <span class="text-muted x-small fw-bold">{{ 'requestId' | t }}</span>
-            <strong class="mono d-block x-small" dir="ltr">{{ receipt.requestId }}</strong>
-          </div>
-          <div>
-            <span class="text-muted x-small fw-bold">{{ 'colEmployee' | t }}</span>
-            <strong class="d-block">{{ employeeLabel(receipt.employeeUserId) }}</strong>
-          </div>
-          <div>
-            <span class="text-muted x-small fw-bold">{{ 'supervisor' | t }}</span>
-            <strong class="d-block">{{ employeeDisplayName(receipt.supervisorUserId, 'supervisor') }}</strong>
-          </div>
-          <div>
-            <span class="text-muted x-small fw-bold">{{ 'gate' | t }}</span>
-            <strong class="d-block">{{ gateLabel(receipt.gateId) }}</strong>
-          </div>
-          <div>
-            <span class="text-muted x-small fw-bold">{{ 'transactionsCount' | t }}</span>
-            <strong class="mono d-block">{{ receipt.transactionCount }}</strong>
-          </div>
-          <div>
-            <span class="text-muted x-small fw-bold">{{ 'settlementBusinessDate' | t }}</span>
-            <strong class="mono d-block num-isolate" dir="ltr">{{ formatDate(receipt.businessDate) }}</strong>
-          </div>
-          <div>
-            <span class="text-muted x-small fw-bold">{{ 'settledAtUtc' | t }}</span>
-            <strong class="mono d-block num-isolate" dir="ltr">{{ formatUtc(receipt.settledAtUtc) }}</strong>
-          </div>
-        </div>
-
-        <div class="kpi-strip kpi-strip--3 mt-3" *ngIf="receiptBreakdown(receipt) as bd">
-          <div class="kpi-cell kpi-cell--emerald">
-            <span class="kpi-cell__label">{{ 'colTotal' | t }}</span>
-            <strong class="kpi-cell__value kpi-cell__value--emerald num-isolate" dir="ltr">
-              {{ formatMoneyValue(receipt.totalAmount) }}
-            </strong>
-          </div>
-          <div class="kpi-cell">
-            <span class="kpi-cell__label">{{ 'baseBreakdown' | t }}</span>
-            <strong class="kpi-cell__subvalue num-isolate" dir="ltr">
-              {{ formatMoneyValue(bd.baseAmount) }} ({{ bd.baseCount }})
-            </strong>
-          </div>
-          <div class="kpi-cell">
-            <span class="kpi-cell__label">{{ 'sanctionBreakdown' | t }}</span>
-            <strong class="kpi-cell__subvalue num-isolate" dir="ltr">
-              {{ formatMoneyValue(bd.sanctionAmount) }} ({{ bd.sanctionCount }})
-            </strong>
-          </div>
-        </div>
-
-        <h6 class="mt-3 mb-2 fw-bold x-small text-muted">{{ 'immutableItemsTitle' | t }}</h6>
-        <div class="card fin-card">
-          <div class="table-responsive">
-            <table class="table table-sm fin-table align-middle mb-0">
+        <!-- Employee Breakdown Table (WP H2) -->
+        @if (preview.employees.length) {
+          <div class="table-responsive mt-2">
+            <table class="table table-sm align-middle mb-0 us-table">
               <thead>
                 <tr>
-                  <th>{{ 'colCategory' | t }}</th>
-                  <th>{{ 'colSource' | t }}</th>
-                  <th>{{ 'colReference' | t }}</th>
-                  <th>{{ 'colPricingMode' | t }}</th>
-                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                  <th>{{ 'colEmployee' | t }}</th>
+                  <th>{{ 'colBase' | t }}</th>
+                  @if (hasSanctionsInDrawer) { <th>{{ 'colSanction' | t }}</th> }
+                  <th>{{ 'colNewMemberships' | t }}</th>
+                  <th>{{ 'colRenewals' | t }}</th>
+                  <th class="text-end">{{ 'colTotal' | t }}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let item of receipt.items">
-                  <td>{{ categoryLabel(item.category) }}</td>
-                  <td><span class="source-chip">{{ sourceLabel(item.source) }}</span></td>
-                  <td>
-                    <span class="ref-chip mono" dir="ltr" [title]="item.ticketId">
-                      {{ shortReference(item.ticketId) }}
-                    </span>
-                  </td>
-                  <td>{{ pricingModeLabel(item.pricingMode) }}</td>
-                  <td class="text-end">
-                    <span class="amount-pill mono num-isolate" dir="ltr">
-                      {{ formatMoneyValue(item.amount) }}
-                    </span>
+                @for (emp of preview.employees; track emp.employeeUserId ?? '__unattributed__') {
+                  <tr>
+                    <td class="fw-semibold">
+                      {{ emp.employeeName || ('unknownAttribution' | t) }}
+                    </td>
+                    <td class="mono" dir="ltr">{{ formatAmount(emp.baseAmount) }}</td>
+                    @if (hasSanctionsInDrawer) {
+                      <td class="mono" dir="ltr">{{ formatAmount(emp.sanctionAmount) }}</td>
+                    }
+                    <td class="mono" dir="ltr">{{ formatAmount(emp.newMembershipAmount) }}</td>
+                    <td class="mono" dir="ltr">{{ formatAmount(emp.renewalAmount) }}</td>
+                    <td class="mono fw-bold text-end" dir="ltr">
+                      {{ formatAmount(emp.outstandingAmount) }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr class="us-total-row">
+                  <th scope="row">{{ 'colTotal' | t }}</th>
+                  <td class="mono fw-bold" dir="ltr">{{ formatAmount(preview.baseAmount) }}</td>
+                  @if (hasSanctionsInDrawer) {
+                    <td class="mono fw-bold" dir="ltr">{{ formatAmount(preview.sanctionAmount) }}</td>
+                  }
+                  <td class="mono fw-bold" dir="ltr">{{ formatAmount(preview.newMembershipAmount) }}</td>
+                  <td class="mono fw-bold" dir="ltr">{{ formatAmount(preview.renewalAmount) }}</td>
+                  <td class="mono fw-bold text-end" dir="ltr">
+                    {{ formatAmount(preview.totalOutstandingAmount) }} {{ preview.currency }}
                   </td>
                 </tr>
+              </tfoot>
+            </table>
+          </div>
+        }
+
+        <!-- Explicit Confirmation & Submit Bar (WP H2, H3, H5) -->
+        @if (!isDrawerEmpty) {
+          <div class="us-confirm-bar mt-3">
+            <label class="us-confirm-check">
+              <input
+                type="checkbox"
+                class="form-check-input mt-0"
+                [checked]="physicalHandoverConfirmed()"
+                [disabled]="
+                  !preview.canSettle ||
+                  isDrawerBlockedByReview ||
+                  previewScopeMismatch ||
+                  submittingSettlement() ||
+                  !!pendingRecovery() ||
+                  !canSubmitWholeDrawerSettlement
+                "
+                (change)="physicalHandoverConfirmed.set($any($event.target).checked)"
+              />
+              <span>
+                {{ 'confirmWholeDrawerLabel' | t }}
+                <strong class="mono" dir="ltr">
+                  {{ formatAmount(preview.totalOutstandingAmount) }} {{ preview.currency }}
+                </strong>
+              </span>
+            </label>
+
+            <div class="d-flex flex-wrap gap-2 justify-content-end">
+              <button
+                type="button"
+                class="us-btn-outline"
+                [disabled]="previewLoading() || submittingSettlement() || !!pendingRecovery()"
+                (click)="refreshAll()"
+              >
+                <i class="fa-solid fa-rotate"></i>
+                <span>{{ 'refresh' | t }}</span>
+              </button>
+              <button
+                type="button"
+                class="us-btn-emerald"
+                [disabled]="!canConfirmPreview"
+                (click)="confirmWholeDrawerSettlement()"
+              >
+                @if (submittingSettlement()) {
+                  <span class="spinner-border spinner-border-sm"></span>
+                  <span>{{ 'submittingSettlement' | t }}</span>
+                } @else {
+                  <i class="fa-solid fa-check-double"></i>
+                  <span>{{ 'confirmWholeDrawerBtn' | t }}</span>
+                }
+              </button>
+            </div>
+          </div>
+        }
+      }
+    </section>
+
+    <!-- ==================== UNIFIED PAYMENT DETAILS (Detail Filter Only, WP F6 & G1) ==================== -->
+    <section class="us-surface">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <div>
+          <h6 class="mb-0 fw-bold">{{ 'paymentDetailsTitle' | t }}</h6>
+          <div class="x-small text-muted">{{ 'filterByEmployeeHint' | t }}</div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <select
+            class="form-select form-select-sm w-auto"
+            [ngModel]="filterEmployeeUserId()"
+            (ngModelChange)="onEmployeeDetailFilterChange($event)"
+            [attr.aria-label]="'colEmployee' | t"
+          >
+            <option value="">{{ 'allCashiersFilter' | t }}</option>
+            @for (emp of (drawerBalance()?.employees ?? previewResult()?.employees ?? []); track emp.employeeUserId ?? '__unattributed__') {
+              @if (emp.employeeUserId) {
+                <option [value]="emp.employeeUserId">
+                  {{ emp.employeeName || emp.employeeUserId }}
+                </option>
+              }
+            }
+          </select>
+
+          @if (gateQuickMode) {
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm"
+              (click)="quickShowItems.set(!quickShowItems())"
+            >
+              {{ quickShowItems() ? ('quickHideItems' | t) : ('quickShowItems' | t) }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (!gateQuickMode || quickShowItems()) {
+        @if (detailsLoading() && !drawerBalance()) {
+          <div class="py-3 text-center text-muted">
+            <span class="spinner-border spinner-border-sm me-1"></span>{{ 'loading' | t }}
+          </div>
+        } @else if (detailsError(); as dErr) {
+          <div class="x-small text-danger py-2">{{ dErr }}</div>
+        } @else if (drawerBalance(); as b) {
+          @let tx = b.transactions;
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 us-table">
+              <thead>
+                <tr>
+                  <th>{{ 'colPaymentDate' | t }}</th>
+                  <th>{{ 'colEmployee' | t }}</th>
+                  <th>{{ 'colCategory' | t }}</th>
+                  <th>{{ 'colReference' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                  <th>{{ 'colFlags' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (p of tx.data; track p.category + ':' + p.sourceRecordId) {
+                  <tr>
+                    <td class="mono x-small" dir="ltr">
+                      @if (p.paymentConfirmedAtUtc) {
+                        {{ formatUtc(p.paymentConfirmedAtUtc) }}
+                      } @else {
+                        <span class="text-danger">{{ 'missingTimestampWarning' | t }}</span>
+                      }
+                    </td>
+                    <td>
+                      @if (p.employeeUserId || p.employeeName) {
+                        {{ p.employeeName || p.employeeUserId }}
+                      } @else {
+                        <span class="text-danger x-small">{{ 'unknownAttribution' | t }}</span>
+                      }
+                    </td>
+                    <td>
+                      <span class="us-pill us-pill--neutral">{{ paymentTypeLabel(p) }}</span>
+                    </td>
+                    <td class="fw-semibold">
+                      {{ paymentReferenceLabel(p) }}
+                      @if (p.vehicleNumber && p.category === 'Membership') {
+                        <span class="x-small text-muted ms-1">({{ p.vehicleNumber }})</span>
+                      }
+                    </td>
+                    <td class="mono fw-bold text-end" dir="ltr">
+                      {{ formatAmount(p.amount) }} {{ b.currency }}
+                    </td>
+                    <td>
+                      <span
+                        class="us-pill"
+                        [class.us-pill--success]="p.settlementEligible && !p.ambiguous"
+                        [class.us-pill--danger]="!(p.settlementEligible && !p.ambiguous)"
+                      >
+                        {{ p.settlementEligible && !p.ambiguous ? ('eligibleBadge' | t) : ('reviewTotal' | t) }}
+                      </span>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="6" class="text-center text-muted py-3">{{ 'noUnsettled' | t }}</td>
+                  </tr>
+                }
               </tbody>
             </table>
           </div>
-        </div>
-      </div>
 
-      <div class="fin-modal-footer">
-        <button
-          type="button"
-          class="btn btn-fin-outline"
-          [disabled]="receiptPrintState() === 'printing'"
-          (click)="printSettlementReceipt(receipt)"
-        >
-          <span
-            *ngIf="receiptPrintState() === 'printing'"
-            class="spinner-border spinner-border-sm"
-          ></span>
-          <i *ngIf="receiptPrintState() !== 'printing'" class="fa-solid fa-print"></i>
-          <span>
-            {{
-              receiptPrintState() === 'printing'
-                ? ('printingReceipt' | t)
-                : receiptPrintState() === 'printed' ||
-                    receiptPrintState() === 'failed' ||
-                    receiptPrintState() === 'unknown'
-                  ? ('reprintReceiptBtn' | t)
-                  : ('printReceiptBtn' | t)
-            }}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          class="btn btn-fin-primary"
-          (click)="detailReceipt() ? closeHistoryDetails() : closeReceiptModal()"
-        >
-          {{ 'close' | t }}
-        </button>
-      </div>
-    </div>
-  </div>
-  </ng-container>
-
-  <!-- ======================================================================== -->
-  <!-- GATE QUICK MODE: Single-Surface Linear Flow (Zero Nested Modals)         -->
-  <!-- ======================================================================== -->
-  <div class="gq-shell" *ngIf="gateQuickMode">
-    <!-- ==================== STEP 2: IN-PLACE REVIEW & CONFIRM ==================== -->
-    <ng-container *ngIf="!isQuickReceiptView()">
-      <div class="gq-scroll-body">
-        <!-- Outcome Unknown / RequestConflict Recovery Banner (WP I) -->
-        <div
-          class="sc-recovery-banner"
-          [class.sc-recovery-banner--conflict]="pending.status === 'RequestConflict'"
-          *ngIf="pendingRecovery() as pending"
-          role="alert"
-        >
-          <div class="sc-recovery-banner__content">
-            <span class="sc-recovery-banner__icon">
-              <i class="fa-solid fa-triangle-exclamation"></i>
-            </span>
-            <div class="min-w-0 flex-grow-1">
-              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
-                <div class="sc-recovery-banner__title">
-                  {{
-                    pending.status === 'RequestConflict'
-                      ? ('requestConflictTitle' | t)
-                      : ('outcomeUnknownTitle' | t)
-                  }}
-                </div>
-                <span class="amount-pill amount-pill--amber mono num-isolate" dir="ltr">
-                  {{ formatMoneyValue(pending.expectedTotalAmount) }}
-                </span>
-              </div>
-
-              <p class="sc-recovery-banner__msg mb-1">
-                {{
-                  pending.status === 'RequestConflict'
-                    ? ('requestConflictDesc' | t)
-                    : ('outcomeUnknownDesc' | t)
-                }}
-              </p>
-
-              <div class="sc-recovery-banner__meta mono" dir="ltr">
-                <span>{{ 'requestId' | t }}: {{ shortReference(pending.requestId) }}</span>
-                <span>· {{ 'employee' | t }}: {{ employeeDisplayName(pending.employeeUserId) }}</span>
-                <span>· {{ 'selectedCountLabel' | t }}: {{ pending.items.length }}</span>
-              </div>
-
-              <div class="sc-recovery-banner__info mt-2" *ngIf="recoveryInfoMessage() as infoMsg">
-                <i class="fa-solid fa-circle-info"></i>
-                <span>{{ infoMsg }}</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="sc-recovery-banner__actions">
-            <button
-              type="button"
-              class="btn btn-fin-outline"
-              [disabled]="checkingPendingRequest() || submittingSettlement()"
-              (click)="checkPendingSettlementByRequestId()"
-            >
-              <span *ngIf="checkingPendingRequest()" class="spinner-border spinner-border-sm"></span>
-              <i *ngIf="!checkingPendingRequest()" class="fa-solid fa-magnifying-glass"></i>
-              <span>
-                {{
-                  checkingPendingRequest()
-                    ? ('checkingOriginalRequest' | t)
-                    : ('checkOriginalRequestBtn' | t)
-                }}
+          @if (tx.totalItems > tx.pageSize) {
+            <div class="d-flex align-items-center justify-content-between mt-2 pt-2 border-top x-small">
+              <span class="text-muted">
+                {{ 'page' | t }} {{ tx.pageNumber }} {{ 'of' | t }} {{ detailsTotalPages() }}
+                ({{ tx.totalItems }})
               </span>
-            </button>
-
-            <button
-              *ngIf="pending.status !== 'RequestConflict'"
-              type="button"
-              class="btn btn-fin-warning"
-              [disabled]="submittingSettlement() || checkingPendingRequest()"
-              (click)="replayPendingSettlement()"
-            >
-              <span *ngIf="submittingSettlement()" class="spinner-border spinner-border-sm"></span>
-              <i *ngIf="!submittingSettlement()" class="fa-solid fa-rotate-right"></i>
-              <span>{{ 'replayOriginalSettlementBtn' | t }}</span>
-            </button>
-
-            <button
-              *ngIf="pending.status === 'RequestConflict'"
-              type="button"
-              class="btn btn-fin-danger-outline"
-              [disabled]="submittingSettlement()"
-              (click)="dismissConflictAfterInvestigation()"
-            >
-              {{ 'dismissConflictBtn' | t }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Initial Loading State -->
-        <div
-          class="gq-state-box"
-          *ngIf="employeesLoading() && inspectableEmployees().length === 0 && !pendingRecovery()"
-        >
-          <span class="spinner-border spinner-border-sm text-dark"></span>
-          <span>{{ 'loading' | t }}</span>
-        </div>
-
-        <!-- Load Error State -->
-        <div class="fin-error-banner" *ngIf="employeesError() as empErr">
-          <div class="d-flex align-items-center gap-2 min-w-0">
-            <i class="fa-solid fa-circle-exclamation"></i>
-            <span>{{ empErr }}</span>
-          </div>
-          <button type="button" class="btn btn-fin-danger-outline" (click)="loadEmployees()">
-            <i class="fa-solid fa-rotate-right"></i>
-            <span>{{ 'retry' | t }}</span>
-          </button>
-        </div>
-
-        <!-- Empty / All Settled State -->
-        <div
-          class="gq-empty-card"
-          *ngIf="
-            !employeesLoading() &&
-            !employeesError() &&
-            inspectableEmployees().length === 0 &&
-            !pendingRecovery()
-          "
-        >
-          <span class="gq-empty-card__icon">
-            <i class="fa-solid fa-circle-check"></i>
-          </span>
-          <h6 class="mb-1 fw-bold">{{ 'quickAllSettledTitle' | t }}</h6>
-          <p class="mb-3 text-muted small">{{ 'quickAllSettledSubtitle' | t }}</p>
-          <div class="d-flex align-items-center justify-content-center gap-2 flex-wrap">
-            <button type="button" class="btn btn-fin-outline" (click)="loadEmployees()">
-              <i class="fa-solid fa-rotate-right"></i>
-              <span>{{ 'refresh' | t }}</span>
-            </button>
-            <button type="button" class="btn btn-fin-primary" (click)="requestClosePanel()">
-              <span>{{ 'quickDoneReturnGate' | t }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Active Gate Quick Collection Workspace -->
-        <ng-container *ngIf="inspectableEmployees().length > 0 && !pendingRecovery()">
-          <!-- Multi-employee Switcher (only shown when > 1 employee has unsettled funds on this gate) -->
-          <div class="gq-emp-switcher" *ngIf="inspectableEmployees().length > 1">
-            <div class="gq-emp-switcher__label">{{ 'quickSelectEmployeePrompt' | t }}</div>
-            <div class="gq-emp-pills" role="tablist">
-              <button
-                *ngFor="let emp of inspectableEmployees()"
-                type="button"
-                role="tab"
-                class="gq-emp-pill"
-                [class.is-active]="
-                  (activeQuickEmployee()?.employeeUserId ?? '').toLowerCase() ===
-                  (emp.employeeUserId ?? '').toLowerCase()
-                "
-                [disabled]="isSelectionFrozen"
-                [title]="emp.employeeUserId || ''"
-                (click)="selectQuickEmployee(emp, true)"
-              >
-                <span class="gq-emp-pill__name">
-                  {{ employeeDisplayName(emp.employeeUserId) }}
-                </span>
-                <span class="gq-emp-pill__tag" *ngIf="isPreferredEmployee(emp.employeeUserId)">
-                  {{ 'quickActiveCashierBadge' | t }}
-                </span>
-                <span class="gq-emp-pill__amt mono num-isolate" dir="ltr">
-                  {{ formatMoneyValue(emp.totalAmount) }}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Hero Authoritative Amount Card -->
-          <div class="gq-hero-card">
-            <div class="gq-hero-card__top">
-              <div class="d-flex align-items-center gap-2 min-w-0">
-                <span class="gq-avatar">
-                  <i class="fa-solid fa-user"></i>
-                </span>
-                <div class="min-w-0">
-                  <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <strong
-                      class="gq-emp-name text-truncate"
-                      [title]="activeQuickEmployee()?.employeeUserId || selectedEmployeeId() || ''"
-                    >
-                      {{
-                        employeeDisplayName(
-                          activeQuickEmployee()?.employeeUserId || selectedEmployeeId()
-                        )
-                      }}
-                    </strong>
-                    <span
-                      class="gq-cashier-chip"
-                      *ngIf="
-                        isPreferredEmployee(
-                          activeQuickEmployee()?.employeeUserId || selectedEmployeeId()
-                        )
-                      "
-                    >
-                      {{ 'quickActiveCashierBadge' | t }}
-                    </span>
-                  </div>
-                  <div class="gq-hero-meta">
-                    <span>{{ 'allDatesDefaultHint' | t }}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                <span
-                  *ngIf="previewResult() as pv"
-                  class="fin-pill"
-                  [class.fin-pill--emerald]="pv.eligible"
-                  [class.fin-pill--danger]="!pv.eligible"
-                >
-                  {{ pv.eligible ? ('eligibleBadge' | t) : ('ineligibleBadge' | t) }}
-                </span>
+              <div class="d-flex gap-1">
                 <button
                   type="button"
-                  class="gq-icon-btn"
-                  [disabled]="unsettledLoading() || previewLoading() || submittingSettlement()"
-                  (click)="refreshQuickMode()"
-                  [title]="'refresh' | t"
-                  [attr.aria-label]="'refresh' | t"
-                >
-                  <i
-                    class="fa-solid fa-rotate-right"
-                    [class.fa-spin]="unsettledLoading() || previewLoading()"
-                  ></i>
-                </button>
-              </div>
-            </div>
-
-            <!-- Main Focal Amount Display -->
-            <div class="gq-hero-amount-block">
-              <ng-container *ngIf="unsettledLoading() || previewLoading()">
-                <div class="gq-amount-loading">
-                  <span class="spinner-border spinner-border-sm text-emerald"></span>
-                  <span>{{ 'previewing' | t }}</span>
-                </div>
-              </ng-container>
-
-              <ng-container *ngIf="!unsettledLoading() && !previewLoading()">
-                <ng-container *ngIf="previewResult() as preview">
-                  <div class="gq-amount-caption">{{ 'authoritativeServerTotal' | t }}</div>
-                  <div class="gq-amount-value mono num-isolate" dir="ltr">
-                    {{ formatMoneyValue(preview.totalAmount) }}
-                  </div>
-                  <div class="gq-amount-sub">
-                    <span class="gq-stat-chip">
-                      <i class="fa-solid fa-receipt"></i>
-                      <strong class="mono">{{ preview.transactionCount }}</strong>
-                      <span>{{ 'txUnit' | t }}</span>
-                    </span>
-                    <span class="gq-stat-chip" *ngIf="activeQuickEmployee() as emp">
-                      <span>{{ 'catBase' | t }}:</span>
-                      <strong class="mono num-isolate" dir="ltr">
-                        {{ formatMoneyValue(emp.baseAmount) }}
-                      </strong>
-                    </span>
-                    <span
-                      class="gq-stat-chip"
-                      *ngIf="activeQuickEmployee() as emp"
-                      [class.gq-stat-chip--amber]="emp.sanctionAmount > 0"
-                    >
-                      <span>{{ 'catSanction' | t }}:</span>
-                      <strong class="mono num-isolate" dir="ltr">
-                        {{ formatMoneyValue(emp.sanctionAmount) }}
-                      </strong>
-                    </span>
-                  </div>
-                </ng-container>
-
-                <ng-container *ngIf="!previewResult() && quickSelectedPreviewStale()">
-                  <div class="gq-stale-prompt">
-                    <div class="d-flex align-items-center gap-2">
-                      <i class="fa-solid fa-circle-info text-navy"></i>
-                      <span>{{ 'quickEditSelectionHint' | t }}</span>
-                    </div>
-                    <span class="gq-stat-chip">
-                      <strong class="mono">{{ selectedCount() }}</strong>
-                      <span>{{ 'quickSelectedItemsCount' | t }}</span>
-                    </span>
-                  </div>
-                </ng-container>
-
-                <ng-container *ngIf="!previewResult() && !hasSelection() && !previewError()">
-                  <div class="gq-stale-prompt">
-                    <div class="d-flex align-items-center gap-2">
-                      <i class="fa-regular fa-square-check text-muted"></i>
-                      <span>{{ 'noUnsettled' | t }}</span>
-                    </div>
-                    <button
-                      *ngIf="unsettledRows().length > 0"
-                      type="button"
-                      class="btn btn-fin-soft btn-fin-soft--sm"
-                      (click)="selectEligibleOnCurrentPage(); requestPreview()"
-                    >
-                      <i class="fa-solid fa-check-double"></i>
-                      <span>{{ 'selectPageEligible' | t }}</span>
-                    </button>
-                  </div>
-                </ng-container>
-              </ng-container>
-            </div>
-
-            <!-- Inline Alerts: Preview Error / Ineligible / Confirmation Error / Batch Cap -->
-            <div *ngIf="previewError() as pErr" class="fin-error-banner mt-2">
-              <div class="d-flex align-items-center gap-2 min-w-0">
-                <i class="fa-solid fa-circle-exclamation"></i>
-                <span>{{ pErr }}</span>
-              </div>
-              <button type="button" class="btn btn-fin-danger-outline" (click)="requestPreview()">
-                {{ 'retry' | t }}
-              </button>
-            </div>
-
-            <div *ngIf="unsettledError() as uErr" class="fin-error-banner mt-2">
-              <div class="d-flex align-items-center gap-2 min-w-0">
-                <i class="fa-solid fa-circle-exclamation"></i>
-                <span>{{ uErr }}</span>
-              </div>
-              <button type="button" class="btn btn-fin-danger-outline" (click)="loadUnsettled()">
-                {{ 'retry' | t }}
-              </button>
-            </div>
-
-            <ng-container *ngIf="previewResult() as preview">
-              <div *ngIf="!preview.eligible" class="sc-recovery-banner mt-2">
-                <span class="small fw-semibold">
-                  <i class="fa-solid fa-triangle-exclamation me-1"></i>
-                  {{ 'previewIneligibleHint' | t }}
-                </span>
-              </div>
-
-              <div *ngIf="preview.unavailable.length > 0" class="fin-error-banner mt-2">
-                <div>
-                  <strong>{{ 'previewUnavailableTitle' | t }} ({{ preview.unavailable.length }}):</strong>
-                  <div class="mono x-small mt-1" dir="ltr" *ngFor="let u of preview.unavailable">
-                    {{ categoryLabel(u.category) }}: {{ shortReference(u.sourceRecordId) }}
-                  </div>
-                </div>
-              </div>
-
-              <div *ngIf="preview.alreadySettled.length > 0" class="sc-recovery-banner mt-2">
-                <div>
-                  <strong>
-                    {{ 'previewAlreadySettledTitle' | t }} ({{ preview.alreadySettled.length }}):
-                  </strong>
-                  <div class="mono x-small mt-1" dir="ltr" *ngFor="let s of preview.alreadySettled">
-                    {{ categoryLabel(s.category) }}: {{ shortReference(s.sourceRecordId) }}
-                  </div>
-                </div>
-              </div>
-            </ng-container>
-
-            <div *ngIf="confirmationError() as cErr" class="fin-error-banner mt-2" role="alert">
-              <div class="d-flex align-items-center gap-2 min-w-0">
-                <i class="fa-solid fa-circle-exclamation"></i>
-                <span>{{ cErr }}</span>
-              </div>
-            </div>
-
-            <div
-              *ngIf="(unsettledTotalItems() ?? 0) > maxSelectionItems"
-              class="gq-cap-note mt-2"
-            >
-              <i class="fa-solid fa-layer-group"></i>
-              <span>{{ 'quickBatchCapHint' | t }}</span>
-            </div>
-          </div>
-
-          <!-- Progressive Disclosure Bar: Transaction Details + Optional Filters -->
-          <div class="gq-disclosure-bar">
-            <button
-              type="button"
-              class="gq-toggle-btn"
-              [class.is-open]="quickShowItems()"
-              (click)="quickShowItems.set(!quickShowItems())"
-            >
-              <i
-                class="fa-solid"
-                [class.fa-chevron-up]="quickShowItems()"
-                [class.fa-list-check]="!quickShowItems()"
-              ></i>
-              <span>
-                {{ quickShowItems() ? ('quickHideItems' | t) : ('quickShowItems' | t) }}
-              </span>
-              <span class="gq-count-pill mono">
-                {{ selectedCount() }} / {{ unsettledTotalItems() ?? unsettledRows().length }}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              class="gq-toggle-btn gq-toggle-btn--subtle"
-              [class.is-open]="quickShowFilters()"
-              (click)="quickShowFilters.set(!quickShowFilters())"
-            >
-              <i class="fa-solid fa-sliders"></i>
-              <span>{{ 'filtersToggle' | t }}</span>
-              <span
-                class="gq-filter-dot"
-                *ngIf="filterFrom() || filterTo() || filterCategory()"
-              ></span>
-            </button>
-          </div>
-
-          <!-- Collapsible Filters Panel (Hidden by Default) -->
-          <div class="gq-filters-drawer" *ngIf="quickShowFilters()">
-            <div class="gq-filters-grid">
-              <div>
-                <label class="form-label field-label mb-1">{{ 'paymentFromDate' | t }}</label>
-                <input
-                  type="date"
-                  class="form-control form-control-sm fin-input"
-                  dir="ltr"
-                  [ngModel]="filterFrom()"
-                  (ngModelChange)="filterFrom.set($event)"
-                />
-              </div>
-
-              <div>
-                <label class="form-label field-label mb-1">{{ 'paymentToDate' | t }}</label>
-                <input
-                  type="date"
-                  class="form-control form-control-sm fin-input"
-                  dir="ltr"
-                  [ngModel]="filterTo()"
-                  (ngModelChange)="filterTo.set($event)"
-                />
-              </div>
-
-              <div>
-                <label class="form-label field-label mb-1">{{ 'category' | t }}</label>
-                <select
-                  class="form-select form-select-sm fin-input"
-                  [ngModel]="filterCategory()"
-                  (ngModelChange)="filterCategory.set($event)"
-                >
-                  <option value="">{{ 'allCategories' | t }}</option>
-                  <option value="Base">{{ 'catBase' | t }}</option>
-                  <option value="Sanction">{{ 'catSanction' | t }}</option>
-                </select>
-              </div>
-
-              <div class="gq-filters-actions">
-                <button
-                  type="button"
-                  class="btn btn-fin-primary btn-sm"
-                  (click)="applyQuickFilters()"
-                >
-                  <i class="fa-solid fa-magnifying-glass"></i>
-                  <span>{{ 'applyFilters' | t }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-fin-clear btn-sm"
-                  (click)="clearQuickFilters()"
-                  [title]="'clearFilters' | t"
-                  [attr.aria-label]="'clearFilters' | t"
-                >
-                  <i class="fa-solid fa-rotate-left"></i>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Collapsible Transaction Details Table (Supports Partial Selection!) -->
-          <div class="gq-items-card" *ngIf="quickShowItems()">
-            <div class="gq-items-card__bar">
-              <span class="small fw-bold text-slate">
-                {{ 'quickSelectedSummary' | t }}:
-                <strong class="mono">{{ selectedCount() }}</strong> / {{ maxSelectionItems }}
-              </span>
-              <div class="d-flex align-items-center gap-2">
-                <button
-                  type="button"
-                  class="btn btn-fin-outline btn-fin-xs"
-                  [disabled]="isSelectionFrozen || unsettledRows().length === 0"
-                  (click)="selectEligibleOnCurrentPage()"
-                >
-                  <i class="fa-solid fa-check-double"></i>
-                  <span>{{ 'selectPageEligible' | t }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-fin-outline btn-fin-xs"
-                  [disabled]="isSelectionFrozen || !hasSelection()"
-                  (click)="clearSelectionAndPreview()"
-                >
-                  {{ 'clearSelection' | t }}
-                </button>
-              </div>
-            </div>
-
-            <div class="table-responsive">
-              <table class="table table-sm fin-table align-middle mb-0">
-                <thead>
-                  <tr>
-                    <th class="text-center" style="width: 40px">{{ 'colSelect' | t }}</th>
-                    <th>{{ 'colCategory' | t }}</th>
-                    <th>{{ 'colSource' | t }}</th>
-                    <th>{{ 'colPaymentDate' | t }}</th>
-                    <th class="text-end">{{ 'colAmount' | t }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    *ngFor="let row of unsettledRows()"
-                    class="fin-tx-row"
-                    [class.is-selected]="isRowSelected(row)"
-                    [class.is-disabled]="!isRowSelectable(row) && !isRowSelected(row)"
-                  >
-                    <td class="text-center">
-                      <input
-                        type="checkbox"
-                        class="form-check-input fin-checkbox"
-                        [checked]="isRowSelected(row)"
-                        [disabled]="!isRowSelectable(row) && !isRowSelected(row)"
-                        (change)="toggleRowSelection(row)"
-                      />
-                    </td>
-                    <td>
-                      <span
-                        class="cat-badge"
-                        [class.cat-badge--base]="row.category === 'Base'"
-                        [class.cat-badge--sanction]="row.category === 'Sanction'"
-                        [class.cat-badge--membership]="row.category === 'Membership'"
-                      >
-                        {{ categoryLabel(row.category) }}
-                      </span>
-                    </td>
-                    <td>
-                      <span class="source-chip">{{ sourceLabel(row.source) }}</span>
-                      <span
-                        class="mono x-small text-muted ms-1"
-                        dir="ltr"
-                        [title]="row.referenceId || row.sourceRecordId"
-                      >
-                        {{ shortReference(row.referenceId || row.sourceRecordId) }}
-                      </span>
-                    </td>
-                    <td>
-                      <div class="date-stack">
-                        <span class="mono fw-semibold num-isolate" dir="ltr">
-                          {{ formatDate(row.businessDate) }}
-                        </span>
-                        <span class="mono x-small text-muted num-isolate" dir="ltr">
-                          {{ formatUtc(row.paymentConfirmedAtUtc) }}
-                        </span>
-                      </div>
-                    </td>
-                    <td class="text-end">
-                      <span class="amount-pill mono num-isolate" dir="ltr">
-                        {{ formatMoneyValue(row.amount) }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div
-              class="fin-card-footer d-flex justify-content-end"
-              *ngIf="unsettledTotalPages() > 1"
-            >
-              <div class="fin-pager">
-                <button
-                  type="button"
-                  class="fin-page-btn"
-                  [disabled]="unsettledPage() <= 1 || unsettledLoading()"
-                  (click)="onUnsettledPageChange(unsettledPage() - 1)"
+                  class="btn btn-outline-secondary btn-sm"
+                  [disabled]="detailsLoading() || tx.pageNumber <= 1"
+                  (click)="changeDetailsPage(tx.pageNumber - 1)"
                 >
                   {{ 'prev' | t }}
                 </button>
-                <span class="fin-page-indicator mono">
-                  {{ 'page' | t }} {{ unsettledPage() }} {{ 'of' | t }} {{ unsettledTotalPages() }}
-                </span>
                 <button
                   type="button"
-                  class="fin-page-btn"
-                  [disabled]="unsettledPage() >= unsettledTotalPages() || unsettledLoading()"
-                  (click)="onUnsettledPageChange(unsettledPage() + 1)"
+                  class="btn btn-outline-secondary btn-sm"
+                  [disabled]="detailsLoading() || tx.pageNumber >= detailsTotalPages()"
+                  (click)="changeDetailsPage(tx.pageNumber + 1)"
                 >
                   {{ 'next' | t }}
                 </button>
               </div>
             </div>
-          </div>
-        </ng-container>
-      </div>
+          }
+        }
+      }
+    </section>
+  } @else {
+    <!-- ==================== TAB 2: HISTORY (UNIFIED + LEGACY RECEIPTS) ==================== -->
+    <section class="us-surface">
+      <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+        <div class="btn-group btn-group-sm" role="group">
+          <button
+            type="button"
+            class="btn"
+            [class.btn-dark]="historyMode() === 'unified'"
+            [class.btn-outline-secondary]="historyMode() !== 'unified'"
+            (click)="switchHistoryMode('unified')"
+          >
+            {{ 'historyModeUnified' | t }}
+          </button>
+          <button
+            type="button"
+            class="btn"
+            [class.btn-dark]="historyMode() === 'legacyReceipts'"
+            [class.btn-outline-secondary]="historyMode() !== 'legacyReceipts'"
+            (click)="switchHistoryMode('legacyReceipts')"
+          >
+            {{ 'historyModeLegacyReceipts' | t }}
+          </button>
+        </div>
 
-      <!-- Sticky Bottom Action Footer (In-Place Confirmation — Zero Nested Modal!) -->
-      <div
-        class="gq-sticky-footer"
-        *ngIf="inspectableEmployees().length > 0 && !pendingRecovery()"
-      >
-        <ng-container *ngIf="previewResult() as preview">
-          <label *ngIf="preview.eligible" class="gq-handover-check">
+        <div class="d-flex flex-wrap align-items-end gap-2">
+          <div>
+            <label class="x-small text-muted d-block">{{ 'settlementFromDate' | t }}</label>
             <input
-              type="checkbox"
-              class="form-check-input fin-checkbox"
-              [ngModel]="physicalHandoverConfirmed()"
-              (ngModelChange)="physicalHandoverConfirmed.set($event)"
-              [disabled]="submittingSettlement()"
+              type="date"
+              class="form-control form-control-sm"
+              [ngModel]="historyFrom()"
+              (ngModelChange)="historyFrom.set($event)"
             />
-            <span>{{ 'confirmCashHandoverLabel' | t }}</span>
-          </label>
-
-          <div class="gq-footer-actions">
-            <button
-              type="button"
-              class="btn btn-fin-outline"
-              [disabled]="submittingSettlement()"
-              (click)="requestClosePanel()"
-            >
-              {{ 'cancel' | t }}
-            </button>
-
-            <button
-              *ngIf="preview.eligible"
-              type="button"
-              class="btn btn-fin-emerald gq-confirm-cta"
-              [disabled]="!canConfirmPreview"
-              (click)="confirmSettlement()"
-            >
-              <span *ngIf="submittingSettlement()" class="spinner-border spinner-border-sm"></span>
-              <i *ngIf="!submittingSettlement()" class="fa-solid fa-circle-check"></i>
-              <span>
-                {{
-                  submittingSettlement()
-                    ? ('submittingSettlement' | t)
-                    : ('quickConfirmAndReceive' | t) + ' ' + formatMoneyValue(preview.totalAmount)
-                }}
-              </span>
-            </button>
-
-            <button
-              *ngIf="!preview.eligible"
-              type="button"
-              class="btn btn-fin-primary gq-confirm-cta"
-              [disabled]="unsettledLoading() || previewLoading()"
-              (click)="refreshQuickMode()"
-            >
-              <i class="fa-solid fa-rotate-right"></i>
-              <span>{{ 'refresh' | t }}</span>
-            </button>
           </div>
-        </ng-container>
-
-        <ng-container *ngIf="!previewResult() && quickSelectedPreviewStale()">
-          <div class="gq-footer-actions">
-            <button
-              type="button"
-              class="btn btn-fin-outline"
-              [disabled]="submittingSettlement()"
-              (click)="requestClosePanel()"
-            >
-              {{ 'cancel' | t }}
-            </button>
-            <button
-              type="button"
-              class="btn btn-fin-primary gq-confirm-cta"
-              [disabled]="previewLoading() || submittingSettlement()"
-              (click)="requestPreview()"
-            >
-              <i class="fa-solid fa-calculator"></i>
-              <span>{{ 'quickRecalculatePreview' | t }}</span>
-            </button>
+          <div>
+            <label class="x-small text-muted d-block">{{ 'settlementToDate' | t }}</label>
+            <input
+              type="date"
+              class="form-control form-control-sm"
+              [ngModel]="historyTo()"
+              (ngModelChange)="historyTo.set($event)"
+            />
           </div>
-        </ng-container>
+          <button type="button" class="us-btn-navy" (click)="applyHistoryFilters()">
+            {{ 'applyFilters' | t }}
+          </button>
+          <button type="button" class="us-btn-outline" (click)="clearHistoryFilters()">
+            {{ 'clearFilters' | t }}
+          </button>
+        </div>
       </div>
-    </ng-container>
 
-    <!-- ==================== STEP 3: IN-PLACE CONFIRMED RECEIPT ==================== -->
-    <ng-container *ngIf="isQuickReceiptView() && confirmedReceipt() as receipt">
-      <div class="gq-scroll-body">
-        <div class="gq-receipt-hero">
-          <div class="gq-receipt-hero__badge">
-            <i class="fa-solid fa-circle-check"></i>
-            <span>{{ 'receiptTitle' | t }}</span>
+      @if (historyMode() === 'unified') {
+        @if (historyError(); as hErr) {
+          <div class="x-small text-danger py-2">{{ hErr }}</div>
+        } @else if (historyLoading()) {
+          <div class="py-4 text-center text-muted">
+            <span class="spinner-border spinner-border-sm me-1"></span>{{ 'loading' | t }}
           </div>
-          <div class="gq-receipt-hero__amount mono num-isolate" dir="ltr">
-            {{ formatMoneyValue(receipt.totalAmount) }}
-          </div>
-          <div class="gq-receipt-hero__sub">{{ 'receiptSubtitle' | t }}</div>
-
-          <div class="gq-receipt-breakdown" *ngIf="receiptBreakdown(receipt) as bd">
-            <div class="gq-bd-cell">
-              <span>{{ 'baseBreakdown' | t }}</span>
-              <strong class="mono num-isolate" dir="ltr">
-                {{ formatMoneyValue(bd.baseAmount) }} ({{ bd.baseCount }})
-              </strong>
-            </div>
-            <div class="gq-bd-cell">
-              <span>{{ 'sanctionBreakdown' | t }}</span>
-              <strong class="mono num-isolate" dir="ltr">
-                {{ formatMoneyValue(bd.sanctionAmount) }} ({{ bd.sanctionCount }})
-              </strong>
-            </div>
-          </div>
-        </div>
-
-        <!-- Thermal Print Status Feedback -->
-        <div
-          *ngIf="receiptPrintState() !== 'idle'"
-          class="fin-print-status"
-          [class.fin-print-status--printing]="receiptPrintState() === 'printing'"
-          [class.fin-print-status--printed]="receiptPrintState() === 'printed'"
-          [class.fin-print-status--warn]="
-            receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'
-          "
-          [class.fin-print-status--error]="receiptPrintState() === 'failed'"
-          role="status"
-        >
-          <span
-            *ngIf="receiptPrintState() === 'printing'"
-            class="spinner-border spinner-border-sm flex-shrink-0"
-          ></span>
-          <i
-            *ngIf="receiptPrintState() === 'printed'"
-            class="fa-solid fa-print flex-shrink-0"
-          ></i>
-          <i
-            *ngIf="receiptPrintState() === 'unknown' || receiptPrintState() === 'missing_printer'"
-            class="fa-solid fa-triangle-exclamation flex-shrink-0"
-          ></i>
-          <i
-            *ngIf="receiptPrintState() === 'failed'"
-            class="fa-solid fa-circle-exclamation flex-shrink-0"
-          ></i>
-          <span>{{ receiptPrintMessage() }}</span>
-        </div>
-
-        <!-- Readable Summary Info Grid (Names & Gate Number, not raw GUIDs) -->
-        <div class="gq-receipt-meta-grid">
-          <div class="gq-meta-item">
-            <span class="gq-meta-item__label">{{ 'colEmployee' | t }}</span>
-            <strong class="gq-meta-item__value" [title]="receipt.employeeUserId">
-              {{ employeeDisplayName(receipt.employeeUserId) }}
-            </strong>
-          </div>
-          <div class="gq-meta-item">
-            <span class="gq-meta-item__label">{{ 'supervisor' | t }}</span>
-            <strong class="gq-meta-item__value" [title]="receipt.supervisorUserId">
-              {{ employeeDisplayName(receipt.supervisorUserId, 'supervisor') }}
-            </strong>
-          </div>
-          <div class="gq-meta-item">
-            <span class="gq-meta-item__label">{{ 'settlementBusinessDate' | t }}</span>
-            <strong class="gq-meta-item__value mono num-isolate" dir="ltr">
-              {{ formatDate(receipt.businessDate) }}
-            </strong>
-          </div>
-          <div class="gq-meta-item">
-            <span class="gq-meta-item__label">{{ 'settledAtUtc' | t }}</span>
-            <strong class="gq-meta-item__value mono num-isolate" dir="ltr">
-              {{ formatUtc(receipt.settledAtUtc) }}
-            </strong>
-          </div>
-        </div>
-
-        <!-- Compact Immutable Receipt Items -->
-        <div class="gq-items-card">
-          <div class="gq-items-card__bar">
-            <span class="small fw-bold text-slate">
-              {{ 'immutableItemsTitle' | t }} ({{ receipt.items.length }})
-            </span>
-          </div>
+        } @else {
           <div class="table-responsive">
-            <table class="table table-sm fin-table align-middle mb-0">
+            <table class="table table-sm align-middle mb-0 us-table">
               <thead>
                 <tr>
-                  <th>{{ 'colCategory' | t }}</th>
-                  <th>{{ 'colSource' | t }}</th>
-                  <th>{{ 'colReference' | t }}</th>
-                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                  <th>{{ 'settlementBusinessDate' | t }}</th>
+                  <th>{{ 'supervisor' | t }}</th>
+                  <th>{{ 'colBase' | t }}</th>
+                  <th>{{ 'membershipPayments' | t }}</th>
+                  <th>{{ 'transactionsCount' | t }}</th>
+                  <th class="text-end">{{ 'colTotal' | t }}</th>
+                  <th class="text-end">{{ 'colActions' | t }}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let item of receipt.items">
-                  <td>{{ categoryLabel(item.category) }}</td>
-                  <td><span class="source-chip">{{ sourceLabel(item.source) }}</span></td>
-                  <td>
-                    <span class="ref-chip mono" dir="ltr" [title]="item.ticketId">
-                      {{ shortReference(item.ticketId) }}
-                    </span>
-                  </td>
-                  <td class="text-end">
-                    <span class="amount-pill mono num-isolate" dir="ltr">
-                      {{ formatMoneyValue(item.amount) }}
-                    </span>
-                  </td>
-                </tr>
+                @for (row of historyRows(); track row.gateSettlementId) {
+                  <tr>
+                    <td class="mono x-small" dir="ltr">
+                      <div>{{ formatDateOnly(row.businessDate) }}</div>
+                      <div class="text-muted">{{ formatUtc(row.settledAtUtc) }}</div>
+                    </td>
+                    <td>{{ row.supervisorName || row.supervisorUserId }}</td>
+                    <td class="mono" dir="ltr">{{ formatAmount(row.baseAmount) }}</td>
+                    <td class="mono" dir="ltr">{{ formatAmount(row.membershipAmount) }}</td>
+                    <td class="mono">{{ row.transactionCount }}</td>
+                    <td class="mono fw-bold text-end" dir="ltr">
+                      {{ formatAmount(row.totalAmount) }} {{ row.currency }}
+                    </td>
+                    <td class="text-end">
+                      <button
+                        type="button"
+                        class="btn btn-outline-primary btn-sm"
+                        (click)="openHistoryDetail(row)"
+                      >
+                        {{ 'viewDetails' | t }}
+                      </button>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="7" class="text-center text-muted py-4">
+                      {{ 'noUnifiedHistory' | t }}
+                    </td>
+                  </tr>
+                }
               </tbody>
             </table>
           </div>
-        </div>
 
-        <!-- Collapsible Technical Audit References (Copyable UUIDs) -->
-        <div class="gq-tech-refs">
+          @if ((historyTotalItems() ?? 0) > historyPageSize()) {
+            <div class="d-flex align-items-center justify-content-between mt-2 pt-2 border-top x-small">
+              <span class="text-muted">
+                {{ 'page' | t }} {{ historyPage() }} {{ 'of' | t }} {{ historyTotalPages() }}
+              </span>
+              <div class="d-flex gap-1">
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary btn-sm"
+                  [disabled]="historyLoading() || historyPage() <= 1"
+                  (click)="changeHistoryPage(historyPage() - 1)"
+                >
+                  {{ 'prev' | t }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary btn-sm"
+                  [disabled]="historyLoading() || historyPage() >= historyTotalPages()"
+                  (click)="changeHistoryPage(historyPage() + 1)"
+                >
+                  {{ 'next' | t }}
+                </button>
+              </div>
+            </div>
+          }
+        }
+      } @else {
+        @if (legacyError(); as lErr) {
+          <div class="x-small text-danger py-2">{{ lErr }}</div>
+        } @else if (legacyLoading()) {
+          <div class="py-4 text-center text-muted">
+            <span class="spinner-border spinner-border-sm me-1"></span>{{ 'loading' | t }}
+          </div>
+        } @else {
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 us-table">
+              <thead>
+                <tr>
+                  <th>{{ 'settlementId' | t }}</th>
+                  <th>{{ 'settledAtUtc' | t }}</th>
+                  <th>{{ 'explorerLineCount' | t }}</th>
+                  <th class="text-end">{{ 'colAmount' | t }}</th>
+                  <th class="text-end">{{ 'colActions' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of legacyReceipts(); track row.gateSettlementId || row.settlementId) {
+                  <tr>
+                    <td class="mono x-small" dir="ltr">
+                      {{ row.gateSettlementId || row.settlementId }}
+                    </td>
+                    <td class="mono x-small" dir="ltr">{{ formatUtc(row.settledAtUtc) }}</td>
+                    <td class="mono">{{ row.lineCount }}</td>
+                    <td class="mono fw-bold text-end" dir="ltr">
+                      {{ formatAmount(row.amount) }} {{ 'egp' | t }}
+                    </td>
+                    <td class="text-end">
+                      <button
+                        type="button"
+                        class="btn btn-outline-primary btn-sm"
+                        (click)="openLegacyReceiptDetail(row)"
+                      >
+                        {{ 'viewDetails' | t }}
+                      </button>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="5" class="text-center text-muted py-4">{{ 'noHistory' | t }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      }
+    </section>
+  }
+
+  <!-- ==================== FULL MODE UNIFIED RECEIPT / DETAIL MODAL ==================== -->
+  @if ((!gateQuickMode && showReceiptModal() && confirmedReceipt()) || detailReceipt(); as modalReceipt) {
+    <div class="us-modal-backdrop" role="dialog" aria-modal="true" (click)="detailReceipt() ? closeDetailModal() : closeReceiptModal()">
+      <div class="us-modal-card" (click)="$event.stopPropagation()">
+        <header class="us-modal-header">
+          <div>
+            <h5 class="mb-0 fw-bold">{{ 'unifiedReceiptTitle' | t }}</h5>
+            <div class="x-small text-muted">{{ resolveGateName(modalReceipt.gateId) }} · {{ formatDateOnly(modalReceipt.businessDate) }}</div>
+          </div>
           <button
             type="button"
-            class="gq-tech-refs__toggle"
-            (click)="quickShowTechRefs.set(!quickShowTechRefs())"
-          >
-            <span>
-              <i class="fa-solid fa-fingerprint me-1"></i>
-              {{ 'quickTechnicalRefs' | t }}
-            </span>
-            <i
-              class="fa-solid"
-              [class.fa-chevron-up]="quickShowTechRefs()"
-              [class.fa-chevron-down]="!quickShowTechRefs()"
-            ></i>
-          </button>
+            class="btn-close"
+            (click)="detailReceipt() ? closeDetailModal() : closeReceiptModal()"
+            [attr.aria-label]="'close' | t"
+          ></button>
+        </header>
 
-          <div class="gq-tech-refs__body" *ngIf="quickShowTechRefs()">
-            <div class="gq-ref-row">
-              <div>
-                <span class="x-small text-muted d-block">{{ 'settlementId' | t }}</span>
-                <code class="x-small" dir="ltr">{{ receipt.settlementId }}</code>
-              </div>
-              <button
-                type="button"
-                class="btn btn-fin-outline btn-fin-xs"
-                (click)="copyReferenceText(receipt.settlementId, 'settlement')"
-              >
-                <i
-                  class="fa-solid"
-                  [class.fa-check]="quickCopiedKey() === 'settlement'"
-                  [class.fa-copy]="quickCopiedKey() !== 'settlement'"
-                ></i>
-                <span>
-                  {{
-                    quickCopiedKey() === 'settlement'
-                      ? ('copiedReference' | t)
-                      : ('copyReference' | t)
-                  }}
-                </span>
-              </button>
+        <div class="us-modal-body">
+          <div class="us-receipt-hero">
+            <div>
+              <div class="x-small text-muted">{{ 'supervisor' | t }}</div>
+              <strong>{{ modalReceipt.supervisorName || modalReceipt.supervisorUserId }}</strong>
             </div>
-            <div class="gq-ref-row">
-              <div>
-                <span class="x-small text-muted d-block">{{ 'requestId' | t }}</span>
-                <code class="x-small" dir="ltr">{{ receipt.requestId }}</code>
+            <div class="text-end">
+              <div class="x-small text-muted">{{ 'receivedAmountLabel' | t }}</div>
+              <div class="fs-4 fw-bold mono text-emerald" dir="ltr">
+                {{ formatAmount(modalReceipt.totalAmount) }} {{ modalReceipt.currency }}
               </div>
-              <button
-                type="button"
-                class="btn btn-fin-outline btn-fin-xs"
-                (click)="copyReferenceText(receipt.requestId, 'request')"
-              >
-                <i
-                  class="fa-solid"
-                  [class.fa-check]="quickCopiedKey() === 'request'"
-                  [class.fa-copy]="quickCopiedKey() !== 'request'"
-                ></i>
-                <span>
-                  {{
-                    quickCopiedKey() === 'request'
-                      ? ('copiedReference' | t)
-                      : ('copyReference' | t)
-                  }}
-                </span>
-              </button>
             </div>
           </div>
+
+          <div class="us-kpi-strip mt-2">
+            <div class="us-kpi-cell">
+              <div class="us-kpi-label">{{ 'ticketPayments' | t }}</div>
+              <div class="us-kpi-val mono" dir="ltr">{{ formatAmount(modalReceipt.baseAmount) }} ({{ modalReceipt.baseCount }})</div>
+            </div>
+            @if (modalReceipt.sanctionAmount > 0 || modalReceipt.sanctionCount > 0) {
+              <div class="us-kpi-cell">
+                <div class="us-kpi-label">{{ 'sanctionPayments' | t }}</div>
+                <div class="us-kpi-val mono" dir="ltr">{{ formatAmount(modalReceipt.sanctionAmount) }} ({{ modalReceipt.sanctionCount }})</div>
+              </div>
+            }
+            <div class="us-kpi-cell">
+              <div class="us-kpi-label">{{ 'newMemberships' | t }}</div>
+              <div class="us-kpi-val mono" dir="ltr">{{ formatAmount(modalReceipt.newMembershipAmount) }} ({{ modalReceipt.newMembershipCount }})</div>
+            </div>
+            <div class="us-kpi-cell">
+              <div class="us-kpi-label">{{ 'membershipRenewals' | t }}</div>
+              <div class="us-kpi-val mono" dir="ltr">{{ formatAmount(modalReceipt.renewalAmount) }} ({{ modalReceipt.renewalCount }})</div>
+            </div>
+          </div>
+
+          @if (modalReceipt.employees.length) {
+            <div class="table-responsive mt-2">
+              <table class="table table-sm align-middle mb-0 us-table">
+                <thead>
+                  <tr>
+                    <th>{{ 'colEmployee' | t }}</th>
+                    <th>{{ 'colBase' | t }}</th>
+                    <th>{{ 'colNewMemberships' | t }}</th>
+                    <th>{{ 'colRenewals' | t }}</th>
+                    <th class="text-end">{{ 'colTotal' | t }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (emp of modalReceipt.employees; track emp.employeeUserId ?? '__unattributed__') {
+                    <tr>
+                      <td class="fw-semibold">{{ emp.employeeName || ('unknownAttribution' | t) }}</td>
+                      <td class="mono" dir="ltr">{{ formatAmount(emp.baseAmount) }}</td>
+                      <td class="mono" dir="ltr">{{ formatAmount(emp.newMembershipAmount) }}</td>
+                      <td class="mono" dir="ltr">{{ formatAmount(emp.renewalAmount) }}</td>
+                      <td class="mono fw-bold text-end" dir="ltr">{{ formatAmount(emp.outstandingAmount) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+
+          @if (modalReceipt.items.length) {
+            <div class="table-responsive mt-2">
+              <table class="table table-sm align-middle mb-0 us-table">
+                <thead>
+                  <tr>
+                    <th>{{ 'colCategory' | t }}</th>
+                    <th>{{ 'colReference' | t }}</th>
+                    <th>{{ 'colEmployee' | t }}</th>
+                    <th class="text-end">{{ 'colAmount' | t }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of modalReceipt.items; track item.payment.category + ':' + item.payment.sourceRecordId) {
+                    <tr>
+                      <td><span class="us-pill us-pill--neutral">{{ receiptItemTypeLabel(item) }}</span></td>
+                      <td>{{ receiptItemReferenceLabel(item) }}</td>
+                      <td>{{ item.payment.employeeName || ('unknownAttribution' | t) }}</td>
+                      <td class="mono fw-bold text-end" dir="ltr">{{ formatAmount(item.payment.amount) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+
+          <details class="us-details mt-2">
+            <summary class="x-small fw-semibold text-secondary">{{ 'componentSettlementsLabel' | t }}</summary>
+            <div class="us-tech-refs x-small mono mt-1" dir="ltr">
+              <div>{{ 'gateSettlementIdLabel' | t }}: {{ modalReceipt.gateSettlementId }}</div>
+              <div>{{ 'requestId' | t }}: {{ modalReceipt.requestId }}</div>
+              @if (modalReceipt.parkingSettlementIds.length) {
+                <div>{{ 'parkingComponentsLabel' | t }}: {{ modalReceipt.parkingSettlementIds.join(', ') }}</div>
+              }
+              @if (modalReceipt.membershipSettlementIds.length) {
+                <div>{{ 'membershipComponentsLabel' | t }}: {{ modalReceipt.membershipSettlementIds.join(', ') }}</div>
+              }
+            </div>
+          </details>
         </div>
+
+        <footer class="us-modal-footer">
+          @if (printReceiptEnabled && receiptPrinterName) {
+            <button
+              type="button"
+              class="us-btn-outline"
+              [disabled]="receiptPrintState() === 'printing'"
+              (click)="printSettlementReceipt(modalReceipt)"
+            >
+              <i class="fa-solid fa-print"></i>
+              <span>{{ 'printReceiptBtn' | t }}</span>
+            </button>
+          }
+          <button
+            type="button"
+            class="us-btn-navy"
+            (click)="detailReceipt() ? closeDetailModal() : closeReceiptModal()"
+          >
+            {{ 'close' | t }}
+          </button>
+        </footer>
       </div>
+    </div>
+  }
 
-      <!-- Step 3 Sticky Footer: Print Receipt + 1-Click Exit to Gate (or Settle Next Employee) -->
-      <div class="gq-sticky-footer">
-        <div class="gq-footer-actions">
-          <button
-            type="button"
-            class="btn btn-fin-outline gq-print-btn"
-            [disabled]="receiptPrintState() === 'printing'"
-            (click)="printSettlementReceipt(receipt)"
-          >
-            <span
-              *ngIf="receiptPrintState() === 'printing'"
-              class="spinner-border spinner-border-sm"
-            ></span>
-            <i *ngIf="receiptPrintState() !== 'printing'" class="fa-solid fa-print"></i>
-            <span>
-              {{
-                receiptPrintState() === 'printing'
-                  ? ('printingReceipt' | t)
-                  : receiptPrintState() === 'printed' ||
-                      receiptPrintState() === 'failed' ||
-                      receiptPrintState() === 'unknown'
-                    ? ('reprintReceiptBtn' | t)
-                    : ('printReceiptBtn' | t)
-              }}
-            </span>
-          </button>
-
-          <button
-            *ngIf="inspectableEmployees().length > 0"
-            type="button"
-            class="btn btn-fin-outline"
-            (click)="continueQuickSettlement()"
-          >
-            <i class="fa-solid fa-users"></i>
-            <span>{{ 'quickCollectNextEmployee' | t }} ({{ inspectableEmployees().length }})</span>
-          </button>
-
-          <button
-            type="button"
-            class="btn btn-fin-primary gq-confirm-cta"
-            (click)="requestClosePanel()"
-          >
-            <i class="fa-solid fa-door-open"></i>
-            <span>{{ 'quickDoneReturnGate' | t }}</span>
-          </button>
+  <!-- ==================== LEGACY COMPONENT RECEIPT DETAIL MODAL ==================== -->
+  @if (legacyDetailReceipt(); as legacy) {
+    <div class="us-modal-backdrop" role="dialog" aria-modal="true" (click)="closeDetailModal()">
+      <div class="us-modal-card" (click)="$event.stopPropagation()">
+        <header class="us-modal-header">
+          <div>
+            <h5 class="mb-0 fw-bold">{{ 'detailsTitle' | t }}</h5>
+            <div class="x-small mono text-muted" dir="ltr">{{ legacy.settlementId }}</div>
+          </div>
+          <button type="button" class="btn-close" (click)="closeDetailModal()" [attr.aria-label]="'close' | t"></button>
+        </header>
+        <div class="us-modal-body">
+          <div class="us-kv-grid">
+            <div><span>{{ 'settlementBusinessDate' | t }}</span><strong class="mono" dir="ltr">{{ formatDateOnly(legacy.businessDate) }}</strong></div>
+            <div><span>{{ 'colTotal' | t }}</span><strong class="mono text-emerald" dir="ltr">{{ formatAmount(legacy.totalAmount) }} {{ 'egp' | t }}</strong></div>
+            <div><span>{{ 'transactionsCount' | t }}</span><strong class="mono">{{ legacy.transactionCount }}</strong></div>
+            <div><span>{{ 'settledAtUtc' | t }}</span><strong class="mono" dir="ltr">{{ formatUtc(legacy.settledAtUtc) }}</strong></div>
+          </div>
         </div>
+        <footer class="us-modal-footer">
+          <button type="button" class="btn btn-primary btn-sm" (click)="closeDetailModal()">
+            {{ 'close' | t }}
+          </button>
+        </footer>
       </div>
-    </ng-container>
-  </div>
+    </div>
+  }
 </div>

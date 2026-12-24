@@ -29,18 +29,18 @@ import { ToastServices } from '../../Services/Toster/toast-services';
           logoutBtn: 'تسجيل الخروج',
           sessionGateless: 'جلسة مكتب (بدون بوابة)',
           sessionGateScoped: 'جلسة مرتبطة ببوابة',
-          gateOpsTitle: 'إدارة وتحصيل البوابات',
-          gateOpsDesc: 'إدارة عمليات البوابات وتحصيل إيرادات تذاكر المواقف والغرامات.',
+          gateOpsTitle: 'إدارة وتسوية خزينة البوابة',
+          gateOpsDesc: 'إدارة عمليات البوابات وتسوية كامل خزينة البوابة (التذاكر والغرامات والاشتراكات) في عملية واحدة.',
           gateOpsCta: 'متابعة إلى اختيار البوابة',
           gateOpsNote: 'يتطلب اختيار بوابة وتفعيل جلسة البوابة',
           gateOpsNoPermMsg:
-            'لا يمتلك حسابك صلاحيات عمليات البوابات (GetTickets / CollectTickets).',
-          membershipColTitle: 'تحصيل إيرادات الاشتراكات',
-          membershipColDesc: 'مراجعة وتحصيل دفعات الاشتراكات المؤكدة المستلمة من موظفي الاشتراكات.',
+            'لا يمتلك حسابك صلاحيات عمليات البوابات (GetTickets أو CollectTickets + SettleMemberships).',
+          membershipColTitle: 'تحصيل اشتراكات المكتب',
+          membershipColDesc: 'مراجعة وتحصيل دفعات اشتراكات المكتب المستلمة خارج البوابات في جلسة مكتب مستقلة.',
           membershipColCta: 'فتح تحصيل اشتراكات المكتب',
-          gateMembershipColCta: 'تحصيل اشتراكات البوابة الحالية',
+          gateMembershipColCta: 'فتح التسوية الموحدة للبوابة الحالية',
           membershipColNote: 'لا يتطلب اختيار بوابة — يستخدم جلسة المكتب الحالية',
-          membershipGateNote: 'نطاق البوابة الحالية — لتسوية اشتراكات المكتب أعد تسجيل الدخول',
+          membershipGateNote: 'مدفوعات البوابة تُسوّى ضمن التسوية الموحدة — لتحصيل اشتراكات المكتب أعد تسجيل الدخول',
           noPermissionBadge: 'صلاحية غير متوفرة',
           noPermissionMsg:
             'لا يمتلك حسابك صلاحية (SettleMemberships) لتحصيل إيرادات الاشتراكات. إذا تم منحك الصلاحية مؤخراً، يرجى تسجيل الخروج وإعادة تسجيل الدخول.',
@@ -62,19 +62,19 @@ import { ToastServices } from '../../Services/Toster/toast-services';
           logoutBtn: 'Sign Out',
           sessionGateless: 'Office Session (No Gate)',
           sessionGateScoped: 'Gate-Scoped Session',
-          gateOpsTitle: 'Gate Operations',
-          gateOpsDesc: 'Manage gate operations and collect parking ticket and sanction revenue.',
+          gateOpsTitle: 'Gate Operations & Unified Settlement',
+          gateOpsDesc: 'Manage gate operations and settle the entire gate cash drawer (tickets, sanctions, and memberships) in one handover.',
           gateOpsCta: 'Continue to Gate Selection',
           gateOpsNote: 'Proceeds to gate selection and gate-scoped authorization',
           gateOpsNoPermMsg:
-            'Your account does not have gate operation permissions (GetTickets / CollectTickets).',
-          membershipColTitle: 'Membership Revenue Collection',
+            'Your account does not have gate operation permissions (GetTickets or CollectTickets + SettleMemberships).',
+          membershipColTitle: 'Office Membership Collection',
           membershipColDesc:
-            'Review and settle membership payments received by membership employees.',
+            'Review and settle office membership payments received outside gate drawers using a gateless office session.',
           membershipColCta: 'Open Office Membership Collection',
-          gateMembershipColCta: 'Open Current Gate Membership Collection',
+          gateMembershipColCta: 'Open Current Gate Unified Settlement',
           membershipColNote: 'No gate selection required — uses your gateless office session',
-          membershipGateNote: 'Current gate scope — sign in without a gate for office collection',
+          membershipGateNote: 'Gate payments are settled in unified gate settlement — sign in without a gate for office collection',
           noPermissionBadge: 'Access Unavailable',
           noPermissionMsg:
             'Your account does not have the SettleMemberships permission required for membership collection. If your permissions were recently updated, please sign out and sign in again.',
@@ -119,8 +119,8 @@ export class SupervisorWorkspaceSelectionComponent {
   get canEnterGateOperations(): boolean {
     return (
       this.hasGetTicketsPermission ||
-      this.hasCollectTicketsPermission ||
-      this.hasSettlePermission
+      (this.hasCollectTicketsPermission && this.hasSettlePermission) ||
+      this.hasCollectTicketsPermission
     );
   }
 
@@ -150,8 +150,12 @@ export class SupervisorWorkspaceSelectionComponent {
     return this.hasSettlePermission && !this.hasGateScope;
   }
 
+  get canEnterUnifiedGateSettlement(): boolean {
+    return this.auth.canAccessUnifiedGateSettlement;
+  }
+
   get canEnterGateMembershipCollection(): boolean {
-    return this.hasSettlePermission && this.hasGateScope;
+    return this.canEnterUnifiedGateSettlement;
   }
 
   selectGateOperations(): void {
@@ -167,8 +171,8 @@ export class SupervisorWorkspaceSelectionComponent {
   }
 
   selectGateMembershipCollection(): void {
-    if (!this.canEnterGateMembershipCollection) return;
-    this.router.navigate(['/supervisor/gate-membership-collection']);
+    if (!this.canEnterUnifiedGateSettlement) return;
+    this.router.navigate(['/finance/settlement']);
   }
 
   selectMembershipCollection(): void {

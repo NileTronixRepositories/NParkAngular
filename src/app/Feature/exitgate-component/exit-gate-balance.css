@@ -216,10 +216,10 @@
   font-weight: 700;
 }
 
-/* ===== Unified Hairline-Divided 5-Cell KPI Strip (Balanced at Every Width) ===== */
+/* ===== Unified Hairline-Divided KPI Strip (Balanced for 5 or 6 cells) ===== */
 .egb-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   margin: 0;
   background: var(--np-surface, #ffffff);
 }
@@ -649,6 +649,11 @@
 .egb-badge-cat--sanction {
   background: #fef2f2;
   color: var(--np-danger, #b91c1c);
+}
+
+.egb-badge-cat--membership {
+  background: #eef2ff;
+  color: #3730a3;
 }
 
 .egb-badge-eligible,

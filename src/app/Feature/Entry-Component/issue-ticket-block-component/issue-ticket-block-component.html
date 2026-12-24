@@ -349,7 +349,14 @@
         <div class="d-flex flex-column gap-2">
           <div class="subscriber-row">
             <span class="x-small text-muted">{{ t('cardNumber') }}</span>
-            <span class="x-small mono fw-bold text-navy">{{ cardSummary.cardNumber }}</span>
+            <span
+              class="x-small fw-bold"
+              [class.mono]="!!cardSummary.cardNumber"
+              [class.text-navy]="!!cardSummary.cardNumber"
+              [class.text-muted]="!cardSummary.cardNumber"
+            >
+              {{ cardSummary.cardNumber || t('card_not_assigned') }}
+            </span>
           </div>
           <div class="subscriber-row x-small">
             <span class="text-muted">{{ t('vehicle_number') }}</span>

@@ -8,6 +8,8 @@ import {
   VehicleMembershipLookupResponse,
   ParkingCardSummaryDto,
 } from '../../Domain/tickets/tickets.model';
+import { normalizeOptionalCardNumber } from '../../Domain/registration/registration-model';
+import { AuthService } from '../Auth/auth-service';
 import { environment } from '../../Shared/environment/environment';
 
 @Injectable({
@@ -15,6 +17,7 @@ import { environment } from '../../Shared/environment/environment';
 })
 export class MembershipCardService {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
   private readonly baseUrl = environment.baseUrl;
   private readonly membershipsUrl = `${this.baseUrl}/ParkingMemberships`;
   private readonly isMembershipUrl = `${this.baseUrl}/ParkingMemberships/IsMemberShip`;
@@ -24,13 +27,22 @@ export class MembershipCardService {
   }
 
   getCardSummary(cardNumber: string): Observable<ParkingCardSummaryDto | null> {
-    const trimmed = cardNumber?.trim();
+    if (!this.auth.hasPermission('ReadMemberships')) {
+      return of(null);
+    }
+    const trimmed = normalizeOptionalCardNumber(cardNumber);
     if (!trimmed) return of(null);
 
     const params = new HttpParams().set('CardNumber', trimmed);
 
     return this.http.get<any>(`${this.membershipsUrl}/GetCardSummary`, { params }).pipe(
-      map((res: any) => res as ParkingCardSummaryDto),
+      map((res: any) => {
+        if (!res || typeof res !== 'object') return null;
+        return {
+          ...res,
+          cardNumber: normalizeOptionalCardNumber(res.cardNumber ?? res.CardNumber),
+        } as ParkingCardSummaryDto;
+      }),
       catchError((err) => {
         this.logError('GET /ParkingMemberships/GetCardSummary', err);
         return of(null);
@@ -39,7 +51,7 @@ export class MembershipCardService {
   }
 
   checkMembershipByCardNumber(cardNumber: string): Observable<CardMembershipCheckResponse> {
-    const trimmed = cardNumber?.trim();
+    const trimmed = normalizeOptionalCardNumber(cardNumber);
     if (!trimmed) {
       return of({ isMember: false });
     }
@@ -47,29 +59,44 @@ export class MembershipCardService {
     const params = new HttpParams().set('cardNumber', trimmed);
 
     return this.http.get<any>(`${this.membershipsUrl}/check-by-card-number`, { params }).pipe(
-      map(
-        (res: any): CardMembershipCheckResponse => {
-          const summary = this.extractSummary(res);
-          const rawSummary = summary as any;
-
+      map((res: any): CardMembershipCheckResponse => {
+        if (typeof res === 'boolean') {
           return {
-            isMember: !!(res?.isMember ?? res?.IsMember),
-            cardNumber:
-              res?.cardNumber ??
-              res?.CardNumber ??
-              rawSummary?.cardNumber ??
-              rawSummary?.CardNumber ??
-              trimmed,
-            vehicleNumber:
-              res?.vehicleNumber ??
-              res?.VehicleNumber ??
-              rawSummary?.vehicleNumber ??
-              rawSummary?.VehicleNumber ??
-              null,
-            summary,
+            isMember: res,
+            cardNumber: trimmed,
+            vehicleNumber: null,
+            summary: null,
           };
-        },
-      ),
+        }
+        const summary = this.extractSummary(res);
+        const rawSummary = summary as any;
+        const resolvedCard = normalizeOptionalCardNumber(
+          res?.cardNumber ??
+            res?.CardNumber ??
+            rawSummary?.cardNumber ??
+            rawSummary?.CardNumber ??
+            trimmed,
+        );
+
+        return {
+          isMember: !!(res?.isMember ?? res?.IsMember),
+          cardNumber: resolvedCard,
+          vehicleNumber:
+            res?.vehicleNumber ??
+            res?.VehicleNumber ??
+            rawSummary?.vehicleNumber ??
+            rawSummary?.VehicleNumber ??
+            null,
+          summary: summary
+            ? {
+                ...summary,
+                cardNumber: normalizeOptionalCardNumber(
+                  rawSummary?.cardNumber ?? rawSummary?.CardNumber,
+                ),
+              }
+            : null,
+        };
+      }),
       catchError((err) => {
         this.logError('GET /ParkingMemberships/check-by-card-number', err);
         return throwError(() => err);
@@ -117,18 +144,46 @@ export class MembershipCardService {
   }
 
   private mapMembershipResponse(res: any, vehicleNumber: string): VehicleMembershipLookupResponse {
+    // Support boolean-only response when session is not authorized to view membership summary
+    if (typeof res === 'boolean') {
+      return { isExist: res, summary: null, cardNumber: null, vehicleNumber };
+    }
+
     const isExist = res?.isExist ?? res?.IsExist;
     if (typeof isExist !== 'boolean') throw new Error('Invalid IsMemberShip response');
-    const raw = isExist ? res.summary ?? res.Summary : null;
+
+    const raw = isExist ? (res.summary ?? res.Summary ?? null) : null;
     const name = raw?.name ?? raw?.Name;
-    const card = raw?.cardNumber ?? raw?.CardNumber;
+    const rawCard = raw?.cardNumber !== undefined ? raw.cardNumber : raw?.CardNumber;
     const vehicle = raw?.vehicleNumber ?? raw?.VehicleNumber;
     const endDate = raw?.endDate ?? raw?.EndDate;
-    const summary = [name, card, vehicle, endDate].every(value => typeof value === 'string') &&
+
+    const cardIsValidOptional =
+      rawCard === null || rawCard === undefined || typeof rawCard === 'string';
+    const normalizedCard =
+      typeof rawCard === 'string' ? normalizeOptionalCardNumber(rawCard) : null;
+
+    const summary =
+      raw &&
+      typeof name === 'string' &&
+      typeof vehicle === 'string' &&
+      typeof endDate === 'string' &&
+      cardIsValidOptional &&
       /^\d{4}-\d{2}-\d{2}/.test(endDate)
-      ? { name, cardNumber: card, vehicleNumber: vehicle, endDate }
-      : null;
-    return { isExist, summary, cardNumber: typeof card === 'string' ? card : null, vehicleNumber };
+        ? { name, cardNumber: normalizedCard, vehicleNumber: vehicle, endDate }
+        : null;
+
+    const topLevelCard = res?.cardNumber ?? res?.CardNumber;
+    const effectiveCard =
+      normalizedCard ??
+      (typeof topLevelCard === 'string' ? normalizeOptionalCardNumber(topLevelCard) : null);
+
+    return {
+      isExist,
+      summary,
+      cardNumber: effectiveCard,
+      vehicleNumber,
+    };
   }
 
   private mapMembershipExistsResponse(res: any, searchValue: string): MembershipCheckResponse {

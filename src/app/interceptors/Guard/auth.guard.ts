@@ -27,6 +27,7 @@ export const authGuard: CanActivateFn = (route, state) => {
   const userRole = auth.role;
   const allowedRoles = route.data?.['roles'] as string[] | undefined;
   const requiredPermissions = route.data?.['permissions'] as string[] | undefined;
+  const anyPermissions = route.data?.['anyPermissions'] as string[] | undefined;
   const sessionScope = route.data?.['sessionScope'] as
     | 'gateless'
     | 'gate'
@@ -44,6 +45,18 @@ export const authGuard: CanActivateFn = (route, state) => {
   if (requiredPermissions && requiredPermissions.length > 0) {
     const missingPermission = !auth.hasAllPermissions(requiredPermissions);
     if (missingPermission) {
+      toast.error(
+        lang.isRTL()
+          ? 'ليس لديك الصلاحية المطلوبة للوصول إلى هذه الصفحة.'
+          : 'You do not have the required permission to access this page.',
+      );
+      return redirectSafely(router, auth, userRole, state.url);
+    }
+  }
+
+  if (anyPermissions && anyPermissions.length > 0) {
+    const missingAny = !auth.hasAnyPermission(anyPermissions);
+    if (missingAny) {
       toast.error(
         lang.isRTL()
           ? 'ليس لديك الصلاحية المطلوبة للوصول إلى هذه الصفحة.'
@@ -91,6 +104,28 @@ export const authGuard: CanActivateFn = (route, state) => {
       ]);
     }
   }
+  if (route.data?.['mode'] === 'registration') {
+    if (userRole === 'EntranceCashier') {
+      if (!auth.hasPermission('GenerateTicket')) {
+        toast.error(
+          lang.isRTL()
+            ? 'ليس لديك صلاحية GenerateTicket المطلوبة لإدارة الاشتراكات من بوابة الدخول.'
+            : 'You do not have the GenerateTicket permission required to manage memberships from an entrance gate.',
+        );
+        return redirectSafely(router, auth, userRole, state.url);
+      }
+      if (!auth.hasGateScope() || Number(auth.getGateData()?.gateType) !== 1) {
+        toast.warn(
+          lang.isRTL()
+            ? 'يرجى اختيار بوابة دخول نشطة قبل إدارة الاشتراكات.'
+            : 'Please select an active entrance gate before managing memberships.',
+        );
+        return router.createUrlTree(['/gate-selection'], {
+          queryParams: { returnUrl: state.url },
+        });
+      }
+    }
+  }
   if (route.data?.['mode'] === 'entry') {
     if (auth.hasGateScope() && auth.getGateData()?.gateType !== 1) {
       return router.createUrlTree(['/gate-selection']);
@@ -101,7 +136,7 @@ export const authGuard: CanActivateFn = (route, state) => {
           ? 'ليس لديك صلاحية GetTickets لمتابعة بوابة الدخول.'
           : 'You do not have the GetTickets permission to monitor entrance gates.',
       );
-      if (auth.hasPermission('CollectTickets') && auth.hasGateScope()) {
+      if (auth.canAccessUnifiedGateSettlement) {
         return router.createUrlTree(['/finance/settlement']);
       }
       return router.createUrlTree(['/supervisor/workspace-selection']);
@@ -140,9 +175,7 @@ export function getRoleDefaultRoute(auth: AuthService, role: string | null): str
           if (gateType === 1) return '/tickets/entry';
           if (gateType === 2) return '/tickets/exit';
         }
-        if (auth.hasPermission('CollectTickets')) return '/finance/settlement';
-        if (auth.hasPermission('SettleMemberships'))
-          return '/supervisor/gate-membership-collection';
+        if (auth.canAccessUnifiedGateSettlement) return '/finance/settlement';
       }
       return '/supervisor/workspace-selection';
     }

@@ -579,6 +579,10 @@ export interface MembershipPayments {
 }
 export interface ReceiptRow {
   settlementId: string | null;
+  gateSettlementId?: string | null;
+  componentSettlementId?: string | null;
+  componentSettlementIds?: string[];
+  office?: boolean;
   settledAtUtc: string | null;
   supervisorId: string | null;
   lineCount: number;
@@ -752,6 +756,8 @@ export interface Money {
   paymentGateId: string | null;
   supervisorId: string | null;
   settlementId: string | null;
+  gateSettlementId?: string | null;
+  componentSettlementId?: string | null;
   settlementStatus: SettlementState;
   confirmedAtUtc: string | null;
   settledAtUtc: string | null;

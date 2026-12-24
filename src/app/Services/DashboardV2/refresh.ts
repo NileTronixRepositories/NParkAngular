@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import {
+  EMPTY,
   auditTime,
   distinctUntilChanged,
   filter,
@@ -72,6 +73,24 @@ export class Refresh {
       filter((e) => affected(section, e.affectedSections)),
       auditTime(350),
     );
+    const gateBalanceHints = (this.hub.gateBalanceChanged$ ?? EMPTY).pipe(
+      filter(() =>
+        [
+          'Overview',
+          'Finance',
+          'FinanceTrends',
+          'Payments',
+          'Settlements',
+          'EmployeeBalances',
+          'Gates',
+          'Gate',
+          'MemberSummary',
+          'Memberships',
+          'Membership',
+        ].includes(section),
+      ),
+      auditTime(350),
+    );
     const threshold = this.minute.pipe(
       filter(() =>
         [
@@ -87,8 +106,13 @@ export class Refresh {
         ].includes(section),
       ),
     );
-    return merge(this.manual, this.hub.reconnected$, this.resumed, hints, threshold).pipe(
-      filter(() => !document.hidden),
-    );
+    return merge(
+      this.manual,
+      this.hub.reconnected$,
+      this.resumed,
+      hints,
+      gateBalanceHints,
+      threshold,
+    ).pipe(filter(() => !document.hidden));
   }
 }

@@ -1,9 +1,11 @@
 import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { map } from 'rxjs';
-import { GateOutstandingBalance } from '../../Domain/finance/finance.models';
+import { GateOutstandingBalance, GatePayment } from '../../Domain/finance/finance.models';
 import { FinanceService } from '../../Services/Finance/finance.service';
 import { TranslatePipePipe } from '../../Services/i18n/translate-pipe-pipe';
+import { LanguageService } from '../../Services/i18n/language-service';
+import { cairoTime } from '../../Shared/cairo-time';
 import { ExitPageRead } from './exit-page-read';
 
 @Component({
@@ -16,11 +18,7 @@ export class ExitGateBalanceComponent extends ExitPageRead<GateOutstandingBalanc
   @Input({ required: true }) gateId!: string;
   @Output() settle = new EventEmitter<void>();
   private readonly finance = inject(FinanceService);
-  private readonly cairo = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Africa/Cairo',
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
+  private readonly lang = inject(LanguageService);
   private userToggled = false;
   expanded = false;
   employee = '';
@@ -38,8 +36,23 @@ export class ExitGateBalanceComponent extends ExitPageRead<GateOutstandingBalanc
   }
 
   confirmedAt(utc: string | null): string {
-    const parsed = Date.parse(utc ?? '');
-    return Number.isFinite(parsed) ? this.cairo.format(parsed) : '—';
+    return cairoTime(utc, this.lang.isRTL()) || '—';
+  }
+
+  categoryI18nKey(item: GatePayment): string {
+    if (item.category === 'Membership') {
+      if (item.membershipAction === 'Renewal') return 'v2MembershipRenewal';
+      if (item.membershipAction === 'Creation') return 'v2MembershipCreation';
+      return 'v2Membership';
+    }
+    return 'v2' + item.category;
+  }
+
+  referenceLabel(item: GatePayment): string {
+    if (item.category === 'Membership') {
+      return item.memberName || item.vehicleNumber || item.membershipId || '—';
+    }
+    return item.ticketNumber || item.ticketId || item.vehicleNumber || '—';
   }
 
   filter(id: string): void {
@@ -68,8 +81,10 @@ export class ExitGateBalanceComponent extends ExitPageRead<GateOutstandingBalanc
                 ![
                   row.baseAmount,
                   row.sanctionAmount,
+                  row.membershipAmount,
                   row.baseCount,
                   row.sanctionCount,
+                  row.membershipCount,
                   row.reviewAmount,
                   row.settlementEligibleAmount,
                 ].every(Number.isFinite),
@@ -78,7 +93,7 @@ export class ExitGateBalanceComponent extends ExitPageRead<GateOutstandingBalanc
               (row) =>
                 !row.sourceRecordId ||
                 !row.category ||
-                !['Base', 'Sanction'].includes(row.category) ||
+                !['Base', 'Sanction', 'Membership'].includes(row.category) ||
                 row.paymentGateId?.toLowerCase() !== this.gateId.toLowerCase() ||
                 !Number.isFinite(row.amount),
             )

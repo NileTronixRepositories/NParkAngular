@@ -127,6 +127,21 @@
           </div>
         </div>
 
+        @if (balance.membershipAmount > 0 || balance.membershipCount > 0) {
+          <div class="egb-kpi-cell">
+            <span class="egb-kpi-icon egb-kpi-icon--navy" aria-hidden="true">
+              <i class="fa-solid fa-id-badge"></i>
+            </span>
+            <div class="egb-kpi-content">
+              <dt class="egb-kpi-label">{{ 'v2Membership' | t }}</dt>
+              <dd class="egb-kpi-value">
+                <span dir="ltr">{{ balance.membershipAmount | number: '1.2-2' }}</span>
+                <span class="egb-kpi-count" dir="ltr">{{ balance.membershipCount }}</span>
+              </dd>
+            </div>
+          </div>
+        }
+
         <div class="egb-kpi-cell" [class.egb-kpi-cell--review-alert]="balance.reviewAmount > 0">
           <span
             class="egb-kpi-icon"
@@ -307,7 +322,7 @@
                         <td [attr.data-label]="'v2Identity' | t">
                           <div class="egb-cell-stack">
                             <span class="egb-mono fw-bold egb-ticket-code">
-                              <bdi>{{ item.ticketNumber || item.ticketId }}</bdi>
+                              <bdi>{{ referenceLabel(item) }}</bdi>
                             </span>
                             @if (item.vehicleNumber || item.cardNumber) {
                               <small class="egb-subtext">
@@ -317,7 +332,7 @@
                           </div>
                         </td>
                         <td [attr.data-label]="'v2Employee' | t">
-                          <span class="fw-semibold">
+                          <span class="fw-semibold" [class.text-danger]="!item.employeeUserId && !item.employeeName">
                             {{ item.employeeName || item.employeeUserId || ('v2Unassigned' | t) }}
                           </span>
                         </td>
@@ -327,8 +342,9 @@
                               class="egb-badge-cat"
                               [class.egb-badge-cat--base]="item.category === 'Base'"
                               [class.egb-badge-cat--sanction]="item.category === 'Sanction'"
+                              [class.egb-badge-cat--membership]="item.category === 'Membership'"
                             >
-                              {{ 'v2' + item.category | t }}
+                              {{ categoryI18nKey(item) | t }}
                             </span>
                             <small class="egb-subtext">
                               {{ item.source }}@if (item.lifecycleStatus) { · {{ item.lifecycleStatus }} }

@@ -51,6 +51,43 @@ describe('MembershipCardService vehicle lookup', () => {
     expect(rejected).toHaveBeenCalled();
   });
 
+  it('accepts cardless membership summaries (cardNumber: null) and boolean-only responses (WP E1)', () => {
+    service.isMembership('CAR 1').subscribe((r) => {
+      expect(r.isExist).toBeTrue();
+      expect(r.cardNumber).toBeNull();
+      expect(r.summary).toEqual({
+        name: 'Sample Member',
+        cardNumber: null,
+        vehicleNumber: 'CAR 1',
+        endDate: '2027-01-22T14:00:00',
+      });
+    });
+    http.expectOne((r) => r.url.endsWith('IsMemberShip')).flush({
+      isExist: true,
+      summary: {
+        name: 'Sample Member',
+        cardNumber: null,
+        vehicleNumber: 'CAR 1',
+        endDate: '2027-01-22T14:00:00',
+      },
+    });
+
+    service.isMembership('CAR 2').subscribe((r) => {
+      expect(r.isExist).toBeTrue();
+      expect(r.summary).toBeNull();
+      expect(r.cardNumber).toBeNull();
+    });
+    http.expectOne((r) => r.url.endsWith('IsMemberShip')).flush(true);
+  });
+
+  it('calls GetCardSummary only when session has ReadMemberships permission (WP E3)', () => {
+    sessionStorage.clear();
+    let result: any = 'not-called';
+    service.getCardSummary('000017').subscribe((r) => (result = r));
+    http.expectNone((r) => r.url.endsWith('/GetCardSummary'));
+    expect(result).toBeNull();
+  });
+
   for (const plate of [
     'ABC123',
     'A B C 123',

@@ -1,3 +1,4 @@
+import { sumMoneyAmounts } from '../../Domain/finance/finance.models';
 import {
   DashboardResponse,
   DrillDown,
@@ -67,10 +68,10 @@ const rows: Partial<Record<Section, string>> = {
 };
 const financialColumns = {
   transactions:
-    'category amount confirmedAtUtc settledAtUtc settlementStatus businessDate dateQuality ambiguous unattributed office cashierId paymentGateId supervisorId settlementId sourceRecordId source referenceId',
+    'category amount confirmedAtUtc settledAtUtc settlementStatus businessDate dateQuality ambiguous unattributed office cashierId paymentGateId supervisorId settlementId gateSettlementId componentSettlementId sourceRecordId source referenceId',
   sanctionTickets: 'ticketId transactionCount amount lastConfirmedAtUtc',
   receipts:
-    'settlementId supervisorId settledAtUtc lineCount amount includedPaymentCount includedPaymentAmount',
+    'settlementId gateSettlementId componentSettlementId supervisorId settledAtUtc lineCount amount includedPaymentCount includedPaymentAmount',
   balances:
     'cashierName cashierId gateNumber paymentGateId transactionCount totalAmount baseAmount sanctionAmount membershipAmount unsettledAmount settledAmount unresolvedAmount',
 };
@@ -80,6 +81,8 @@ const columnLinks: Record<string, string[]> = {
   supervisorId: ['supervisor'],
   paymentGateId: ['gate'],
   settlementId: ['settlement', 'fullReceipt'],
+  gateSettlementId: ['settlement', 'fullReceipt'],
+  componentSettlementId: ['settlement', 'fullReceipt'],
   includedPaymentAmount: ['includedPayments'],
   includedPaymentCount: ['includedPayments'],
   referenceId: ['related'],
@@ -93,6 +96,61 @@ const columnLinks: Record<string, string[]> = {
   reasonCode: ['drillDown'],
   eventType: ['drillDown'],
 };
+/**
+ * Groups modern unified gate settlement receipt rows by logical parent `gateSettlementId`
+ * while preserving component references for audit, preserving legacy receipts without a parent,
+ * and never grouping office settlements with gate settlements.
+ */
+export function groupReceiptsByLogicalSettlement(rows: readonly ReceiptRow[]): ReceiptRow[] {
+  const result: ReceiptRow[] = [];
+  const groupedIndex = new Map<string, number>();
+
+  for (const row of rows) {
+    const parentId = row.gateSettlementId?.trim() || null;
+    // Never group office settlements with gate settlements; keep legacy rows standalone
+    if (!parentId || row.office) {
+      result.push(row);
+      continue;
+    }
+
+    const key = parentId.toLowerCase();
+    const existingIdx = groupedIndex.get(key);
+    const compId = row.componentSettlementId?.trim() || row.settlementId?.trim() || null;
+
+    if (existingIdx === undefined) {
+      groupedIndex.set(key, result.length);
+      result.push({
+        ...row,
+        settlementId: row.settlementId ?? parentId,
+        gateSettlementId: parentId,
+        componentSettlementId: compId,
+        componentSettlementIds: compId ? [compId] : [],
+      });
+      continue;
+    }
+
+    const acc = result[existingIdx];
+    const nextComponents = [...(acc.componentSettlementIds ?? [])];
+    if (compId && !nextComponents.includes(compId)) {
+      nextComponents.push(compId);
+    }
+    result[existingIdx] = {
+      ...acc,
+      lineCount: acc.lineCount + (row.lineCount ?? 0),
+      amount: sumMoneyAmounts([acc.amount, row.amount]),
+      includedPaymentCount: acc.includedPaymentCount + (row.includedPaymentCount ?? 0),
+      includedPaymentAmount: sumMoneyAmounts([
+        acc.includedPaymentAmount,
+        row.includedPaymentAmount,
+      ]),
+      componentSettlementId: nextComponents.join(', ') || acc.componentSettlementId || null,
+      componentSettlementIds: nextComponents,
+    };
+  }
+
+  return result;
+}
+
 export function explorer(section: Section, response: Snapshot) {
   const page = financialPage(section, response);
   const fields = page
@@ -105,7 +163,9 @@ export function explorer(section: Section, response: Snapshot) {
         : (rows[section] ?? '');
   const columns = fields.split(' ');
   const data: object[] = page
-    ? page.response.data
+    ? page.kind === 'receipts'
+      ? groupReceiptsByLogicalSettlement(page.response.data)
+      : page.response.data
     : Array.isArray(response.data)
       ? response.data
       : [];

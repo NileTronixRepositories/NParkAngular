@@ -1,6 +1,14 @@
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnDestroy, computed, inject, signal } from '@angular/core';
-import { NavigationEnd, Router, RouterModule, RouterOutlet } from '@angular/router';
+import {
+  NavigationCancel,
+  NavigationEnd,
+  NavigationError,
+  NavigationStart,
+  Router,
+  RouterModule,
+  RouterOutlet,
+} from '@angular/router';
 
 import { Subscription } from 'rxjs';
 
@@ -13,7 +21,14 @@ import { SidebarComponent } from '../sidebar-component/sidebar-component';
 @Component({
   selector: 'app-shell-component',
   standalone: true,
-  imports: [RouterOutlet, CommonModule, RouterModule, FooterComponent, HeaderComponent, SidebarComponent],
+  imports: [
+    RouterOutlet,
+    CommonModule,
+    RouterModule,
+    FooterComponent,
+    HeaderComponent,
+    SidebarComponent,
+  ],
   templateUrl: './shell-component.html',
   styleUrl: './shell-component.css',
 })
@@ -79,6 +94,20 @@ export class ShellComponent implements OnDestroy {
   sidebarCollapsed = signal(this.viewportWidth() < 1200);
   mobileSidebarOpen = signal(false);
   currentUrl = signal(this.router.url);
+  navigating = signal(false);
+  private navigatingTargetUrl = signal<string>('');
+  private navTimer?: ReturnType<typeof setTimeout>;
+
+  skeletonVariant = computed<'entry' | 'registration' | 'default'>(() => {
+    const url = (this.navigatingTargetUrl() || this.currentUrl() || '').toLowerCase();
+    if (url.startsWith('/tickets/entry') || url.startsWith('/tickets/exit')) {
+      return 'entry';
+    }
+    if (url.startsWith('/registration')) {
+      return 'registration';
+    }
+    return 'default';
+  });
 
   effectiveSidebarCollapsed = computed(() => {
     this.sessionVersion();
@@ -94,10 +123,25 @@ export class ShellComponent implements OnDestroy {
   constructor() {
     this.sub.add(
       this.router.events.subscribe((event) => {
-        if (event instanceof NavigationEnd) {
-          this.currentUrl.set(event.urlAfterRedirects);
-          this.gateOpen = false;
-          this.mobileSidebarOpen.set(false);
+        if (event instanceof NavigationStart) {
+          clearTimeout(this.navTimer);
+          this.navigatingTargetUrl.set(event.url);
+          this.navigating.set(true);
+        } else if (
+          event instanceof NavigationEnd ||
+          event instanceof NavigationCancel ||
+          event instanceof NavigationError
+        ) {
+          if (event instanceof NavigationEnd) {
+            this.currentUrl.set(event.urlAfterRedirects);
+            this.gateOpen = false;
+            this.mobileSidebarOpen.set(false);
+          }
+          clearTimeout(this.navTimer);
+          this.navTimer = setTimeout(() => {
+            this.navigating.set(false);
+            this.navigatingTargetUrl.set('');
+          }, 260);
         }
       }),
     );
@@ -159,8 +203,16 @@ export class ShellComponent implements OnDestroy {
     return this.currentUrl().startsWith('/tickets/exit');
   }
 
+  isCashierRegistrationRoute(): boolean {
+    return this.isEntranceCashier && this.currentUrl().startsWith('/registration');
+  }
+
+  get isGateSessionView(): boolean {
+    return this.isEntryRoute() || this.isExitRoute() || this.isCashierRegistrationRoute();
+  }
+
   get shouldShowHeader(): boolean {
-    return this.isAdmin || (!this.isEntryRoute() && !this.isExitRoute());
+    return this.isAdmin || !this.isGateSessionView;
   }
 
   toggleGate() {
@@ -185,6 +237,7 @@ export class ShellComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.navTimer);
     this.sub.unsubscribe();
   }
 }

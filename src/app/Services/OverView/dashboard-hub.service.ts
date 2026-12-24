@@ -32,6 +32,10 @@ export class DashboardHubService extends SessionHub {
     this.ticketExitedSubject.asObservable();
   readonly gateOperationStatusChanged$: Observable<GateOperationResponse> =
     this.gateOperationStatusChangedSubject.asObservable();
+
+  notifyGateBalanceChanged(): void {
+    this.balance.next();
+  }
   protected register(on: (name: string, listener: (data: any) => void) => void): void {
     on('DashboardInvalidated', data => {
       if (Array.isArray(data?.affectedSections)) this.invalidated.next(data);

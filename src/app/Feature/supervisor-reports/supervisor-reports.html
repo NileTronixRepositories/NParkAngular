@@ -26,14 +26,10 @@
             <span>{{ 'activeGateLink' | t }}</span>
           </a>
         }
-        <a routerLink="/finance/settlement" class="btn-workspace-pill">
-          <i class="fa-solid fa-coins" aria-hidden="true"></i>
-          <span>{{ 'settlementCenter' | t }}</span>
-        </a>
-        @if (canAccessGateMemberships) {
-          <a routerLink="/supervisor/gate-membership-collection" class="btn-workspace-pill">
-            <i class="fa-solid fa-id-badge" aria-hidden="true"></i>
-            <span>{{ 'gateMemberships' | t }}</span>
+        @if (canAccessUnifiedSettlement) {
+          <a routerLink="/finance/settlement" class="btn-workspace-pill">
+            <i class="fa-solid fa-coins" aria-hidden="true"></i>
+            <span>{{ 'settlementCenter' | t }}</span>
           </a>
         }
         <a routerLink="/supervisor/workspace-selection" class="btn-workspace-pill">

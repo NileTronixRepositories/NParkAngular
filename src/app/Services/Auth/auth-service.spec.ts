@@ -47,22 +47,38 @@ describe('AuthService (AUTH-FE-001 Tab-Isolated Authentication)', () => {
   });
 
   it('guards exit by JWT role, occupancy, gate type and permission', () => {
-    const select = (role: string, gateType: number, permission: string, occupancyId?: string) => {
-      sessionStorage.setItem('auth_token', jwt('g1',{role,permission,occupancyId}));
-      sessionStorage.setItem('auth_user', JSON.stringify({role,gateId:'g1',gateDevicePeripheral:{gateType}}));
-      return TestBed.runInInjectionContext(() => authGuard({data:{mode:'exit',sessionScope:'gate'}} as any,
-        {url:'/tickets/exit'} as any));
+    const select = (
+      role: string,
+      gateType: number,
+      permission: string | string[],
+      occupancyId?: string,
+    ) => {
+      sessionStorage.setItem('auth_token', jwt('g1', { role, permission, occupancyId }));
+      sessionStorage.setItem(
+        'auth_user',
+        JSON.stringify({ role, gateId: 'g1', gateDevicePeripheral: { gateType } }),
+      );
+      return TestBed.runInInjectionContext(() =>
+        authGuard(
+          { data: { mode: 'exit', sessionScope: 'gate' } } as any,
+          { url: '/tickets/exit' } as any,
+        ),
+      );
     };
-    expect(select('ExitCashier',2,'GetTickets','grant')).toBeTrue();
+    expect(select('ExitCashier', 2, 'GetTickets', 'grant')).toBeTrue();
     expect(service.exitSession()?.occupancyId).toBe('grant');
-    expect(select('ExitCashier',1,'GetTickets','grant')).not.toBeTrue();
-    expect(select('ExitCashier',2,'GetTickets')).not.toBeTrue();
-    expect(select('Supervisor',2,'GetTickets')).toBeTrue();
+    expect(select('ExitCashier', 1, 'GetTickets', 'grant')).not.toBeTrue();
+    expect(select('ExitCashier', 2, 'GetTickets')).not.toBeTrue();
+    expect(select('Supervisor', 2, 'GetTickets')).toBeTrue();
     expect(service.exitSession()?.canSettle).toBeFalse();
-    expect(select('Supervisor',2,'CollectTickets')).not.toBeTrue();
+    // Missing SettleMemberships cannot settle whole drawer (WP G3)
+    expect(select('Supervisor', 2, 'CollectTickets')).not.toBeTrue();
+    expect(service.exitSession()).toBeNull();
+    // Both CollectTickets and SettleMemberships enable whole-drawer exit settlement
+    expect(select('Supervisor', 2, ['CollectTickets', 'SettleMemberships'])).not.toBeTrue();
     expect(service.exitSession()?.canSettle).toBeTrue();
-    expect(select('ExitCashier',2,'gettickets','grant')).toBeTrue();
-    expect(select('Supervisor',2,'collecttickets')).not.toBeTrue();
+    expect(select('ExitCashier', 2, 'gettickets', 'grant')).toBeTrue();
+    expect(select('Supervisor', 2, ['collecttickets', 'settlememberships'])).not.toBeTrue();
     expect(service.exitSession()?.canSettle).toBeTrue();
 
     sessionStorage.setItem('auth_token', jwt('g2', { role: 'EntranceCashier', permission: 'GenerateTicket', occupancyId: 'grant' }));

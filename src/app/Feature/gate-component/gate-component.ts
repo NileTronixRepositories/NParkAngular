@@ -57,7 +57,7 @@ export class GateComponent {
   private readonly errors = inject(ErrorExtractorService);
   private readonly destroy = inject(DestroyRef);
   private readonly router = inject(Router);
-  private readonly route = inject(ActivatedRoute);
+  private readonly route = inject(ActivatedRoute, { optional: true });
   private readonly toast = inject(ToastServices);
   readonly lang = inject(LanguageService);
   groups: { key: 'entry' | 'exit'; gates: GateDto[] }[] = [];
@@ -122,7 +122,7 @@ export class GateComponent {
             this.lang.isRTL() ? 'تم اختيار البوابة بنجاح' : 'Gate selected successfully',
           );
           const returnUrl = this.safeGateReturnUrl(
-            this.route.snapshot.queryParamMap.get('returnUrl'),
+            this.route?.snapshot.queryParamMap.get('returnUrl') ?? null,
           );
           if (returnUrl) {
             void this.router.navigateByUrl(returnUrl);
@@ -133,10 +133,10 @@ export class GateComponent {
               void this.router.navigate([
                 gate.gateType === GateType.Entrance ? '/tickets/entry' : '/tickets/exit',
               ]);
-            } else if (this.auth.hasPermission('CollectTickets')) {
+            } else if (this.auth.canAccessUnifiedGateSettlement) {
               void this.router.navigate(['/finance/settlement']);
-            } else if (this.auth.hasPermission('SettleMemberships')) {
-              void this.router.navigate(['/supervisor/gate-membership-collection']);
+            } else if (this.auth.canAccessSupervisorReports) {
+              void this.router.navigate(['/supervisor/reports']);
             } else {
               void this.router.navigate(['/supervisor/workspace-selection']);
             }
@@ -197,7 +197,7 @@ export class GateComponent {
     if (
       trimmed.startsWith('/finance/settlement') ||
       trimmed.startsWith('/supervisor/reports') ||
-      trimmed.startsWith('/supervisor/gate-membership-collection')
+      trimmed.startsWith('/registration')
     ) {
       return trimmed;
     }

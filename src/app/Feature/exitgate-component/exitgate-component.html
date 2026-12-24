@@ -76,12 +76,6 @@
                 <span>{{ lang.isRTL() ? 'التقارير' : 'Reports' }}</span>
               </a>
             }
-            @if (canSettleMemberships) {
-              <a routerLink="/supervisor/gate-membership-collection" class="btn-sup-header-pill">
-                <i class="fa-solid fa-id-badge" aria-hidden="true"></i>
-                <span>{{ lang.isRTL() ? 'اشتراكات البوابة' : 'Gate Memberships' }}</span>
-              </a>
-            }
             <a routerLink="/gate-selection" class="btn-sup-header-pill">
               <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
               <span>{{ lang.isRTL() ? 'تبديل البوابة' : 'Switch Gate' }}</span>
